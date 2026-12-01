@@ -80,7 +80,7 @@ const REJECTED =
 const SECTION = /^(codex|thinking|user|exec)$|^mcp: |^ERROR: |^warning: |^\d{4}-\d\d-\d\dT\S+Z\s/;
 const MAX_LINE = 200;
 
-const plain = (s: string) => s.replace(ANSI, '');
+const plain = (s: string) => s.replaceAll(ANSI, '');
 // The refused command sits inside two levels of quoted strings.
 const unescape = (s: string) => s.replaceAll(/\\(.)/g, '$1');
 const clip = (s: string) => (s.length > MAX_LINE ? `${s.slice(0, MAX_LINE - 1)}…` : s);
