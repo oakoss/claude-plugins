@@ -485,7 +485,7 @@ async function coveredAsks(
   if ('asks' in ref && ref.tag !== undefined) {
     const flag = ref.deletes ? '-' : ' ';
     const tag: DryRunRef = { flag, to: `refs/tags/${ref.tag}`, url: '' };
-    return judged(unnamedTarget([tag], new Map(), named, null));
+    return judged(unnamedTarget([tag], new Map(), named));
   }
   if ('asks' in ref && (ref.toDefault || ref.unknown)) {
     return { change: { why: ref.asks, fix: WRITE_OUT } };
@@ -496,13 +496,13 @@ async function coveredAsks(
     const url = repo ?? '';
     const defaults = new Map(r.asks === undefined ? [[url, { branch: r.out }]] : []);
     const to: DryRunRef = { flag: deletes ? '-' : '+', to: `refs/heads/${name}`, url };
-    const u = unnamedTarget([to], defaults, named, null);
+    const u = unnamedTarget([to], defaults, named);
     if (u !== null) return { unnamed: u };
     return r.asks === undefined ? null : unchecked(r.asks);
   }
   const t = await branchOf(lookups, ref);
-  if ('defaults' in t) return judged(unnamedTarget([t.ref], t.defaults, named, null));
-  const u = t.ref === undefined ? null : unnamedTarget([t.ref], new Map(), named, null);
+  if ('defaults' in t) return judged(unnamedTarget([t.ref], t.defaults, named));
+  const u = t.ref === undefined ? null : unnamedTarget([t.ref], new Map(), named);
   return u === null ? unchecked(t.asks) : { unnamed: u };
 }
 
@@ -1003,7 +1003,7 @@ export async function judgeGh(
                   };
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
-            const u = unnamedTarget(refs, defaults, granted.pushNamed, null);
+            const u = unnamedTarget(refs, defaults, granted.pushNamed);
             if (u !== null) {
               return {
                 deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${unnamedTail(u, shown)}`,

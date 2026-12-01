@@ -754,11 +754,6 @@ describe('a push the user did not ask for', () => {
     const r = await bash($, 'git rebase main && git push');
     expect(denied(r, 'rewrites history and pushes in one command')).toBe(true);
   });
-  test('a push alone does not mention a commit', async ($, on) => {
-    fakeWorld(on);
-    await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push'), 'To commit without pushing')).toBe(false);
-  });
   test('names what a shell alias expands to', async ($, on) => {
     fakeWorld(on, { shellAliases: "alias -- ship='git push --force origin main'\n" });
     await say($, 'fix the parser');

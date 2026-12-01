@@ -22,16 +22,9 @@ const TO_MAIN = ' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349';
 const answer = (r: Partial<Run>): Promise<Run> =>
   Promise.resolve({ exitCode: 0, stdout: '', stderr: '', ...r });
 
-const FAILS = Symbol('fails');
-
 // git as the push judging sees it: the dry run's ref lines ('fail' for one
-// that fails with none), the remote's default branch (null when unreadable),
-// and the branch HEAD is on (null for a detached HEAD, FAILS when git fails).
-function world(
-  dry: readonly string[] | 'fail' = [NEW_BRANCH],
-  head: string | null = 'main',
-  on: string | null | typeof FAILS = 'refs/heads/fix/x',
-) {
+// that fails with none), and the remote's default branch (null when unreadable).
+function world(dry: readonly string[] | 'fail' = [NEW_BRANCH], head: string | null = 'main') {
   const calls: string[] = [];
   const envs: (Record<string, string> | undefined)[] = [];
   const git: Git = (argv, opts) => {
@@ -47,10 +40,6 @@ function world(
       return head === null
         ? answer({ exitCode: 128, stderr: 'fatal: unable to access\n' })
         : answer({ stdout: `ref: refs/heads/${head}\tHEAD\nabc\tHEAD\n` });
-    }
-    if (a === 'git symbolic-ref -q HEAD') {
-      if (on === FAILS) return answer({ exitCode: 128, stderr: 'fatal: not a git repository\n' });
-      return on === null ? answer({ exitCode: 1 }) : answer({ stdout: `${on}\n` });
     }
     return answer({ exitCode: 1, stderr: `unexpected: ${a}` });
   };
@@ -70,11 +59,10 @@ function judge(
   w: ReturnType<typeof world>,
   g = grant(),
   stopBefore: StopBefore = 'push',
-  commits = false,
   c = consent(),
 ) {
   const ladder: InForce = { stopBefore, source: 'local' };
-  return judgePush(w.git, () => Promise.resolve(ladder), '/repo', c, commits, specOf(command), g);
+  return judgePush(w.git, () => Promise.resolve(ladder), '/repo', c, specOf(command), g);
 }
 
 describe('a push the user did not ask for', () => {
@@ -131,19 +119,6 @@ describe('a push the user did not ask for', () => {
     });
   });
 
-  test('a refusal beside a commit says to commit on its own', async () => {
-    const r = await judge(
-      'git commit -m x && git push origin fix/x',
-      world(),
-      grant(),
-      'push',
-      true,
-    );
-    expect(r).toMatchObject({
-      deny: expect.stringContaining('To commit without pushing, run the commit on its own.'),
-    });
-  });
-
   test('a bare force with no request says the lease needs one too, and not with one', async () => {
     const none = await judge('git push --force origin fix/x', world());
     expect(none).toMatchObject({
@@ -180,14 +155,7 @@ describe('a push the user did not ask for', () => {
 
   test('a hold on the push keeps a requested pull request from carrying it', async () => {
     const held = consent({ step: 'push', how: 'mentioned' });
-    const r = await judge(
-      'git push origin fix/x',
-      world(),
-      grant({ pr: true }),
-      'push',
-      false,
-      held,
-    );
+    const r = await judge('git push origin fix/x', world(), grant({ pr: true }), 'push', held);
     expect(r).toMatchObject({ deny: expect.stringContaining('held off') });
   });
 });
@@ -225,44 +193,6 @@ describe('a push the user asked for', () => {
     expect(unread).toMatchObject({ note: expect.stringContaining('could not be read') });
   });
 
-  test('a commit that moves the default branch counts an up-to-date push of it', async () => {
-    const upToDate = ['=\trefs/heads/main:refs/heads/main\t[up to date]'];
-    const w = world(upToDate, 'main', 'refs/heads/main');
-    const r = await judge(
-      'git commit -m x && git push origin main',
-      w,
-      grant({ push: 'push' }),
-      'push',
-      true,
-    );
-    expect(r).toMatchObject({ deny: expect.stringContaining('the default branch') });
-    expect(w.calls).toContain('git symbolic-ref -q HEAD');
-  });
-
-  test('a commit on a detached HEAD counts an up-to-date default branch it pushes', async () => {
-    const upToDate = ['=\tHEAD:refs/heads/main\t[up to date]'];
-    const r = await judge(
-      'git commit -m x && git push origin HEAD:main',
-      world(upToDate, 'main', null),
-      grant({ push: 'push' }),
-      'push',
-      true,
-    );
-    expect(r).toMatchObject({ deny: expect.stringContaining('the default branch') });
-  });
-
-  test('a commit whose branch cannot be read counts an up-to-date default branch', async () => {
-    const upToDate = ['=\trefs/heads/feature:refs/heads/main\t[up to date]'];
-    const r = await judge(
-      'git commit -m x && git push origin feature:main',
-      world(upToDate, 'main', FAILS),
-      grant({ push: 'push' }),
-      'push',
-      true,
-    );
-    expect(r).toMatchObject({ deny: expect.stringContaining('the default branch') });
-  });
-
   test('asks first when a step before it can change where it goes, or it is built at run time', async () => {
     const after = await judge(
       'git fetch && git push origin fix/x',
@@ -284,7 +214,7 @@ test('one dry run serves every check on the same push', async () => {
   const spec = specOf('git push origin main');
   const ladder: InForce = { stopBefore: 'never stop', source: 'local' };
   const once = () =>
-    judgePush(w.git, () => Promise.resolve(ladder), '/repo', consent(), false, spec, grant());
+    judgePush(w.git, () => Promise.resolve(ladder), '/repo', consent(), spec, grant());
   await once();
   await once();
   expect(w.calls.filter((c) => c.includes('--porcelain'))).toHaveLength(1);
@@ -304,7 +234,6 @@ test('the refusal quotes the command as it stands when refusing', async () => {
     () => Promise.resolve(ladder),
     '/repo',
     late,
-    false,
     specOf('git push origin main'),
     grant(),
   );

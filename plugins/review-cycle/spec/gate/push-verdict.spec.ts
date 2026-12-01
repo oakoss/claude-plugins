@@ -140,45 +140,38 @@ describe('what a push the user asked for must name', () => {
     ['refs/tags/v1.2.0', ['tag:v1'], `${TAG_WHY}${ALONG}`],
     ['refs/tags/v1.2.0', ['main'], TAG_WHY],
   ] as const)('%s named by %j', (to, named, why) => {
-    expect(unnamedTarget(refTo(to), MAIN, named, null)?.why ?? null).toBe(why);
+    expect(unnamedTarget(refTo(to), MAIN, named)?.why ?? null).toBe(why);
   });
   test('naming a tag covers pushing it, never deleting it', () => {
     const tags = ['tag:v1.2.0', 'tag:v1.3.0'];
-    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, tags, null)).toEqual({
+    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, tags)).toEqual({
       why: 'it deletes the tag `v1.2.0`',
       offer: null,
     });
-    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'], null)?.offer).toBeNull();
+    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'])?.offer).toBeNull();
     // A branch that is not the default is covered as under any push grant.
-    expect(unnamedTarget(gone('refs/heads/fix/x'), MAIN, tags, null)).toBeNull();
-    expect(unnamedTarget(refTo('refs/heads/fix/x'), MAIN, tags, null)).toBeNull();
+    expect(unnamedTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
+    expect(unnamedTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
   });
   test('the offer it suggests is one whose yes names the target', () => {
-    expect(unnamedTarget(refTo('refs/heads/main'), MAIN, [], null)?.offer).toBe('Push to `main`?');
-    expect(unnamedTarget(refTo('refs/tags/v1.2.0'), MAIN, [], null)?.offer).toBe(
+    expect(unnamedTarget(refTo('refs/heads/main'), MAIN, [])?.offer).toBe('Push to `main`?');
+    expect(unnamedTarget(refTo('refs/tags/v1.2.0'), MAIN, [])?.offer).toBe(
       'Push the `v1.2.0` tag?',
     );
   });
   test('a default branch it cannot read is taken to be main or master', () => {
-    expect(unnamedTarget(refTo('refs/heads/main'), new Map(), [], null)?.why).toBe(MAIN_WHY);
-    expect(unnamedTarget(refTo('refs/heads/develop'), new Map(), [], null)).toBeNull();
+    expect(unnamedTarget(refTo('refs/heads/main'), new Map(), [])?.why).toBe(MAIN_WHY);
+    expect(unnamedTarget(refTo('refs/heads/develop'), new Map(), [])).toBeNull();
   });
-  test('an up-to-date ref counts only when a commit in the command moves it', () => {
-    const upToDate = (from: string) => [{ flag: '=', from, to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(upToDate('refs/heads/main'), MAIN, [], null)).toBeNull();
-    expect(unnamedTarget(upToDate('refs/heads/main'), MAIN, [], 'refs/heads/main')?.why).toBe(
-      MAIN_WHY,
-    );
-    expect(unnamedTarget(upToDate('HEAD'), MAIN, [], 'refs/heads/main')?.why).toBe(MAIN_WHY);
-    expect(unnamedTarget(upToDate('refs/heads/main'), MAIN, [], 'refs/heads/feat')).toBeNull();
-    expect(unnamedTarget(upToDate('HEAD~0'), MAIN, [], 'refs/heads/main')?.why).toBe(MAIN_WHY);
-    expect(unnamedTarget(upToDate('refs/heads/main'), MAIN, [], '*')?.why).toBe(MAIN_WHY);
+  test('an up-to-date or rejected ref lands nothing', () => {
+    const upToDate = [{ flag: '=', from: 'refs/heads/main', to: 'refs/heads/main', url: URL }];
+    expect(unnamedTarget(upToDate, MAIN, [])).toBeNull();
     const rejected = [{ flag: '!', to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(rejected, MAIN, [], 'refs/heads/main')).toBeNull();
+    expect(unnamedTarget(rejected, MAIN, [])).toBeNull();
   });
   test('deleting the default branch is never covered, even when named', () => {
     const del = [{ flag: '-', from: '', to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(del, MAIN, ['main'], null)).toEqual({
+    expect(unnamedTarget(del, MAIN, ['main'])).toEqual({
       why: 'it deletes `main`, the default branch',
       offer: null,
     });
@@ -230,8 +223,8 @@ describe('what a push that still needs something says, on either path', () => {
     expect(coveredRefusal(change, 'cmd')).toBe(
       "the user's latest message asks for a push, but it names no branch, so nothing ran. Name one.",
     );
-    expect(coveredRefusal(tag, 'cmd', ' Alone.')).toMatch(
-      /so nothing ran\. Alone\. To push there, .* The question: Push the `v1` tag\? The command: cmd$/,
+    expect(coveredRefusal(tag, 'cmd')).toMatch(
+      /so nothing ran\. To push there, .* The question: Push the `v1` tag\? The command: cmd$/,
     );
     expect(coveredRefusal(never, 'cmd')).toContain('The gate never does that for the user.');
   });

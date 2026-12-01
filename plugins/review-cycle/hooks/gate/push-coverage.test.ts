@@ -277,7 +277,13 @@ describe('what a push carries besides content', () => {
     await say($, 'push it');
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'fixup commits not yet folded in (fix/x: 1 (fixup! feat: add b))')).toBe(true);
-    expect(denied(r, 'git rebase --autosquash')).toBe(true);
+    expect(denied(r, 'GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>')).toBe(true);
+  });
+  test('the fold the refusal names runs', async ($, on) => {
+    fakeWorld(on);
+    expect(
+      ran(await bash($, `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash ${BASE} </dev/null`)),
+    ).toBe(true);
   });
   for (const subject of ['squash! feat: add b', 'amend! feat: add b']) {
     test(`a ${subject.split(' ')[0]} commit refuses the push too`, async ($, on) => {

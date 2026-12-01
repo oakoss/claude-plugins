@@ -84,21 +84,15 @@ export function namesTag(named: readonly string[], tag: string): boolean {
 // none for deleting the default branch, which no answer covers.
 export type Unnamed = { why: string; offer: string | null; tag?: string };
 
-// A rejected ref lands nothing, nor does an up-to-date one unless it is
-// `moved`, the branch a commit in the same command advances. An unreadable
-// default branch is taken to be `main` or `master`.
+// A rejected or up-to-date ref lands nothing. An unreadable default branch is
+// taken to be `main` or `master`.
 export function unnamedTarget(
   refs: readonly DryRunRef[],
   defaults: ReadonlyMap<string, DefaultBranch>,
   named: readonly string[],
-  moved: string | null,
 ): Unnamed | null {
-  for (const { flag, from, to, url } of refs) {
-    if (flag === '!') continue;
-    // A revision like `HEAD~0` moves with the commit as `HEAD` does; `*` is a
-    // commit whose branch could not be read, which may move any of them.
-    const follows = from === undefined || !from.startsWith('refs/') || from === moved;
-    if (flag === '=' && (moved === null || (moved !== '*' && !follows))) continue;
+  for (const { flag, to, url } of refs) {
+    if (flag === '!' || flag === '=') continue;
     if (to.startsWith('refs/tags/')) {
       const tag = to.slice('refs/tags/'.length);
       // Naming a tag asks for it to be pushed, never deleted.
@@ -157,10 +151,10 @@ export function unnamedTail({ offer }: Unnamed, shown: string): string {
 }
 
 // The refusal of a push the user asked for that still needs something.
-export function coveredRefusal(b: Blocker, shown: string, alone = ''): string {
+export function coveredRefusal(b: Blocker, shown: string): string {
   const asked = "the user's latest message asks for a push, but";
   if ('change' in b) return `${asked} ${b.change.why}, so nothing ran. ${b.change.fix}`;
-  return `${asked} ${b.unnamed.why}, so nothing ran.${alone} ${unnamedTail(b.unnamed, shown)}`;
+  return `${asked} ${b.unnamed.why}, so nothing ran. ${unnamedTail(b.unnamed, shown)}`;
 }
 
 // How a push refused for want of a request asks: as it asks once covered, so

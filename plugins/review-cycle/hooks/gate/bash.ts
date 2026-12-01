@@ -280,7 +280,6 @@ async function judgeBash(
       () => ladderOf($),
       root.top,
       pushConsent(e.command),
-      false,
       cls.push,
       granted,
       prUpdating($),

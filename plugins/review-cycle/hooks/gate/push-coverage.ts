@@ -26,6 +26,10 @@ const unchecked = (why: string, next: string) =>
 
 type Findings = { unseen: string[]; failed: string[]; fixups: string[]; published: number };
 
+// Before git 2.44 --autosquash folds only with -i, and Claude Code sets
+// GIT_SEQUENCE_EDITOR=false, so `true` runs the planned todo unedited.
+const FOLD = 'GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash';
+
 // What `git commit --fixup` and its siblings write, for autosquash to fold.
 const FIXUP = /^(fixup|amend|squash)! /;
 
@@ -35,7 +39,7 @@ export const LARGE_PUSH = 30;
 function refusal(f: Findings): string | null {
   if (f.failed.length > 0) return unchecked(`git failed (${f.failed.join('; ')})`, RETRY);
   if (f.fixups.length > 0) {
-    return `it publishes fixup commits not yet folded in (${f.fixups.join('; ')}), so nothing ran. Fold them with \`git rebase --autosquash <base> </dev/null\`, where <base> is the status tool's \`reviewBase\` before the branch's first push and its upstream (\`@{u}\`) after it, or \`git rebase --autosquash --root </dev/null\` when no remote holds any of it, then push again.`;
+    return `it publishes fixup commits not yet folded in (${f.fixups.join('; ')}), so nothing ran. Fold them with \`${FOLD} <base> </dev/null\`, where <base> is the status tool's \`reviewBase\` before the branch's first push and its upstream (\`@{u}\`) after it, or \`--root\` when no remote holds any of it, then push again.`;
   }
   if (f.unseen.length > 0) {
     return `it publishes content no reviewer saw (${f.unseen.join('; ')}), so nothing ran. ${REVIEW_FIRST}`;
