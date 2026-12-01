@@ -78,6 +78,13 @@ export type GhLookups = {
   // Why gh-stack's push of the current stack to `remote` may not run for
   // content no reviewer saw, or null.
   stackUnreviewed: (remote: string | null) => Promise<string | null>;
+  // The same for the branches `gh stack link` pushes, measured from
+  // `defaultBranch`, or from nothing when it could not be read.
+  branchesUnreviewed: (
+    remote: string | null,
+    branches: readonly string[],
+    defaultBranch: string | null,
+  ) => Promise<string | null>;
 };
 
 // A read's text without surrounding space; one that printed nothing names
@@ -1008,6 +1015,13 @@ export async function judgeGh(
             if (r.asks !== undefined && !covers(granted, 'push')) {
               return refuse('push', `the default branch could not be read (${r.asks})`);
             }
+            const unseen = await lookups.branchesUnreviewed(
+              remote,
+              branches,
+              r.asks === undefined ? r.out : null,
+            );
+            if (unseen !== null)
+              return { deny: `\`gh stack link\`: ${unseen} The command: ${shown}` };
             if (r.asks !== undefined) {
               notes.push(
                 `review-cycle ran \`gh stack link\` without checking whether a branch it pushes is the default branch: ${r.asks}. If it may have pushed one the user did not name, tell them.`,

@@ -4,7 +4,7 @@
 
 import { describeUncovered, EMPTY_TREE, uncoveredOf, type Review } from '../review/witness';
 import type { PushSpec } from '../shell/git-args';
-import { stackPushed, type LeaseIo } from '../shell/stack';
+import { remoteTips, stackPushed, type LeaseIo } from '../shell/stack';
 import { coverageAt, firstLine, reviewablePaths, sha, type Git } from './git';
 import { NO_DEFAULT_BRANCH, pushTargets } from './push-judge';
 
@@ -47,6 +47,36 @@ export async function stackUnreviewed(
     to: `refs/heads/${l.branch}`,
     old: l.old,
     defaultBranch: pushed.trunk,
+  }));
+  return refusal(await unreviewedPublished(git, root, pushes, reviews));
+}
+
+// The refusal of `gh stack link` for the branches it pushes, or null. With no
+// default branch read, everything each branch holds is checked.
+export async function branchesUnreviewed(
+  git: Git,
+  root: string,
+  io: LeaseIo,
+  remote: string | null,
+  branches: readonly string[],
+  defaultBranch: string | null,
+  reviews: readonly Review[],
+): Promise<string | null> {
+  // gh-stack pushes only the names that exist here, to the first one's remote;
+  // the rest it links by their open pull request (`pushBranchArgs`, gh-stack).
+  const local: string[] = [];
+  for (const b of branches) {
+    if ((await commitOf(git, root, `refs/heads/${b}`)) !== null) local.push(b);
+  }
+  if (local.length === 0) return null;
+  // The remote's tips only spare what it already holds; unread, all is checked.
+  const read = await remoteTips(remote, local[0] ?? null, io);
+  const tips = 'asks' in read ? new Map<string, string>() : read;
+  const pushes = local.map((b) => ({
+    from: `refs/heads/${b}`,
+    to: `refs/heads/${b}`,
+    old: tips.get(b) ?? null,
+    defaultBranch,
   }));
   return refusal(await unreviewedPublished(git, root, pushes, reviews));
 }

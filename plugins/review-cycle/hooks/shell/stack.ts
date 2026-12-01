@@ -320,16 +320,32 @@ export async function stackPushed(
   }
   const stack = stackOf(stacks, branch);
   if ('asks' in stack) return stack;
-  const remote = named ?? (await remoteOf(branch, io));
-  if (failed(remote)) return remote;
-  const listed = await io.heads(remote);
-  if (failed(listed)) return listed;
-  const tips = tipsOf(listed);
-  if (tips === null) return { asks: '`git ls-remote` printed a line the gate does not read' };
+  const tips = await remoteTips(named, branch, io);
+  if (failed(tips)) return tips;
   const layers = stack.branches
     .filter((b) => !b.merged)
     .map((b) => ({ branch: b.branch, old: tips.get(b.branch) ?? null }));
   return { trunk: stack.trunk, layers };
+}
+
+// Each branch's tip on the remote gh-stack pushes `current` to, or `named`.
+export async function remoteTips(
+  named: string | null,
+  current: string | null,
+  io: LeaseIo,
+): Promise<Map<string, string> | Failed> {
+  let branch = current;
+  if (branch === null && named === null) {
+    const read = await io.branch();
+    if (failed(read)) return read;
+    branch = read;
+  }
+  const remote = named ?? (await remoteOf(branch ?? '', io));
+  if (failed(remote)) return remote;
+  const listed = await io.heads(remote);
+  if (failed(listed)) return listed;
+  const tips = tipsOf(listed);
+  return tips ?? { asks: '`git ls-remote` printed a line the gate does not read' };
 }
 
 // Whether gh-stack's leased push of the current branch's stack may run on a

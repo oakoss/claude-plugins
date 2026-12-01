@@ -232,3 +232,38 @@ describe('a stack push publishes only what a reviewer saw', () => {
     expect(denied(r, 'cannot check that a reviewer saw')).toBe(false);
   });
 });
+
+// `feat/a` pushes to `fork`, though the checkout's own branch, main, tracks
+// `origin`, which already holds feat/a's tip. `local` says which names exist here.
+const remotes =
+  (local: (b: string) => boolean) =>
+  (a: string): Partial<Run> | null => {
+    const ref = /^git rev-parse --verify -q refs\/heads\/(\S+)\^\{commit\}$/.exec(a)?.[1];
+    if (ref !== undefined && !local(ref)) return { exitCode: 1 };
+    if (a === 'git config --get branch.feat/a.pushRemote') return { stdout: 'fork\n' };
+    if (a === 'git config --get branch.main.remote') return { stdout: 'origin\n' };
+    if (a.startsWith('git config --get ')) return { exitCode: 1 };
+    if (a === 'git remote') return { stdout: 'origin\nfork\n' };
+    if (a === 'git ls-remote --heads origin') return { stdout: `${TIP}\trefs/heads/feat/a\n` };
+    if (a === 'git ls-remote --heads fork') return { stdout: '' };
+    return github('main')(a);
+  };
+
+describe('gh stack link publishes only what a reviewer saw', () => {
+  test('the remote is the one the first named branch pushes to', async ($, on) => {
+    const w = branch(on, { extra: remotes(() => true), settings: 'never stop' });
+    commit(w);
+    await say($, 'push it');
+    expect(denied(await bash($, 'gh stack link feat/a'), 'feat/a: never reviewed: b.ts')).toBe(
+      true,
+    );
+  });
+  test('a name with no local branch is linked by its pull request, not pushed', async ($, on) => {
+    const w = branch(on, { extra: remotes((b) => b !== 'teammate/x'), settings: 'never stop' });
+    commit(w);
+    await say($, 'push it');
+    const r = await bash($, 'gh stack link teammate/x');
+    expect(denied(r, 'git failed')).toBe(false);
+    expect(denied(r, 'no reviewer saw')).toBe(false);
+  });
+});

@@ -92,6 +92,8 @@ function world(
       ),
     // Every stack this file pushes holds only reviewed content.
     stackUnreviewed: (remote) => answer(`stackUnreviewed ${remote ?? '-'}`, null),
+    branchesUnreviewed: (remote, branches, base) =>
+      answer(`branchesUnreviewed ${remote ?? '-'} ${branches.join(',')} ${base ?? '-'}`, null),
   };
   return { calls, lookups };
 }
@@ -1650,6 +1652,20 @@ describe('gh stack', () => {
       );
     expect(await judge([stack('push')], w, grant({ push: 'lease' }))).toMatchObject({
       deny: expect.stringContaining('`gh stack push`: it publishes content no reviewer saw'),
+    });
+  });
+
+  test('link checks the branches it pushes, measured from the default branch', async () => {
+    const w = world('push');
+    const asked = grant({ push: 'push', pr: true });
+    expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toEqual({ ran: [] });
+    expect(w.calls).toContain('branchesUnreviewed - feat/a main');
+    w.lookups.branchesUnreviewed = () =>
+      Promise.resolve(
+        'it publishes content no reviewer saw (feat/a: never reviewed: x.ts), so nothing ran.',
+      );
+    expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toMatchObject({
+      deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
     });
   });
 
