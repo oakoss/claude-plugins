@@ -1,13 +1,13 @@
 ---
 name: review
-description: Run the full automated code review cycle on uncommitted changes, before a commit. Canonicalizes the tree, fans out reviewer subagents (plus a Codex leg when the CLI is installed) scaled to the diff, applies fixes inline and loops until a pass applies none, since a commit is admitted only for content a reviewer saw; at the round limit it holds that round's findings unfixed, and asks whether to apply them or commit with them deferred. Then commits a clean result unless the user held off.
+description: Run the full automated code review cycle on the branch's work, before a push. Commits leftover work, canonicalizes the tree, fans out reviewer subagents (plus a Codex leg when the CLI is installed) scaled to the diff, applies fixes inline and loops until a pass applies none, since a push publishes only content a reviewer saw; at the round limit it holds that round's findings unfixed, and asks whether to apply them or commit with them deferred. Then commits the fixes as fixups of the commits they correct, unless the user held off.
 argument-hint: "[against <ref>] [max <n>] [effort <level>]"
 allowed-tools: Bash, Read, Edit, Write, Glob, Grep, Agent, SendMessage, AskUserQuestion, Skill
 ---
 
 # Review cycle
 
-Automated multi-agent review cycle on uncommitted changes. Invoke it with `/review-cycle:review`, or via the Skill tool before a commit: review-cycle's commit gate admits a commit only when a reviewer saw exactly what it records. The gate keeps what each reviewer saw for this worktree, so a review from an earlier session still counts while git holds the trees it saw.
+Automated multi-agent review cycle on the branch since it left the default branch. Invoke it with `/review-cycle:review`, or via the Skill tool before a push: review-cycle's gate admits a push only when a reviewer saw everything it publishes. Commits need no review. The gate keeps what each reviewer saw for this worktree, so a review from an earlier session still counts while git holds the trees it saw.
 
 ## Embedded policies
 
@@ -49,10 +49,10 @@ If you can describe the fix in one sentence, just do the fix.
 
 `$ARGUMENTS` is free-form natural language — there are no flags. Read intent from it:
 
-- **A base ref to scope against** — phrases like `against main`, `since v1.2`, or a bare ref / branch / tag / SHA → review `git diff <ref>..HEAD` instead of the default `git diff HEAD`.
+- **A base ref to scope against** — phrases like `against main`, `since v1.2`, or a bare ref / branch / tag / SHA → review `git diff <ref>..HEAD` instead of the branch's uncovered paths.
 - **An iteration ceiling** — `max 6`, `6 iterations`, or a bare integer → use it as the most iterations the loop may run before holding its last findings for the user (Phase 5), overriding the tier default (3 for the full tier, 2 for light; see Phase 1).
 - **A Codex effort** — `effort medium`, `codex effort high` → the Codex leg runs at exactly that effort on either tier, raising included (see Phase 3). Valid values are the seven literals `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Anything else → name the invalid value, list the valid set, and stop before the cycle starts, never falling back silently.
-- **Empty** → defaults: the uncommitted working tree, tier-default iteration ceiling, tier-decided Codex effort.
+- **Empty** → defaults: the branch's uncovered paths, tier-default iteration ceiling, tier-decided Codex effort.
 
 If a token is ambiguous, treat a ref-like string as the base and a bare integer as the iteration ceiling. Parse before starting the cycle.
 
@@ -67,35 +67,29 @@ git rev-parse --is-inside-work-tree
 git rev-parse --show-toplevel
 ```
 
-Run the second command bare, not captured into a variable: its printed path is the `<PROJECT_ROOT>` later phases substitute into prompts and commands, and a shell assignment neither survives between calls nor shows in the transcript.
+Run the second command bare, not into a variable: its printed path is the `<PROJECT_ROOT>` later phases use, and a shell variable does not survive between calls.
 
 If not in a git repo, print a clear error and stop.
 
-Check for changes:
+**Commit leftover work first**, unless the user held off a commit: when `git status --porcelain --untracked-files=all` lists changes, commit them as the next logical group, local only.
+
+**Scope to what no reviewer has seen.** Call the `mcp__review-cycle__status` tool: `reviewBase` is where the branch left the default branch, `worktreeTree` the working tree's tree id, and `uncovered` the paths changed since `reviewBase` no reviewer saw as they are. When `uncovered` is empty, report "nothing to review" and stop. Otherwise scope to those paths:
 
 ```bash
-git status --porcelain --untracked-files=all
+git diff --name-status <reviewBase> <worktreeTree> -- <uncovered paths>
+git diff --shortstat <reviewBase> <worktreeTree> -- <uncovered paths>
 ```
 
-If empty, report "nothing to review" and stop.
+Hand reviewers those paths; the brief says the branch's other changes match what an earlier reviewer saw. Tell the user any `reviewBaseNote`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
 
-**Classify the diff into a tier.** List the changed paths in scope (the working tree by default, `<ref>..HEAD` when a base was given) and pick one:
+**Classify the diff into a tier.** List the changed paths in scope (the uncovered paths, or `<ref>..HEAD` when a base was given) and pick one:
 
 - **light** — every changed path is prose or inert metadata (`*.md`, `*.txt`, `*.rst`, `docs/`, `LICENSE*`, `NOTICE`, `CHANGELOG*`), OR the entire diff is ~25 changed lines or fewer regardless of file type. Markdown a tool loads as instructions tiers as code, wherever it lives: agent bodies (a system prompt, not prose), `SKILL.md`, commands, hook-owned markdown, `reference/` files a skill loads, and instruction files like `AGENTS.md` and `CLAUDE.md`. Under a plugin directory that leaves only `README.md`, `LICENSE*`, `CHANGELOG*`, `NOTICE`, and `tests/` as prose. Reduced: fan-out is `code-reviewer` plus Codex when available (and spec conformance in iteration 1), default iteration ceiling 2 (an explicit user `max` still wins), and the Codex leg may run at reduced reasoning effort (Phase 3 checks the configured value first).
 - **full** — anything else. Full conditional fan-out, default ceiling 3, Codex at the user's configured effort.
 
-Cleanup mode (Phase 7) is a separate, purely size-based decision — a docs-only diff can be huge, and huge prose is exactly where the cleanup agent pays for itself.
+Cleanup mode (Phase 7) is decided by size alone: huge prose is where the cleanup agent pays for itself.
 
-**Scope to the unreviewed delta when one is known.** Before settling the tier, call the `mcp__review-cycle__status` tool. It reports `worktreeTree` (the working tree as a git tree id), `lastReviewedTree` (the tree the most recent counting reviewer was given, in this session or a kept earlier one, or null), and `uncovered` (the changed paths no reviewer has seen in their current form, each `edited-after-review` or `never-reviewed`). When `lastReviewedTree` is set, scope to what changed since then:
-
-```bash
-git diff --name-status <lastReviewedTree> <worktreeTree>
-git diff --shortstat <lastReviewedTree> <worktreeTree>
-```
-
-Decide the tier from THAT, hand reviewers the delta's files as the changed-file list, and say in the brief that the rest of the diff matches what an earlier reviewer saw. When `lastReviewedTree` is null (no review kept for this worktree), scope to the full diff. When the tool does not exist, the commit gate is not loaded — it is switched off in `/config`, or mods did not load in this session — so nothing will gate the commit: scope to the full diff and say so prominently in the summary.
-
-The tier and scope are decided once, here, and named in the final summary — do not re-derive them per phase.
+Decide the tier and scope once, here; the summary names them.
 
 **Under a job, the cycle never stops to ask.** When the status tool's `stopBefore.mandate` names an epic, the user started a job and reads its report, not this turn. Scope creep (Phase 4) becomes a `question` in the ledger and the summary, and the loop runs on to a commit. Findings held at the ceiling are deferred at Phase 6's exit with the reason `held at the ceiling`, so Phase 9 records them, and the clean result commits. Shelve the bead instead of committing, its held findings still deferred, when those findings fall in an area an earlier iteration also fixed or came mostly from this cycle's fixes, when Phase 8 leaves paths uncovered or finds the target contaminated, or when `mayCommit` is false: leave the tree for the job to set aside, and end the summary with `Final state: shelved (<why>)`.
 
@@ -165,7 +159,7 @@ If either differs at Phase 4's re-take, name the leg in the summary. Compare the
 
 In a single conversation turn, invoke ALL of the following:
 
-1. **Codex review (background)**, only when Phase 1 recorded the leg as `eligible`. Get its command from the `mcp__review-cycle__codex_command` tool, after `mcp__review-cycle__scratch`: pass `base` when the user gave one, the `tier`, `pass: "review"`, the explicit `effort` when one was parsed, the `brief` (falsifiable question included, step 2), and as `checks` the commands Phase 2 ran, a JavaScript tool by path (`node_modules/.bin/<tool>`), or `""` for none. The tool picks the effort for the tier, runs Codex under a profile that reads everything, writes only the scratch directory and has no network, and appends the sentence telling Codex so.
+1. **Codex review (background)**, only when Phase 1 recorded the leg as `eligible`. Get its command from the `mcp__review-cycle__codex_command` tool, after `mcp__review-cycle__scratch`: pass as `base` the user's ref, else `reviewBase` in iteration 1 (later iterations review the uncommitted fixes, so pass none), the `tier`, `pass: "review"`, the explicit `effort` when one was parsed, the `brief` (falsifiable question included, step 2), and as `checks` the commands Phase 2 ran, a JavaScript tool by path (`node_modules/.bin/<tool>`), or `""` for none. The tool picks the effort for the tier, runs Codex under a profile that reads everything, writes only the scratch directory and has no network, and appends the sentence telling Codex so.
 
    **Write the brief as one line of plain prose**: the tool refuses a brief or checks holding a double quote, backslash, backtick, dollar sign or line break, naming which, since they break the command's quoting; rewrite and ask again. Apostrophes are fine. Name files and identifiers bare; keep the changed-file list, comma-separated.
 
@@ -200,8 +194,8 @@ In a single conversation turn, invoke ALL of the following:
    ```js
    Agent({
      subagent_type: "review-cycle:code-reviewer",
-     description: "Code review of uncommitted changes",
-     prompt: "Review uncommitted changes in <PROJECT_ROOT>. Intent: <brief>. Changed files: <list>. Do not edit, stage, or commit anything in <PROJECT_ROOT> — perturb only a copy in a private directory you make with mktemp -d <SCRATCH>/leg.XXXXXX, never a shared scratchpad, and never reshape a command to slip past a guard. Name that directory in your report, delete it when you finish, and write nowhere outside it. Copy the target into it with ${CLAUDE_PLUGIN_ROOT}/scripts/copy-tree.sh <PROJECT_ROOT> <dir>/tree, never symlink anything from the target, and run no package-manager install there nor one a command triggers: in a JavaScript project run the project's tools by path; a tool mise wraps, such as cargo, runs as the shell finds it, and a failing wrapper is reported, never routed around; a script starts with set -u and runs cd <dir> && before any git command, and an rm guards every variable in its path, as in ${DIR:?}/…, never $DIR/…. End every process you started before you report: one left blocked on a pipe you opened outlives both you and the directory. Settle this first, by measurement rather than reading, and report what you ran: <falsifiable question>. Then output findings as file:line — severity — issue — suggested fix. List separately, under Questions, any claim about tool behavior you could neither exercise here nor settle against authoritative documentation."
+     description: "Code review of the branch",
+     prompt: "Review the changes in <PROJECT_ROOT> since <reviewBase> (git diff <reviewBase>). Intent: <brief>. Changed files: <list>. Do not edit, stage, or commit anything in <PROJECT_ROOT> — perturb only a copy in a private directory you make with mktemp -d <SCRATCH>/leg.XXXXXX, never a shared scratchpad, and never reshape a command to slip past a guard. Name that directory in your report, delete it when you finish, and write nowhere outside it. Copy the target into it with ${CLAUDE_PLUGIN_ROOT}/scripts/copy-tree.sh <PROJECT_ROOT> <dir>/tree, never symlink anything from the target, and run no package-manager install there nor one a command triggers: in a JavaScript project run the project's tools by path; a tool mise wraps, such as cargo, runs as the shell finds it, and a failing wrapper is reported, never routed around; a script starts with set -u and runs cd <dir> && before any git command, and an rm guards every variable in its path, as in ${DIR:?}/…, never $DIR/…. End every process you started before you report: one left blocked on a pipe you opened outlives both you and the directory. Settle this first, by measurement rather than reading, and report what you ran: <falsifiable question>. Then output findings as file:line — severity — issue — suggested fix. List separately, under Questions, any claim about tool behavior you could neither exercise here nor settle against authoritative documentation."
    })
    ```
 
@@ -312,7 +306,7 @@ Run the maintainability auditor **once** here, against the final post-fix state,
   Agent({
     subagent_type: "review-cycle:cleanup",
     description: "Final cleanup pass — comments + de-slopify",
-    prompt: "Run cleanup on the current diff (post-fix state). Apply comment policy to modified code comments and de-slopify to prose surfaces. Do not touch algorithm logic, type definitions, or test assertions."
+    prompt: "Run cleanup on the diff since <reviewBase> (post-fix state), limited to <changed files>. Apply comment policy to modified code comments and de-slopify to prose surfaces. Do not touch algorithm logic, type definitions, or test assertions."
   })
   ```
 
@@ -388,7 +382,7 @@ When `Growth:` is not `none`, your reply names the fixes that grew the diff, for
 
 ### Phase 10: Finish
 
-When the final state is clean, nothing is still held at the ceiling, and every path is covered, commit the reviewed work now, as its own Bash call, unless `mcp__review-cycle__status` reports `mayCommit` false: the user's stop-before setting stops before a commit, so end your reply by asking in plain prose whether to commit, naming the branch ("Commit the changes to `fix/x`?"). Otherwise commit — `git add …` then `git commit …`, joined by `&&` (the gate refuses a `git add` followed by `;` or a newline). Skip the commit and stop after the summary when the user's message held off a commit ("don't commit", "not yet"), or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none. When findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. When the held findings fall in a function or area an earlier iteration also fixed, offer first to reconsider the approach, naming the smaller design or the cut that would remove that area's findings rather than patch them. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above. A gate refusal names the uncovered paths; rephrasing the command gains nothing.
+When the final state is clean, nothing is still held at the ceiling, and every path is covered, commit the reviewed work now, as its own Bash call, unless `mcp__review-cycle__status` reports `mayCommit` false (then ask in plain prose, naming the branch). Commit each fix as a fixup of the commit that last touched its lines, which `git blame -L<n>,<n> --porcelain HEAD -- <file>` names: `git add <files> && git commit --fixup=<commit>` (the gate refuses a `git add` followed by `;` or a newline). A fix whose lines blame to several commits, to a pushed one (`git branch -r --contains <commit>` lists a branch), or to a new file is a plain commit. Fold fixups before pushing with `git rebase --autosquash <onto> </dev/null`, which keeps the reviewed tree and rewrites nothing pushed: `<onto>` is `@{u}` once the branch is pushed, else `reviewBase`, else `--root` when that is the empty tree. Skip the commit and stop after the summary when the user's message held off a commit ("don't commit", "not yet"), or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none. When findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. When the held findings fall in a function or area an earlier iteration also fixed, offer first to reconsider the approach, naming the smaller design or the cut that would remove that area's findings rather than patch them. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above. A gate refusal names the uncovered paths; rephrasing the command gains nothing.
 
 Push only when the user's latest message asked for one ("push it", "ship it"), or when `mcp__review-cycle__status` reports `mayPush`: their stop-before setting lets a push run without asking. When its `prUpdates` is not `ask` and the user held off no push, also push a fix to the user's own open, unapproved pull request without asking: the gate runs it, or says why not. After "ship it", also open the pull request; without a request, open one only when the status reports `mayOpenPr`.
 

@@ -2,9 +2,11 @@ import { describe, expect, test } from 'claude-code/testing';
 
 import {
   bash,
+  contextOf,
   denied,
   fakeWorld,
   github,
+  has,
   pushing,
   ran,
   remoteSide,
@@ -14,6 +16,8 @@ import {
   type Run,
   type World,
 } from '../fixtures';
+import { EMPTY_TREE } from '../review/witness';
+import { LARGE_PUSH } from './push-coverage';
 
 const BASE = 'b'.repeat(40);
 const TIP = 'e'.repeat(40);
@@ -145,6 +149,198 @@ const onStack =
     return github(current)(a);
   };
 
+describe('commit first, then review the branch', () => {
+  test('work committed with no review is refused at push, and a review of the clean tree clears it', async ($, on) => {
+    const w = branch(on);
+    commit(w);
+    await say($, 'push it');
+    expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: b.ts')).toBe(true);
+    await review($);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
+});
+
+const subjects = (log: string) => (a: string) =>
+  a.startsWith('git log --format=%s ') ? { stdout: log } : null;
+
+const HEADS = 'git for-each-ref --format=%(refname)%09%(symref) refs/remotes/*/HEAD';
+const copiesOf = (name: string) => `git for-each-ref --format=%(objectname) refs/remotes/*/${name}`;
+
+// Answers the listed commands, and lists no copy of any other branch name.
+const answers =
+  (table: Record<string, string>) =>
+  (a: string): Partial<Run> | null => {
+    if (a in table) return { stdout: table[a] };
+    if (a.startsWith('git for-each-ref --format=%(objectname) refs/remotes/*/')) {
+      return { stdout: '' };
+    }
+    return null;
+  };
+
+async function baseOf($: any): Promise<{ reviewBase: string; reviewBaseNote?: string }> {
+  const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as { result: string };
+  return JSON.parse(r.result);
+}
+
+async function baseIs($: any, want: string): Promise<void> {
+  const { reviewBase } = await baseOf($);
+  expect(reviewBase).toBe(want);
+}
+
+describe('where a review shows the branch from', () => {
+  test('the default branch a remote HEAD names comes before main', async ($, on) => {
+    branch(on, {
+      extra: answers({
+        [HEADS]: 'refs/remotes/origin/HEAD\trefs/remotes/origin/develop\n',
+        [copiesOf('develop')]: `${UPSTREAM}\n`,
+        [copiesOf('main')]: `${BASE}\n`,
+      }),
+    });
+    await baseIs($, UPSTREAM);
+  });
+  test('a remote HEAD naming a branch with no copy falls through to main', async ($, on) => {
+    branch(on, {
+      extra: answers({
+        [HEADS]: 'refs/remotes/origin/HEAD\trefs/remotes/origin/gone\n',
+        [copiesOf('main')]: `${BASE}\n`,
+      }),
+    });
+    await baseIs($, BASE);
+  });
+  test('with no main, master gives the base', async ($, on) => {
+    branch(on, { extra: answers({ [copiesOf('master')]: `${UPSTREAM}\n` }) });
+    await baseIs($, UPSTREAM);
+  });
+  test('the base is where the branch left the copy, not the copy', async ($, on) => {
+    branch(on, { extra: answers({ [copiesOf('main')]: `${OLD}\n` }) });
+    await baseIs($, BASE);
+  });
+  test("of a fork's copies, the newest merge base is the base", async ($, on) => {
+    branch(on, {
+      extra: (a) =>
+        answers({ [copiesOf('main')]: `${OLD}\n${UPSTREAM}\n` })(a) ??
+        (a.startsWith(`git rev-list --count ${BASE}..`)
+          ? { stdout: '3\n' }
+          : a.startsWith(`git rev-list --count ${UPSTREAM}..`)
+            ? { stdout: '1\n' }
+            : null),
+    });
+    await baseIs($, UPSTREAM);
+  });
+  test('a review records what it was shown from the base it started with', async ($, on) => {
+    const FETCHED = '9'.repeat(40);
+    let fetched = false;
+    const w = branch(on, {
+      extra: (a) =>
+        fetched && a.startsWith('git merge-base ') ? { stdout: `${FETCHED}\n` } : null,
+    });
+    w.commits[FETCHED] = { 'a.ts': 'one', 'b.ts': 'new' };
+    await review($, { during: () => (fetched = true) });
+    fetched = false;
+    commit(w);
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
+  test('a review whose base git could not read as it started does not count', async ($, on) => {
+    let broken = true;
+    branch(on, {
+      extra: (a) =>
+        broken && a === 'git symbolic-ref -q HEAD' ? { exitCode: 128, stderr: 'fatal: bad' } : null,
+    });
+    await review($, { during: () => (broken = false) });
+    const s = (await baseOf($)) as unknown as { reviews: number; droppedReviews: string[] };
+    expect(s.reviews).toBe(0);
+    expect(s.droppedReviews.some((d) => d.includes('git symbolic-ref: fatal: bad'))).toBe(true);
+  });
+  test('a base git cannot read is named, and the rest of the status still answers', async ($, on) => {
+    branch(on, {
+      extra: (a) =>
+        a === 'git symbolic-ref -q HEAD' ? { exitCode: 128, stderr: 'fatal: bad' } : null,
+    });
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBaseError).toBe('git symbolic-ref: fatal: bad');
+    expect(typeof s.worktreeTree).toBe('string');
+  });
+  test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
+    branch(on, { extra: answers({}) });
+    const s = await baseOf($);
+    expect(s.reviewBase).toBe(EMPTY_TREE);
+    expect(s.reviewBaseNote).toContain('git remote set-head origin --auto');
+  });
+});
+
+describe('what a push carries besides content', () => {
+  test('fixup commits not yet folded in refuse the push, naming autosquash', async ($, on) => {
+    const w = branch(on, { extra: subjects('fixup! feat: add b\nfeat: add b\n') });
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'fixup commits not yet folded in (fix/x: 1 (fixup! feat: add b))')).toBe(true);
+    expect(denied(r, 'git rebase --autosquash')).toBe(true);
+  });
+  for (const subject of ['squash! feat: add b', 'amend! feat: add b']) {
+    test(`a ${subject.split(' ')[0]} commit refuses the push too`, async ($, on) => {
+      const w = branch(on, { extra: subjects(`${subject}\nfeat: add b\n`) });
+      await review($);
+      commit(w);
+      await say($, 'push it');
+      expect(denied(await bash($, 'git push origin fix/x'), 'fixup commits not yet folded')).toBe(
+        true,
+      );
+    });
+  }
+  test('a subject that only mentions fixup! pushes', async ($, on) => {
+    const w = branch(on, { extra: subjects('docs: explain fixup! commits\n') });
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
+  test('a git log that fails refuses as a git failure', async ($, on) => {
+    const w = branch(on, {
+      extra: (a) =>
+        a.startsWith('git log --format=%s ') ? { exitCode: 128, stderr: 'fatal: bad' } : null,
+    });
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    expect(denied(await bash($, 'git push origin fix/x'), 'git log: fatal: bad')).toBe(true);
+  });
+  test(`a push of exactly ${LARGE_PUSH} files has no split note`, async ($, on) => {
+    const w = branch(on, { base: {} });
+    w.work = Object.fromEntries(Array.from({ length: LARGE_PUSH }, (_, i) => [`f${i}.ts`, 'new']));
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    const r = await bash($, 'git push origin fix/x');
+    expect(ran(r)).toBe(true);
+    expect(has(contextOf(r), 'changed files')).toBe(false);
+  });
+  test('a reviewed push of many files runs, with a note suggesting a split', async ($, on) => {
+    const many = Object.fromEntries(
+      Array.from({ length: LARGE_PUSH + 1 }, (_, i) => [`f${i}.ts`, 'new']),
+    );
+    const w = branch(on, { base: {} });
+    w.work = many;
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    const r = await bash($, 'git push origin fix/x');
+    expect(ran(r)).toBe(true);
+    expect(has(contextOf(r), `publishes ${LARGE_PUSH + 1} changed files`)).toBe(true);
+  });
+  test('a reviewed push of a few files has no split note', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await say($, 'push it');
+    const r = await bash($, 'git push origin fix/x');
+    expect(ran(r)).toBe(true);
+    expect(has(contextOf(r), 'changed files')).toBe(false);
+  });
+});
+
 describe('what a push publishes when the default branch gives no base', () => {
   test('the first push to an empty remote runs when every file it holds was reviewed', async ($, on) => {
     const w = branch(on, { extra: empty, base: {} });
@@ -164,10 +360,12 @@ describe('what a push publishes when the default branch gives no base', () => {
     const w = branch(on, {
       extra: (a) => (a.startsWith('git merge-base ') ? { exitCode: 1, stdout: '' } : null),
     });
-    await review($);
     commit(w);
     await say($, 'push it');
-    expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: a.ts')).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: a.ts, b.ts')).toBe(true);
+    // A review there shows everything the tip holds too, so it covers the push.
+    await review($);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('a git failure is named as one, not as content to review', async ($, on) => {
     const w = branch(on, {
@@ -216,12 +414,14 @@ describe('a stack push publishes only what a reviewer saw', () => {
       ),
     ).toBe(true);
   });
-  test('a reviewed stack pushes', async ($, hook) => {
+  test('a reviewed stack pushes, and the push ends its review rounds', async ($, hook) => {
     const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
     await review($);
     commit(w);
     await say($, 'force push it');
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
+    const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as { result: string };
+    expect(JSON.parse(s.result).roundsSinceCommit).toBe(0);
   });
   test('a branch in no stack publishes nothing for the check', async ($, hook) => {
     const w = branch(hook, { extra: onStack('other'), files, settings: 'push' });

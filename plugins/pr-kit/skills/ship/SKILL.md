@@ -32,7 +32,9 @@ gh stack view --json
 
 ## 2. Commit leftover work
 
-When `git status --porcelain` shows changes, review them before committing: invoke `/review-cycle:review` via the Skill tool when that plugin is installed, otherwise show the user the diff and wait for their OK. Commit each logical group in the repository's message style. Never bypass hooks.
+When `git status --porcelain` shows changes, commit each logical group in the repository's message style. Never bypass hooks.
+
+Then review what the push would publish. When review-cycle's `mcp__review-cycle__status` tool exists and lists `uncovered` paths, invoke `/review-cycle:review` via the Skill tool: it reviews the branch from where it left the default branch and folds its fixes into the commits not yet pushed. Without review-cycle, show the user the diff and wait for their OK.
 
 ## 3. Check
 
@@ -44,7 +46,7 @@ git rev-list --count HEAD..origin/<default>
 git merge origin/<default>
 ```
 
-Run only the merge when the count is above zero. On a conflict, stop with the merge in progress and offer `/pr-kit:fix-merge-conflicts`, or `git merge --abort` to back out.
+Run only the merge when the count is above zero. On a conflict, stop with the merge in progress and offer `/pr-kit:fix-merge-conflicts`, or `git merge --abort` to back out. A merge that resolved conflicts publishes the resolution: when review-cycle's status then lists `uncovered` paths, review again before pushing.
 
 On the stack path, run the fetch and the count against the trunk, skip the merge, and check as **Stack path** says.
 

@@ -4,13 +4,11 @@ import {
   answered,
   bash,
   countSpawn,
-  denied,
   endTurn,
   fakeWorld,
   finishLeg,
   legUnderWay,
   queue,
-  ran,
   RECEIPT,
   review,
   say,
@@ -41,18 +39,11 @@ describe('reviews that do not count, and say so', () => {
       agentId: r.agentId,
       reason: 'aborted',
     });
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'did not finish')).toBe(true);
-  });
-  test('a later valid review clears older failures from the refusal', async ($, on) => {
-    const w = fakeWorld(on);
-    await review($, { answer: 'Looks fine.' });
-    await review($);
-    w.work = { 'a.ts': 'two' };
-    await say($, 'commit it');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, 'edited after the last review')).toBe(true);
-    expect(denied(r, 'execution receipt')).toBe(false);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.reviews).toBe(0);
+    expect((status.droppedReviews as string[]).some((d) => d.includes('did not finish'))).toBe(
+      true,
+    );
   });
   test('shell aliases that could not be read are reported once', async ($, on) => {
     fakeWorld(on);
@@ -110,6 +101,17 @@ describe('the review nudge', () => {
     await review($);
     await say($, 'thanks');
     expect(reminders(w)).toEqual([]);
+  });
+  test('a turn that puts a file back as the branch started it is not nudged', async ($, on) => {
+    const w = fakeWorld(on);
+    await say($, 'fix it');
+    w.work = { 'a.ts': 'two' };
+    await endTurn($);
+    await review($);
+    await say($, 'undo it');
+    w.work = { ...w.commits[w.head] };
+    await endTurn($);
+    expect(await nudges($, w)).toEqual([]);
   });
   test('the nudge turned off before the next prompt sends no reminder', async ($, on) => {
     const w = fakeWorld(on);
@@ -673,23 +675,23 @@ describe('the review-pr window', () => {
       turnId: 't',
     });
     await review($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test("a subagent's review-pr does not open it", async ($, on) => {
     fakeWorld(on);
     await ($ as any).tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr', agentId: 'sub' });
     await review($);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.uncovered).toEqual([]);
   });
   test('/review-cycle:review closes it', async ($, on) => {
     fakeWorld(on);
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review' });
     await review($);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.uncovered).toEqual([]);
   });
 });
 

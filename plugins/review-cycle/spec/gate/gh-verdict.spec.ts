@@ -91,9 +91,11 @@ function world(
         lease ?? { asks: 'this clone tracks no stack' },
       ),
     // Every stack this file pushes holds only reviewed content.
-    stackUnreviewed: (remote) => answer(`stackUnreviewed ${remote ?? '-'}`, null),
+    stackUnreviewed: (remote) => answer(`stackUnreviewed ${remote ?? '-'}`, { note: null }),
     branchesUnreviewed: (remote, branches, base) =>
-      answer(`branchesUnreviewed ${remote ?? '-'} ${branches.join(',')} ${base ?? '-'}`, null),
+      answer(`branchesUnreviewed ${remote ?? '-'} ${branches.join(',')} ${base ?? '-'}`, {
+        note: null,
+      }),
   };
   return { calls, lookups };
 }
@@ -1647,11 +1649,19 @@ describe('gh stack', () => {
   test('a stack push of content no reviewer saw is refused, naming it', async () => {
     const w = world('push', {}, undefined, undefined, { ok: true });
     w.lookups.stackUnreviewed = () =>
-      Promise.resolve(
-        'it publishes content no reviewer saw (b: never reviewed: x.ts), so nothing ran.',
-      );
+      Promise.resolve({
+        deny: 'it publishes content no reviewer saw (b: never reviewed: x.ts), so nothing ran.',
+      });
     expect(await judge([stack('push')], w, grant({ push: 'lease' }))).toMatchObject({
       deny: expect.stringContaining('`gh stack push`: it publishes content no reviewer saw'),
+    });
+  });
+
+  test("a stack push's size note reaches the agent", async () => {
+    const w = world('push', {}, undefined, undefined, { ok: true });
+    w.lookups.stackUnreviewed = () => Promise.resolve({ note: 'publishes 31 changed files' });
+    expect(await judge([stack('push')], w, grant({ push: 'lease' }))).toMatchObject({
+      notes: expect.arrayContaining(['publishes 31 changed files']),
     });
   });
 
@@ -1661,9 +1671,9 @@ describe('gh stack', () => {
     expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toEqual({ ran: [] });
     expect(w.calls).toContain('branchesUnreviewed - feat/a main');
     w.lookups.branchesUnreviewed = () =>
-      Promise.resolve(
-        'it publishes content no reviewer saw (feat/a: never reviewed: x.ts), so nothing ran.',
-      );
+      Promise.resolve({
+        deny: 'it publishes content no reviewer saw (feat/a: never reviewed: x.ts), so nothing ran.',
+      });
     expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toMatchObject({
       deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
     });

@@ -145,7 +145,7 @@ test('every agent, cleanup included, carries the never-evade rule', () => {
 // `prompt: "Run cleanup`, which intentionally carries no containment.
 test('every reviewer spawn prompt carries the containment clauses on its own line', () => {
   const heads: Record<string, string> = {
-    review: 'prompt: "Review uncommitted changes in <PROJECT_ROOT>',
+    review: 'prompt: "Review the changes in <PROJECT_ROOT> since <reviewBase>',
     'review-pr': 'prompt: "Review git diff',
   };
   // A PR's worktree has no node_modules, so its legs take them from <ROOT>.

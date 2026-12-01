@@ -1,6 +1,6 @@
 import type { HookFor } from 'claude-code';
 
-import { headOf, reviewablePaths, worktreeTree } from '../gate/git';
+import { reviewablePaths, reviewBase, worktreeTree } from '../gate/git';
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
 import { drop, LEG_BUDGET_MS, state, type Leg } from '../state/gate-state';
 import { nudgeReview } from './nudge-io';
@@ -40,6 +40,7 @@ export async function onAgentSpawn(
 ): Promise<Output<HookFor<'agent.spawn'>>> {
   let isLeg = false;
   let spawnTree: string | null = null;
+  let spawnBase: string | undefined;
   let why = 'the working tree could not be read when it started';
   try {
     const root = await ensureRoot($);
@@ -47,7 +48,11 @@ export async function onAgentSpawn(
       !e.cwd || (root !== null && (e.cwd === root.top || e.cwd.startsWith(`${root.top}/`)));
     isLeg = root !== null && !e.parentAgentId && isReviewerType(e.subagentType) && inRoot;
     // Captured before the leg starts, so it is the tree the leg is given.
-    if (isLeg && root !== null) spawnTree = await worktreeTree(gitOf($), root.top);
+    // The base first: a leg whose base could not be read has no tree, so it is dropped.
+    if (isLeg && root !== null) {
+      spawnBase = await reviewBase(gitOf($), root.top);
+      spawnTree = await worktreeTree(gitOf($), root.top);
+    }
   } catch (error) {
     isLeg = isReviewerType(e.subagentType) && !e.parentAgentId;
     why = `${why} (${error instanceof Error ? error.message : String(error)})`;
@@ -60,6 +65,7 @@ export async function onAgentSpawn(
       type: e.subagentType,
       counts,
       spawnTree,
+      ...(spawnBase !== undefined && { spawnBase }),
       done: false,
       timer: null,
       capped: false,
@@ -86,7 +92,7 @@ export async function onTurnComplete(
     try {
       await nudgeReview($, e);
     } catch {
-      // A missed nudge leaves the commit gate to refuse the unreviewed commit.
+      // A missed nudge leaves the gate to refuse the unreviewed push.
     }
     return r;
   }
@@ -111,8 +117,8 @@ export async function onTurnComplete(
   }
   try {
     const tree = await worktreeTree(gitOf($), root.top);
-    const head = await headOf(gitOf($), root.top);
-    const reviewedPaths = await reviewablePaths(gitOf($), root.top, head, tree);
+    const base = leg.spawnBase ?? (await reviewBase(gitOf($), root.top));
+    const reviewedPaths = await reviewablePaths(gitOf($), root.top, base, tree);
     if (reviewedPaths === null) throw new Error('the paths it reviewed could not be listed');
     const review = { type: leg.type, trees: [leg.spawnTree, tree] as const, reviewedPaths };
     state.reviews.push(review);

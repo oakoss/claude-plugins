@@ -89,6 +89,117 @@ export async function heldTrees(
   return { held, warning: firstLine(r.stderr) || null };
 }
 
+export const failure = (step: string, r: Run): string =>
+  `${step}: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`;
+
+// The merge base of `tip` with each remote's copy of branch `name`, one per
+// copy that shares its history. A push and a review both read the branch's
+// start from these.
+export async function defaultBases(
+  git: Git,
+  root: string,
+  tip: string,
+  name: string,
+): Promise<{ bases: string[] } | { failed: string }> {
+  const r = await git(['git', 'for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], {
+    cwd: root,
+  });
+  if (r.exitCode !== 0) return { failed: failure('git for-each-ref', r) };
+  return basesWith(
+    git,
+    root,
+    tip,
+    r.stdout.split('\n').map((line) => sha(line)),
+  );
+}
+
+// The merge base of `tip` with each of `copies` that shares its history.
+export async function basesWith(
+  git: Git,
+  root: string,
+  tip: string,
+  copies: readonly (string | null)[],
+): Promise<{ bases: string[] } | { failed: string }> {
+  const bases: string[] = [];
+  for (const copy of new Set(copies)) {
+    if (copy === null) continue;
+    const mb = await git(['git', 'merge-base', tip, copy], { cwd: root });
+    // Exit 1 with nothing printed: the two share no history.
+    if (mb.exitCode === 1 && mb.stdout.trim() === '' && mb.stderr.trim() === '') continue;
+    const base = mb.exitCode === 0 ? sha(mb.stdout) : null;
+    if (base === null) return { failed: failure('git merge-base', mb) };
+    bases.push(base);
+  }
+  return { bases };
+}
+
+// Default branch names to try, most likely first: the HEAD of the remote this
+// branch pushes to, origin's, any other remote's, then main and master.
+async function defaultNames(git: Git, root: string): Promise<string[]> {
+  const branch = await git(['git', 'symbolic-ref', '-q', 'HEAD'], { cwd: root });
+  if (branch.exitCode > 1) throw new Error(failure('git symbolic-ref', branch));
+  let pushRemote = '';
+  if (branch.exitCode === 0) {
+    const r = await git(
+      ['git', 'for-each-ref', '--format=%(push:remotename)', branch.stdout.trim()],
+      {
+        cwd: root,
+      },
+    );
+    if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
+    pushRemote = r.stdout.trim();
+  }
+  const heads = await git(
+    ['git', 'for-each-ref', '--format=%(refname)%09%(symref)', 'refs/remotes/*/HEAD'],
+    { cwd: root },
+  );
+  if (heads.exitCode !== 0) throw new Error(failure('git for-each-ref', heads));
+  const named: { remote: string; name: string }[] = [];
+  for (const line of heads.stdout.split('\n')) {
+    const m = /^refs\/remotes\/(.+)\/HEAD\trefs\/remotes\/\1\/(.+)$/.exec(line.trim());
+    if (m?.[1] && m[2]) named.push({ remote: m[1], name: m[2] });
+  }
+  const rank = (remote: string) => (remote === pushRemote ? 0 : remote === 'origin' ? 1 : 2);
+  named.sort((a, b) => rank(a.remote) - rank(b.remote));
+  return [...new Set([...named.map((n) => n.name), 'main', 'master'])];
+}
+
+export const NO_REVIEW_BASE =
+  'no remote copy of a default branch shares history with HEAD (no remote HEAD names one, and no main or master), so a review shows every file; `git remote set-head origin --auto` names it';
+
+// Where HEAD left the default branch, which a review shows from: the newest
+// merge base with any remote's copy of the first name in defaultNames that
+// has one, or the empty tree, with why, when none does. A push reads its
+// target's own default branch (push-coverage.ts), so the two can differ when
+// remotes name different defaults; the push then refuses what this left out.
+export async function reviewBaseRead(
+  git: Git,
+  root: string,
+): Promise<{ base: string; fallback: string | null }> {
+  const head = await headOf(git, root);
+  if (head === EMPTY_TREE) return { base: EMPTY_TREE, fallback: null };
+  for (const name of await defaultNames(git, root)) {
+    const found = await defaultBases(git, root, head, name);
+    if ('failed' in found) throw new Error(found.failed);
+    let newest: { base: string; ahead: number } | null = null;
+    for (const base of new Set(found.bases)) {
+      const count = await git(['git', 'rev-list', '--count', `${base}..${head}`], { cwd: root });
+      const ahead = Number(count.stdout.trim());
+      if (count.exitCode !== 0 || !Number.isInteger(ahead)) {
+        throw new Error(failure('git rev-list --count', count));
+      }
+      if (newest === null || ahead < newest.ahead) newest = { base, ahead };
+    }
+    if (newest !== null) return { base: newest.base, fallback: null };
+  }
+  return { base: EMPTY_TREE, fallback: NO_REVIEW_BASE };
+}
+
+export async function reviewBase(git: Git, root: string): Promise<string> {
+  const { base } = await reviewBaseRead(git, root);
+  return base;
+}
+
 export async function treeOf(git: Git, root: string, commit: string): Promise<string | null> {
   if (commit === EMPTY_TREE) return EMPTY_TREE;
   const r = await git(['git', 'rev-parse', `${commit}^{tree}`], { cwd: root });

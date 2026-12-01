@@ -2,9 +2,9 @@ import type { HookFor } from 'claude-code';
 
 import {
   coverageOf,
-  headOf,
   messageOf,
   reviewablePaths,
+  reviewBase,
   worktreeTree,
   type Coverage,
 } from '../gate/git';
@@ -23,7 +23,7 @@ async function unreviewedSince(
 ): Promise<Coverage | null> {
   const paths = await reviewablePaths(gitOf($), top, since, tree);
   if (paths === null) throw new Error('git could not list what changed');
-  const c = await coverageOf(gitOf($), top, await headOf(gitOf($), top), tree, state.reviews);
+  const c = await coverageOf(gitOf($), top, await reviewBase(gitOf($), top), tree, state.reviews);
   if (c === null) throw new Error('git could not compare the tree with the reviewed ones');
   const touched = new Set(paths);
   const rows = c.rows.filter((row) => touched.has(row.path));

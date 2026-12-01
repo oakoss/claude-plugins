@@ -8,6 +8,7 @@ import { asks, type Ladder, type Step } from '../consent/ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
 import { type MergeSet, mergeSet, type readStack } from '../shell/stack';
 import type { GhAction, PushRef, Unlookable } from './github';
+import type { Coverage } from './push-coverage';
 import {
   askingReason,
   coveredRefusal,
@@ -76,15 +77,15 @@ export type GhLookups = {
     remote: string | null,
   ) => Promise<{ ok: true } | { asks: string }>;
   // Why gh-stack's push of the current stack to `remote` may not run for
-  // content no reviewer saw, or null.
-  stackUnreviewed: (remote: string | null) => Promise<string | null>;
+  // content no reviewer saw, or a note for one that may.
+  stackUnreviewed: (remote: string | null) => Promise<Coverage>;
   // The same for the branches `gh stack link` pushes, measured from
   // `defaultBranch`, or from nothing when it could not be read.
   branchesUnreviewed: (
     remote: string | null,
     branches: readonly string[],
     defaultBranch: string | null,
-  ) => Promise<string | null>;
+  ) => Promise<Coverage>;
 };
 
 // A read's text without surrounding space; one that printed nothing names
@@ -1015,13 +1016,14 @@ export async function judgeGh(
             if (r.asks !== undefined && !covers(granted, 'push')) {
               return refuse('push', `the default branch could not be read (${r.asks})`);
             }
-            const unseen = await lookups.branchesUnreviewed(
+            const seen = await lookups.branchesUnreviewed(
               remote,
               branches,
               r.asks === undefined ? r.out : null,
             );
-            if (unseen !== null)
-              return { deny: `\`gh stack link\`: ${unseen} The command: ${shown}` };
+            if ('deny' in seen)
+              return { deny: `\`gh stack link\`: ${seen.deny} The command: ${shown}` };
+            if (seen.note !== null) notes.push(seen.note);
             if (r.asks !== undefined) {
               notes.push(
                 `review-cycle ran \`gh stack link\` without checking whether a branch it pushes is the default branch: ${r.asks}. If it may have pushed one the user did not name, tell them.`,
@@ -1043,9 +1045,10 @@ export async function judgeGh(
             deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
           };
         }
-        const unseen = await lookups.stackUnreviewed(action.where.remote);
-        if (unseen !== null)
-          return { deny: `\`gh stack ${action.step}\`: ${unseen} The command: ${shown}` };
+        const seen = await lookups.stackUnreviewed(action.where.remote);
+        if ('deny' in seen)
+          return { deny: `\`gh stack ${action.step}\`: ${seen.deny} The command: ${shown}` };
+        if (seen.note !== null) notes.push(seen.note);
         if (covers(granted, 'lease')) break;
         const ask = askFor({ step: 'stack-push' }, shown);
         if (!may.push) {

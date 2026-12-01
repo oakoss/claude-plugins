@@ -82,7 +82,7 @@ De-slopify's code-slop guidance (verbose naming, unnecessary abstractions, defen
 
 ## Execution
 
-1. Read the current diff (`git diff HEAD` plus untracked files from `git status --porcelain`).
+1. Read the current diff (`git diff <base>` for the base your prompt names, else `git diff HEAD`, plus untracked files from `git status --porcelain`).
 2. Identify each modified file and the new/changed lines.
 3. For each comment in the modifications, apply Lens 1.
 4. For each prose surface, apply Lens 2 (de-slopify).
@@ -111,7 +111,7 @@ Never report that prose matches the code unless you compared them line by line. 
 
 ## Scope
 
-You are invoked by `/review-cycle:review` Phase 7 with the diff scope described in your prompt. Default to the uncommitted working tree (`git diff HEAD` plus untracked files). If the prompt names a base ref, scope to `git diff <ref>..HEAD`; if it lists specific files, clean only those.
+You are invoked by `/review-cycle:review` Phase 7 with the diff scope described in your prompt. The review cycle names the branch's base (`reviewBase`): scope to `git diff <base>` plus untracked files, which covers the branch's commits and the working tree. With no base named, use `git diff HEAD` plus untracked files; if the prompt lists specific files, clean only those.
 
 ## Things to NOT do
 

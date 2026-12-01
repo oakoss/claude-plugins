@@ -29,15 +29,17 @@ describe('the configured rung', () => {
     expect(configured({ 'review-cycle': { options: { enabled: true } } })).toBeNull();
     expect(stopBeforeOf(true)).toBeNull();
   });
-  test('a value outside the options stops before every step', () => {
-    expect(configured(entry('Push'))).toBe('commit');
-    expect(configured({ ...entry('never stop', 'review-cycle'), ...entry('later') })).toBe(
-      'commit',
-    );
-    expect(effective('commit', null, configured(entry('Push')))).toEqual({
-      stopBefore: 'commit',
+  test('a value outside the options stops at the strictest rung, push', () => {
+    expect(configured(entry('Push'))).toBe('push');
+    expect(configured({ ...entry('never stop', 'review-cycle'), ...entry('later') })).toBe('push');
+    expect(effective('push', null, configured(entry('Push')))).toEqual({
+      stopBefore: 'push',
       source: 'local',
     });
+  });
+  test('commit reads as push: commits need no request', () => {
+    expect(stopBeforeOf('commit')).toBe('push');
+    expect(configured(entry('commit'))).toBe('push');
   });
   test('of two entries, the earlier rung wins', () => {
     expect(configured({ ...entry('merge', 'review-cycle'), ...entry('open PR') })).toBe('open PR');

@@ -22,6 +22,7 @@ export function keptOf(s: KeptSource): Kept {
         type: l.type,
         counts: l.counts,
         spawnTree: l.spawnTree,
+        spawnBase: l.spawnBase,
         done: l.done,
         capped: l.capped,
         counted: l.counted,
@@ -101,6 +102,7 @@ function isLeg(entry: unknown): boolean {
   return (
     typeof leg.type === 'string' &&
     (leg.spawnTree === null || typeof leg.spawnTree === 'string') &&
+    (leg.spawnBase === undefined || typeof leg.spawnBase === 'string') &&
     Number.isFinite(leg.spawnedAt) &&
     (leg.spend === undefined || isSpend(leg.spend)) &&
     flags(leg, ['counts', 'done', 'capped', 'counted'])

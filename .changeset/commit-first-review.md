@@ -1,0 +1,6 @@
+---
+review-cycle: minor
+pr-kit: minor
+---
+
+Commits no longer need a review or a request: the review moves to before a push, and covers the branch from where it left the default branch. The review skill commits leftover work first, reviews what no reviewer has seen, and commits its fixes as `git commit --fixup` commits of the commits they correct, folded in with `git rebase --autosquash` before pushing; a fix to a commit already pushed is a plain commit. The base is the newest merge base with a remote copy of the default branch, which the remote the branch pushes to names first; when none is found the status tool's `reviewBaseNote` says why and the review shows every file. A `commit` stop-before setting now reads as `push`. A push is refused when it carries `fixup!`, `squash!` or `amend!` commits not yet folded in, or when a commit or history rewrite runs in the same command, and a push, gh-stack's included, of more than 30 changed files gets a note suggesting a split. A push the gate could not read, such as one inside a script, is followed by a note naming what it published that no reviewer saw. Review rounds are recorded per push, gh-stack's included, instead of per commit. pr-kit's ship and fix-ci skills follow the same order: commit, review what the push publishes, then push.
