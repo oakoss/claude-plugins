@@ -58,7 +58,7 @@ function source(): KeptSource & { message: { unread: null; said: string } } {
     capped: ['y'],
     scratch: ['/tmp/s'],
     reviewerChanges: ['git add'],
-    hold: { floor: { step: 'push', how: 'mentioned' } },
+    hold: { floor: { step: 'push', how: 'mentioned' }, declined: null },
     mandate: { epic: 'cpl-7ktn' },
     roundsFrom: 1,
     pushed: [['/repo/.git\torigin/main', SHA]],
@@ -162,6 +162,11 @@ describe('isKept', () => {
     ['a hold without its floor', (k) => delete k.hold.floor],
     ['a hold of an unknown step', (k) => (k.hold.floor = { step: 'deploy', how: 'mentioned' })],
     ['a hold of a prototype name', (k) => (k.hold.floor = { step: 'toString', how: 'mentioned' })],
+    ['a hold without its declines', (k) => delete k.hold.declined],
+    [
+      'a kept decline that was a mention',
+      (k) => (k.hold.declined = { step: 'push', how: 'mentioned' }),
+    ],
     ['a miss naming a prototype name', (k) => (k.misses[0].steps = ['constructor'])],
     ['a mandate that is not an epic id', (k) => (k.mandate = { epic: 'not an id' })],
     ['rounds counted past the reviews', (k) => (k.roundsFrom = 2)],
@@ -232,7 +237,7 @@ describe('isKept', () => {
   test.each(STEPS)('takes a miss and a declined hold of %s', (step) => {
     const k = roundTrip(keptOf(source())) as Record<string, any>;
     k.misses[0].steps = [step];
-    k.hold = { floor: { step, how: 'declined' } };
+    k.hold = { floor: { step, how: 'declined' }, declined: { step, how: 'declined' } };
     expect(isKept(k)).toBe(true);
   });
 

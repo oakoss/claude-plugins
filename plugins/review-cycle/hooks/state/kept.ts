@@ -107,11 +107,18 @@ function isLeg(entry: unknown): boolean {
   );
 }
 
+function isReason(r: unknown): boolean {
+  return isRecord(r) && isStep(r.step) && (r.how === 'mentioned' || r.how === 'declined');
+}
+
 function isHold(h: unknown): boolean {
   if (h === null) return true;
-  if (!isRecord(h) || !isRecord(h.floor)) return false;
-  const { step, how } = h.floor;
-  return isStep(step) && (how === 'mentioned' || how === 'declined');
+  return (
+    isRecord(h) &&
+    isReason(h.floor) &&
+    (h.declined === null ||
+      (isReason(h.declined) && (h.declined as { how: string }).how === 'declined'))
+  );
 }
 
 // While off, a running leg finishes and a hold or question is answered unseen;

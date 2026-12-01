@@ -61,6 +61,10 @@ describe('a request, read exactly', () => {
 
     ['reply to the review', { comment: true }],
     ['reply to the review threads on #12', { comment: true }],
+    ['reply to 424', { comment: true }],
+    ['Ok, lets reply to 424', { comment: true }],
+    ['reply to #424', { comment: true }],
+    ['reply to oakoss/claude-plugins#424', { comment: true }],
 
     ['ship them', SHIP],
     ['push both', { push: 'push' }],
@@ -143,18 +147,25 @@ describe('a request, read exactly', () => {
     `push to ${'a/'.repeat(200)}x`,
     'looks good',
     'thanks',
+    'should I reply to 424?',
+    "I'll reply to 424 myself",
+    'reply to 424 later',
+    'reply to them',
     '',
   ])('%s: outside the vocabulary grants nothing', (text) => {
     expect(grantOf(text)).toEqual(NO_GRANT);
   });
 
-  test.each(["don't push it", 'push it, but not yet', 'merge 316 later', 'no, ship it'])(
-    '%s: a hold word grants nothing',
-    (text) => {
-      expect(grantOf(text)).toEqual(NO_GRANT);
-      expect(holdOf(text)).not.toBeNull();
-    },
-  );
+  test.each([
+    "don't push it",
+    'push it, but not yet',
+    'merge 316 later',
+    'no, ship it',
+    "don't reply to 424",
+  ])('%s: a hold word grants nothing', (text) => {
+    expect(grantOf(text)).toEqual(NO_GRANT);
+    expect(holdOf(text)).not.toBeNull();
+  });
 });
 
 describe('the pull request a merge names', () => {
@@ -297,6 +308,46 @@ describe("a yes to the offer tool's question", () => {
     expect(grantOf('yes', `If CI passes:\r\n\r\n${question}`)).toEqual(NO_GRANT);
     expect(grantOf('yes', `Once the docs land,\n\n${question}`)).toEqual(NO_GRANT);
     expect(grantOf('yes', `CI is green.\n${question}`)).toEqual(NO_GRANT);
+    expect(grantOf('yes', `Checks pass. If CI passes:\n\n${question}`)).toEqual(NO_GRANT);
+    expect(
+      grantOf('yes', `If all checks (e.g. the integration tests) pass:\n\n${question}`),
+    ).toEqual(NO_GRANT);
+    expect(grantOf('yes', `Merge it only if CI passes:\n\n${question}`)).toEqual(NO_GRANT);
+    expect(grantOf('yes', `Then, once CI passes:\n\n${question}`)).toEqual(NO_GRANT);
+  });
+
+  test.each([
+    'If',
+    'Once',
+    'When',
+    'Whenever',
+    'After',
+    'Unless',
+    'Until',
+    'As soon as',
+    'Provided',
+    'Assuming',
+    'Before',
+  ])('a lead-in opening "%s" makes the question conditional', (word) => {
+    expect(grantOf('yes', `${word} CI passes:\n\nMerge #5?`)).toEqual(NO_GRANT);
+  });
+
+  // Measured in real answers: purpose clauses such as these, never a condition.
+  test.each(['It is clean. To post the pending reply:', 'Here it is as one:', 'Separately,'])(
+    'under "%s", a yes grants nothing and the refusal names the lead-in',
+    (lead) => {
+      const answer = `${lead}\n\nMerge #5?`;
+      expect(grantOf('yes', answer)).toEqual(NO_GRANT);
+      expect(unreadOffer('yes', answer)?.why).toContain(
+        "the line above it ended in a colon or comma, which reads as a condition on it; ask again with the same question alone in the answer's last paragraph, with no line above it ending in ':' or ','",
+      );
+    },
+  );
+
+  test('a reply question under a lead-in gets the same message, naming the reply', () => {
+    const r = unreadOffer('yes', 'Separately,\n\nReply to the review on #5?');
+    expect(r?.steps).toEqual(['comment']);
+    expect(r?.why).toContain('the line above it ended in a colon or comma');
   });
 
   test('a yes to the two questions a push refusal writes names where the push goes', () => {

@@ -37,7 +37,7 @@ function grants(grant: Grant, step: MissStep): boolean {
 // refused comment that message named is still worth keeping.
 const COMMENT_NAMED = /\b(?:comment|reply|replies|respond|post)(?:s|ed|ing)?\b/i;
 
-function noteMiss(refusal: string, step: MissStep): void {
+export function noteMiss(refusal: string, step: MissStep): void {
   const { text, before } = state.said;
   // The whole closing is kept, so a spec row drafted from it reads as the gate did.
   // A comment is kept with its offer either way: "ok, do the codex pass"

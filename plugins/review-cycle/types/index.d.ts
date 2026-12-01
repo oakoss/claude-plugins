@@ -79,6 +79,7 @@ export type Kept = {
   // `HoldState` in hooks/consent/hold.ts.
   hold: Readonly<{
     floor: Readonly<{ step: KeptStep; how: 'mentioned' | 'declined' }>;
+    declined: Readonly<{ step: KeptStep; how: 'mentioned' | 'declined' }> | null;
   }> | null;
   // The epic a "do epic <id>" message started a job on, until a hold ends it.
   mandate: Readonly<{ epic: string }> | null;

@@ -151,7 +151,7 @@ export function liftsHold(grant: Grant, held: HoldState): boolean {
     grant.readyRelease ||
     grant.release ||
     grant.mergeStack.length > 0 ||
-    (grant.comment && held?.floor.step === 'comment')
+    (grant.comment && (held?.floor.step === 'comment' || held?.declined?.step === 'comment'))
   );
 }
 
