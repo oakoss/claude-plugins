@@ -94,6 +94,8 @@ Record `<WT>` in the report draft immediately. **If the skill aborts at any poin
 
 **Call `mcp__review-cycle__scratch` once** and use the path it returns as `<SCRATCH>` in every reviewer prompt; Phase 7 sweeps it. If the tool is missing or fails, use a bare `mktemp -d` and say so in the report.
 
+**This skill takes no snapshot around its legs**, unlike the review cycle's Phase 3: nothing compares `<WT>` before and after they run, so a leg that writes there is known only from its own report. The commit gate still compares the user's checkout around each Bash command of a Claude leg spawned in it, and refuses that leg's edits there, but not around the Codex leg, nor after a leg's background command returns.
+
 **Compose the intent brief** — 2–4 sentences on what the PR is trying to accomplish and why, from its title, body, and commit subjects, plus the changed-file list. State intent, not hoped-for verdicts. Every reviewer gets it.
 
 **When the PR changes a JavaScript lockfile** (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`) or the dependency sections of a `package.json`, say so in every brief: the `node_modules` a leg copies from `<ROOT>` does not match the PR, and `<WT>` has none, so a test or build result that depends on the changed dependencies is labeled inferred, not measured. Say it in the report's `Dependencies:` line too.
