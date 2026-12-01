@@ -300,6 +300,38 @@ function tipsOf(listed: string): Map<string, string> | null {
   return tips;
 }
 
+// The branches gh-stack's push of the current stack sends, each with its tip
+// on the remote, and the stack's trunk; none when the current branch is in no
+// stack, since gh-stack then pushes nothing.
+export async function stackPushed(
+  named: string | null,
+  io: LeaseIo,
+): Promise<{ trunk: string; layers: { branch: string; old: string | null }[] } | Failed> {
+  const none = { trunk: '', layers: [] };
+  const text = await io.catalog();
+  if (text === null) return none;
+  if (failed(text)) return text;
+  const stacks = parseCatalog(text);
+  if (stacks === null) return { asks: "gh-stack's catalog is in a shape the gate does not read" };
+  const branch = await io.branch();
+  if (failed(branch)) return branch;
+  if (!stacks.some((s) => s.trunk === branch || s.branches.some((b) => b.branch === branch))) {
+    return none;
+  }
+  const stack = stackOf(stacks, branch);
+  if ('asks' in stack) return stack;
+  const remote = named ?? (await remoteOf(branch, io));
+  if (failed(remote)) return remote;
+  const listed = await io.heads(remote);
+  if (failed(listed)) return listed;
+  const tips = tipsOf(listed);
+  if (tips === null) return { asks: '`git ls-remote` printed a line the gate does not read' };
+  const layers = stack.branches
+    .filter((b) => !b.merged)
+    .map((b) => ({ branch: b.branch, old: tips.get(b.branch) ?? null }));
+  return { trunk: stack.trunk, layers };
+}
+
 // Whether gh-stack's leased push of the current branch's stack may run on a
 // plain push grant, read as `leaseHolds` needs it.
 export async function stackLease(

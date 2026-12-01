@@ -94,6 +94,10 @@ export type PushTargets = {
   failed: string | null;
 };
 
+// What `ls-remote --symref` leaves when it answers with no HEAD: an empty
+// remote does (measured on git 2.56.1, CPL-530).
+export const NO_DEFAULT_BRANCH = 'no default branch named';
+
 // One dry run per push judged, shared by every check that reads its targets.
 const targetsRead = new WeakMap<object, Promise<PushTargets>>();
 
@@ -130,7 +134,7 @@ async function readPushTargets(
     });
     const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head.stdout)?.[1];
     if (head.exitCode === 0 && branch !== undefined) defaults.set(url, { branch });
-    else defaults.set(url, { unreadable: firstLine(head.stderr) || 'no default branch named' });
+    else defaults.set(url, { unreadable: firstLine(head.stderr) || NO_DEFAULT_BRANCH });
   }
   return { refs, defaults, failed };
 }

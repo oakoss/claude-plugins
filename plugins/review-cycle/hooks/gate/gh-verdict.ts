@@ -75,6 +75,9 @@ export type GhLookups = {
     step: 'push' | 'sync' | 'submit',
     remote: string | null,
   ) => Promise<{ ok: true } | { asks: string }>;
+  // Why gh-stack's push of the current stack to `remote` may not run for
+  // content no reviewer saw, or null.
+  stackUnreviewed: (remote: string | null) => Promise<string | null>;
 };
 
 // A read's text without surrounding space; one that printed nothing names
@@ -621,6 +624,11 @@ export async function judgeGh(
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
       }
+      case 'unreviewed': {
+        return {
+          deny: `${action.why}, so no reviewer sees what it publishes, and nothing ran. Make the change here, run \`/review-cycle:review\`, and push it with git. The command: ${shown}`,
+        };
+      }
       case 'unread': {
         const remedy = action.remedy ?? 'Run the gh command itself, written out.';
         return {
@@ -1010,6 +1018,20 @@ export async function judgeGh(
           if (!covers(granted, 'push')) ran.push({ step: 'push', ladder });
           break;
         }
+        // A sync's rebased trees do not exist yet, so nothing can be checked.
+        if (action.step === 'sync') {
+          return {
+            deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
+          };
+        }
+        if ('unread' in action.where) {
+          return {
+            deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
+          };
+        }
+        const unseen = await lookups.stackUnreviewed(action.where.remote);
+        if (unseen !== null)
+          return { deny: `\`gh stack ${action.step}\`: ${unseen} The command: ${shown}` };
         if (covers(granted, 'lease')) break;
         const ask = askFor({ step: 'stack-push' }, shown);
         if (!may.push) {
@@ -1020,10 +1042,7 @@ export async function judgeGh(
         }
         // A push request covers gh-stack's own leased push while it can only
         // overwrite what this agent pushed.
-        const bound =
-          'unread' in action.where
-            ? { asks: action.where.unread }
-            : await lookups.stackLease(action.step, action.where.remote);
+        const bound = await lookups.stackLease(action.step, action.where.remote);
         if ('asks' in bound) {
           return {
             deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease. A push request covers that only while each branch is where this agent last pushed it, and ${bound.asks}, so nothing ran. If they want it, ${ask}`,

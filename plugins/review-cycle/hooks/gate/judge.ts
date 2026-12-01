@@ -19,6 +19,7 @@ import {
   currentText,
   ensureRoot,
   ghRead,
+  gitOf,
   MERGE_LOOKUP_MS,
   run,
   within,
@@ -34,6 +35,7 @@ import {
   type InForce,
 } from './gh-verdict';
 import { firstLine, messageOf, type Repo } from './git';
+import { stackUnreviewed } from './push-coverage';
 
 // Why a judged call does not run after all: a newer message than the one its
 // grant was read at (`message`), or an abort, past which nothing would report
@@ -192,6 +194,11 @@ export function ghLookups($: $): GhLookups {
       ),
     stack: (n) => readStack(n, (args, what) => ghRead($, ['api', ...args], what, MERGE_LOOKUP_MS)),
     stackLease: (step, remote) => stackLeaseOf($, step, remote),
+    stackUnreviewed: async (remote) => {
+      const root = await ensureRoot($);
+      if (root === null) return 'the gate cannot find the repository, so nothing ran.';
+      return stackUnreviewed(gitOf($), root.top, leaseIoOf($, root), remote, state.reviews);
+    },
   };
 }
 
