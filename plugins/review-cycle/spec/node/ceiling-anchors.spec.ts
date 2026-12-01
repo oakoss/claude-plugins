@@ -12,7 +12,7 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
   expect(text).toContain('default iteration ceiling 2 (an explicit user `max` still wins)');
   expect(text).toContain('Full conditional fan-out, default ceiling 3,');
   expect(phase(text, 5, 'Apply').join('\n')).toContain(
-    "- On the iteration that reaches the ceiling, or a non-confirmation one whose findings came mostly from this cycle's fixes (Phase 6), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n",
+    '- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n',
   );
   const six = phase(text, 6, 'Verify').join('\n');
   expect(six).toContain(
