@@ -329,6 +329,7 @@ describe('a reload of the module', () => {
 
   test('sets aside a record it cannot read, and says so', async ($, on) => {
     const w = fakeWorld(on);
+    fakeStore(on);
     const toasts: string[] = [];
     on('ui.toast', ($$: unknown, e: { text: string }) => {
       toasts.push(e.text);

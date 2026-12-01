@@ -226,6 +226,11 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         const staged = e.init?.env?.GIT_INDEX_FILE ? w.work : (w.commits[w.head] ?? {});
         return ok(`${treeId(w, staged)}\n`);
       }
+      // A tree this world has named is held; any other id is missing.
+      if (a === 'git cat-file --batch-check') {
+        const ids = (e.init?.stdin ?? '').split('\n').filter(Boolean);
+        return ok(ids.map((id) => `${id} ${w.trees.has(id) ? 'tree 1' : 'missing'}\n`).join(''));
+      }
       const lsTree = /^git --literal-pathspecs ls-tree -r -z (\S+) -- (.+)$/.exec(a);
       if (lsTree) {
         const files = filesOf(lsTree[1] ?? '');

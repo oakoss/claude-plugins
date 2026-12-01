@@ -160,8 +160,23 @@ function textTouchesGate(text: string): boolean {
   return WRITES.test(text) && namesSettings(text);
 }
 
+// review-cycle's file in the plugins' store under the Claude Code configuration
+// directory: the reviews the gate keeps there admit commits, so only the gate
+// writes them. A path reached through `cd` names the directory and the file apart.
+const STORE_FILE = /plugins[\\/]store[\\/]review-cycle_/i;
+const STORE_DIR = /plugins[\\/]store\b/i;
+
+export function isStorePath(path: string): boolean {
+  return /[\\/]plugins[\\/]store[\\/]review-cycle_[^\\/]*$/i.test(path);
+}
+
+function namesStore(text: string): boolean {
+  if (STORE_FILE.test(text)) return true;
+  return CLAUDE_DIR.test(text) && STORE_DIR.test(text) && /\breview-cycle_/i.test(text);
+}
+
 function namesSettings(text: string): boolean {
-  return CLAUDE_DIR.test(text) && text.toLowerCase().includes('settings');
+  return (CLAUDE_DIR.test(text) && text.toLowerCase().includes('settings')) || namesStore(text);
 }
 
 function flatten(list: Statement[]): Statement[] {
