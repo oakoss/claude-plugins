@@ -339,14 +339,25 @@ const QUESTIONS = whole([
   [String.raw`Reply to the review on ${PULL}\?`, () => ({ comment: true })],
   [String.raw`Merge the stack\?`, () => ({ mergeStack: ['stack'] })],
   [String.raw`Merge up to (${PULL})\?`, (m) => ({ mergeStack: [`upto:${allIn(m[1] ?? '')[0]}`] })],
-  // A plain push names its branch, so a yes covers it when it is the default
-  // branch; a force-push names nothing, so one to the default branch asks again.
+  // A push question names its branch, so a yes covers it when it is the default
+  // branch: asking for the force and the branch apart, each yes would drop the
+  // other's grant.
   [
     String.raw`Push ${PUSHED}\?`,
     (m) => ({ push: 'push', pushNamed: [(m[1] ?? '').toLowerCase()] }),
   ],
-  [String.raw`Force-push ${PUSHED} with a lease\?`, () => ({ push: 'lease' })],
-  [String.raw`Force-push ${PUSHED} without a lease\?`, () => ({ push: 'bare' })],
+  [
+    String.raw`Force-push ${PUSHED} with a lease\?`,
+    (m) => ({ push: 'lease', pushNamed: [(m[1] ?? '').toLowerCase()] }),
+  ],
+  [
+    String.raw`Force-push ${PUSHED} without a lease\?`,
+    (m) => ({ push: 'bare', pushNamed: [(m[1] ?? '').toLowerCase()] }),
+  ],
+  [
+    String.raw`Force-push the \`([^\`\s]+)\` tag without a lease\?`,
+    (m) => ({ push: 'bare', pushNamed: [`tag:${m[1]}`] }),
+  ],
   [
     String.raw`Push ${PUSHED} and open a pull request\?`,
     (m) => ({ push: 'push', pushNamed: [(m[1] ?? '').toLowerCase()], pr: true }),

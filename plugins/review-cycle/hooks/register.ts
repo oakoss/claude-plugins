@@ -231,7 +231,7 @@ async function onSessionStart(
           version: {
             type: 'string',
             description:
-              'For a release with no pull request, or push-tag: its tag or <package>@<version>, "v0.25.0".',
+              'For a release with no pull request, push-tag or force-push-tag: its tag or <package>@<version>, "v0.25.0".',
           },
           versions: {
             type: 'array',

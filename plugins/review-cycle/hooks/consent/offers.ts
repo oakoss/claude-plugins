@@ -18,6 +18,7 @@ export const OFFER_STEPS = [
   'stack-submit',
   'merge-release',
   'push-tag',
+  'force-push-tag',
 ] as const;
 export type OfferStep = (typeof OFFER_STEPS)[number];
 
@@ -52,7 +53,7 @@ export type Offer =
   | { step: 'merge-release' | 'approve' | 'comment'; pull: string }
   | { step: 'release'; pull: string; versions?: never }
   | { step: 'release'; versions: readonly [string, ...string[]]; pull?: never }
-  | { step: 'push-tag'; tag: string }
+  | { step: 'push-tag' | 'force-push-tag'; tag: string }
   | { step: 'stack'; upTo?: string }
   | ({ step: 'push' | 'force-push' | 'force-push-bare' | 'push-pr' | 'delete' } & Pushed)
   | { step: 'commit'; branch: string }
@@ -71,6 +72,9 @@ export function phraseOffer(o: Offer): string {
     }
     case 'push-tag': {
       return pushTagQuestion(o.tag);
+    }
+    case 'force-push-tag': {
+      return forceTagQuestion(o.tag);
     }
     case 'merge-release': {
       return `Merge and release ${ref(o.pull)}?`;
@@ -120,6 +124,10 @@ export function phraseOffer(o: Offer): string {
 // The two a push refusal asks, which name where the push goes (push-verdict.ts).
 export const pushToQuestion = (branch: string): string => `Push to \`${branch}\`?`;
 export const pushTagQuestion = (tag: string): string => `Push the \`${tag}\` tag?`;
+// One question for a forced tag push: the force and the tag asked apart each
+// drop the other's grant, so neither yes alone would run it.
+export const forceTagQuestion = (tag: string): string =>
+  `Force-push the \`${tag}\` tag without a lease?`;
 
 type Checked = { offer: Offer } | { error: string };
 
@@ -218,10 +226,11 @@ function checked(input: unknown): Checked {
         ? { offer: { step: 'release', versions: [version, ...others] } }
         : { error: 'release takes a pull request or a version, not both' };
     }
-    case 'push-tag': {
+    case 'push-tag':
+    case 'force-push-tag': {
       return version === undefined || others.length > 0
-        ? { error: 'push-tag takes one tag: pass version, such as "v0.25.0"' }
-        : { offer: { step: 'push-tag', tag: version } };
+        ? { error: `${s} takes one tag: pass version, such as "v0.25.0"` }
+        : { offer: { step: s, tag: version } };
     }
     case 'merge-release':
     case 'approve':
