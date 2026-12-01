@@ -4,6 +4,7 @@ import { pruneMisses, readMisses, type RecordedMiss, saveMiss } from '../consent
 import { sameMiss } from '../consent/refusal';
 import { messageOf } from '../gate/git';
 import { overBudget } from '../review/legs';
+import { recallStoredReviews } from '../review/stored-reviews-io';
 import { STORE_TAG, storeOf, within, type $ } from './engine';
 import { LEG_BUDGET_MS, state, type GateState } from './gate-state';
 import { entryName } from './journal';
@@ -95,6 +96,7 @@ async function recall($: $): Promise<void> {
       keptText = JSON.stringify(kept);
     }
   }
+  if (state.reviews.length === 0) await recallStoredReviews($);
 }
 
 // Switched off, the gate watches nothing, so what only watching kept true

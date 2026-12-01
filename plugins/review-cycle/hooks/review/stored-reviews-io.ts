@@ -1,0 +1,51 @@
+import { heldTrees, messageOf, type Repo } from '../gate/git';
+import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../state/engine';
+import { state } from '../state/gate-state';
+import { entryName } from '../state/journal';
+import { readReviews, recordReview } from './stored-reviews';
+import type { Review } from './witness';
+
+let saved = 0;
+let isSaveFailing = false;
+
+// A review the store does not take is lost, never added: what it covered is
+// reviewed again in a later session.
+export async function storeReview($: $, root: Repo, review: Review): Promise<void> {
+  try {
+    const name = entryName(await $.clock.now(), `${STORE_TAG}.${++saved}`);
+    await within($, recordReview(storeOf($), root.top, review, name), 'keeping a review');
+    isSaveFailing = false;
+  } catch (error) {
+    if (!isSaveFailing) {
+      $.ui.toast(
+        `review-cycle could not keep a review for later sessions, so they will review that work again: ${messageOf(error)}`,
+      );
+    }
+    isSaveFailing = true;
+  }
+}
+
+// A session that starts with no reviews takes back the ones kept for this
+// worktree whose trees git still holds; they count for coverage, not for the
+// next commit's rounds.
+export async function recallStoredReviews($: $): Promise<void> {
+  try {
+    const root = await ensureRoot($);
+    if (root === null) return;
+    const stored = await within($, readReviews(storeOf($), root.top), 'reading kept reviews');
+    const ids = [...new Set(stored.flatMap((r) => r.trees))];
+    const { held, warning } = await heldTrees(gitOf($), root.top, ids);
+    if (warning !== null) {
+      $.ui.toast(
+        `review-cycle took back the kept reviews git could find, but git warned: ${warning}`,
+      );
+    }
+    const usable = stored.filter((r) => r.trees.every((t) => held.has(t)));
+    state.reviews = [...usable, ...state.reviews];
+    state.roundsFrom += usable.length;
+  } catch (error) {
+    $.ui.toast(
+      `review-cycle could not take back the reviews kept from earlier sessions, so that work is reviewed again: ${messageOf(error)}`,
+    );
+  }
+}

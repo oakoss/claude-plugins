@@ -63,6 +63,32 @@ export async function headOf(git: Git, root: string): Promise<string> {
   throw new Error(`git rev-parse HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
 }
 
+// The trees git holds among `ids`, and git's warning, if it printed one. One
+// --batch-check answers per id and exits non-zero only for an unusable
+// repository; `cat-file -e` fails differently by case (measured on git 2.56.1,
+// CPL-529). No lazy fetch: a partial clone would ask its remote for each.
+export async function heldTrees(
+  git: Git,
+  root: string,
+  ids: readonly string[],
+): Promise<{ held: Set<string>; warning: string | null }> {
+  if (ids.length === 0) return { held: new Set(), warning: null };
+  const r = await git(['git', 'cat-file', '--batch-check'], {
+    cwd: root,
+    env: { GIT_NO_LAZY_FETCH: '1' },
+    stdin: `${ids.join('\n')}\n`,
+  });
+  if (r.exitCode !== 0) {
+    throw new Error(`git cat-file failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  }
+  const held = new Set<string>();
+  for (const line of r.stdout.split('\n')) {
+    const [id, type] = line.split(' ');
+    if (id && type === 'tree') held.add(id);
+  }
+  return { held, warning: firstLine(r.stderr) || null };
+}
+
 export async function treeOf(git: Git, root: string, commit: string): Promise<string | null> {
   if (commit === EMPTY_TREE) return EMPTY_TREE;
   const r = await git(['git', 'rev-parse', `${commit}^{tree}`], { cwd: root });
@@ -193,9 +219,13 @@ export async function coverageOf(
   const changed = await reviewablePaths(git, root, from, to);
   if (changed === null) return null;
   if (changed.length === 0) return { rows: [], unread: 0 };
+  // A review shown none of the changed paths covers none of them, so its trees
+  // need no comparing.
+  const shown = new Set(changed);
+  const relevant = reviews.filter((r) => r.reviewedPaths.some((p) => shown.has(p)));
   let unread = 0;
   const differing = new Map<string, Set<string>>();
-  for (const tree of new Set(reviews.flatMap((r) => r.trees))) {
+  for (const tree of new Set(relevant.flatMap((r) => r.trees))) {
     // Changed paths are literal file names here, never pathspec magic.
     const d = await git(
       [
@@ -216,7 +246,7 @@ export async function coverageOf(
     if (d.exitCode === 0) differing.set(tree, new Set(nulList(d.stdout)));
     else unread++;
   }
-  return { rows: coverage(changed, reviews, differing), unread };
+  return { rows: coverage(changed, relevant, differing), unread };
 }
 
 // HEAD's parent's tree; the caller has already resolved HEAD to a commit.

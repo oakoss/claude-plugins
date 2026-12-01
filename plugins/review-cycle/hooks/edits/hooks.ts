@@ -4,6 +4,7 @@ import { deny } from '../consent/refusal';
 import {
   applyEdit,
   isJsonPath,
+  isStorePath,
   marketplaceOf,
   namesSwitch,
   touchesGate,
@@ -31,7 +32,7 @@ type NotebookHook = MatchedHook<'tool.call', { tool: 'NotebookEdit' }>;
 type MonitorHook = MatchedHook<'tool.call', { tool: 'Monitor' }>;
 
 export const SWITCHED_BY_USER =
-  'review-cycle is switched on and off only by the user, in /config. Ask them; to read a settings file, use the Read tool.';
+  'review-cycle is switched on and off only by the user, in /config. Ask them; to read a settings file, use the Read tool. The reviews it keeps under plugins/store are written only by the gate.';
 
 // A reviewer changing the tree it reviews voids its own review and can land in
 // the user's commit; scratch work belongs outside the repository.
@@ -85,6 +86,7 @@ export async function onEdit(
   e: Input<EditHook>,
   next: NextOf<EditHook>,
 ): Promise<Output<EditHook>> {
+  if (isStorePath(e.file_path)) return deny(SWITCHED_BY_USER);
   if (!isJsonPath(e.file_path)) return next(e);
   const before = await currentText($, e.file_path);
   // An edit to a missing file creates it with the new text.
@@ -102,6 +104,7 @@ export async function onWrite(
   e: Input<WriteHook>,
   next: NextOf<WriteHook>,
 ): Promise<Output<WriteHook>> {
+  if (isStorePath(e.file_path)) return deny(SWITCHED_BY_USER);
   if (!isJsonPath(e.file_path)) return next(e);
   if (touchesGate(await currentText($, e.file_path), e.content)) return deny(SWITCHED_BY_USER);
   return next(e);

@@ -7,7 +7,7 @@ allowed-tools: Bash, Read, Edit, Write, Glob, Grep, Agent, SendMessage, AskUserQ
 
 # Review cycle
 
-Automated multi-agent review cycle on uncommitted changes. Invoke it with `/review-cycle:review`, or via the Skill tool before a commit: review-cycle's commit gate admits a commit only when a reviewer saw exactly what it records. The gate keeps what each reviewer saw in the session's memory, so a review from an earlier session does not count.
+Automated multi-agent review cycle on uncommitted changes. Invoke it with `/review-cycle:review`, or via the Skill tool before a commit: review-cycle's commit gate admits a commit only when a reviewer saw exactly what it records. The gate keeps what each reviewer saw for this worktree, so a review from an earlier session still counts while git holds the trees it saw.
 
 ## Embedded policies
 
@@ -86,14 +86,14 @@ If empty, report "nothing to review" and stop.
 
 Cleanup mode (Phase 7) is a separate, purely size-based decision — a docs-only diff can be huge, and huge prose is exactly where the cleanup agent pays for itself.
 
-**Scope to the unreviewed delta when one is known.** Before settling the tier, call the `mcp__review-cycle__status` tool. It reports `worktreeTree` (the working tree as a git tree id), `lastReviewedTree` (the tree the most recent counting reviewer was given in this session, or null), and `uncovered` (the changed paths no reviewer has seen in their current form, each `edited-after-review` or `never-reviewed`). When `lastReviewedTree` is set, scope to what changed since then:
+**Scope to the unreviewed delta when one is known.** Before settling the tier, call the `mcp__review-cycle__status` tool. It reports `worktreeTree` (the working tree as a git tree id), `lastReviewedTree` (the tree the most recent counting reviewer was given, in this session or a kept earlier one, or null), and `uncovered` (the changed paths no reviewer has seen in their current form, each `edited-after-review` or `never-reviewed`). When `lastReviewedTree` is set, scope to what changed since then:
 
 ```bash
 git diff --name-status <lastReviewedTree> <worktreeTree>
 git diff --shortstat <lastReviewedTree> <worktreeTree>
 ```
 
-Decide the tier from THAT, hand reviewers the delta's files as the changed-file list, and say in the brief that the rest of the diff matches what an earlier reviewer saw. When `lastReviewedTree` is null (no review yet this session), scope to the full diff. When the tool does not exist, the commit gate is not loaded — it is switched off in `/config`, or mods did not load in this session — so nothing will gate the commit: scope to the full diff and say so prominently in the summary.
+Decide the tier from THAT, hand reviewers the delta's files as the changed-file list, and say in the brief that the rest of the diff matches what an earlier reviewer saw. When `lastReviewedTree` is null (no review kept for this worktree), scope to the full diff. When the tool does not exist, the commit gate is not loaded — it is switched off in `/config`, or mods did not load in this session — so nothing will gate the commit: scope to the full diff and say so prominently in the summary.
 
 The tier and scope are decided once, here, and named in the final summary — do not re-derive them per phase.
 
@@ -338,7 +338,7 @@ Call `mcp__review-cycle__sweep` first, so the summary can report what it ended a
 Review cycle complete.
 
 Tier: light | full
-Scope: delta (N files, +A -D vs the last reviewed tree) | full (<no review yet this session | status tool unavailable>)
+Scope: delta (N files, +A -D vs the last reviewed tree) | full (<no review kept for this worktree | status tool unavailable>)
 Iterations: N (converged | ceiling of <max> reached, N findings held | generating its own work, N findings held | stopped at iteration 1 for a spec decision)
 Coverage: all changed paths reviewed | uncovered: <path (edited-after-review | never-reviewed)>, ...
 Falsifiable questions: N asked / N answered by measurement / N fell back to reading

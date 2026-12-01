@@ -4,6 +4,7 @@ import { headOf, reviewablePaths, worktreeTree } from '../gate/git';
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
 import { drop, LEG_BUDGET_MS, state, type Leg } from '../state/gate-state';
 import { nudgeReview } from './nudge-io';
+import { storeReview } from './stored-reviews-io';
 import { hasReceipt, isReviewerType } from './witness';
 
 // The orchestrator waits on notifications, and a leg that keeps working sends
@@ -113,8 +114,10 @@ export async function onTurnComplete(
     const head = await headOf(gitOf($), root.top);
     const reviewedPaths = await reviewablePaths(gitOf($), root.top, head, tree);
     if (reviewedPaths === null) throw new Error('the paths it reviewed could not be listed');
-    state.reviews.push({ type: leg.type, trees: [leg.spawnTree, tree], reviewedPaths });
+    const review = { type: leg.type, trees: [leg.spawnTree, tree] as const, reviewedPaths };
+    state.reviews.push(review);
     leg.counted = true;
+    void storeReview($, root, review);
     // Refusals explain the current state; other legs' older failures stay in
     // the status tool, and this leg's own are superseded.
     const agentId = e.agentId;
