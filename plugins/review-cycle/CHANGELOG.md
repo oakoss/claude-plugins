@@ -4,6 +4,28 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.44.0 (2026-12-01)
+
+### Added
+
+A finding that keeps recurring is proposed as a project rule. When `/review-cycle:review` records a finding in the ledger that instances a general rule, it tags it with a `class` naming that rule, reusing the wording of a class the ledger already holds when one fits. When a class has been settled on two different days, the review ends by proposing to fix it at the source: in code first, then a check, then a line in your `AGENTS.md` or `CLAUDE.md`. It writes nothing until you say yes, and does not propose the same class again while it stays recurring, whatever you answer; a class whose entries are resolved can come back.
+
+An older review-cycle version reading the same ledger drops the entries that carry a class, as it does any entry a newer version wrote.
+
+A release you approve by naming its versions now covers only those versions. After a yes to "Release `pr-kit@0.6.1`?", the commit gate refuses a `gh release create`, `edit`, `delete` or `upload`, or a `gh api` call to the releases endpoint, for any other tag, and asks the question that names it. It also refuses what it cannot tie to a named version: a tag built at run time, a package publish such as `npm publish` or `oakum release`, and a merge of the version pull request. Before, any release ran once one was approved; tag pushes were already held to the named versions, but `gh release create` without `--verify-tag` makes its tag on GitHub without a push, and `oakum release` releases every pending version. A release asked for without naming a version still covers any, as does a stop-before setting that lets releases run. `gh release delete --cleanup-tag` also deletes the tag on GitHub, so the gate refuses it whatever was approved, as it does `git push --delete` of a tag, and hands you the command to run yourself.
+
+### Fixed
+
+A forced push to the default branch or of a tag now runs. Before, the gate asked the force question, whose yes led to the branch or tag question, whose yes led back to the force question, so neither yes ever ran it. A yes to "Force-push `main` to `origin` without a lease?" (or with a lease) now names `main`, and a forced tag push, by `git push --force` or a forced `gh api` tag update, asks one question, "Force-push the `v1` tag without a lease?", whose yes covers both. A bare force you typed without naming the default branch, or the tag of a forced `gh api` tag update, still takes two questions: the branch or tag question first, then the force question.
+
+The commit gate reads `gh event`, built into GitHub CLI since 2.105.0, as one of gh's own commands. It had refused every `gh event` command, `gh event listen` and `--help` included, as an alias or extension it cannot read; they now run like the other gh commands it does not gate.
+
+The commit gate still checks a command's commits when git's automatic maintenance expires old reflog entries during it. Since git 2.54, commands such as `git commit`, `git pull` and `gh pr merge` can run `git reflog expire` afterwards, and the gate, which counted HEAD's reflog entries before and after, saw the log shrink and reported "could not check whether this command committed" instead. It now finds where the command began in the log by its entries, not by the count.
+
+A yes to the offer tool's push question, or its push-and-open-a-pull-request question, now counts as naming its branch, so "Push `main` to `origin`?" answered yes pushes to the default branch at once. It used to grant a push naming nothing, so the gate refused the push to `main` and asked "Push to `main`?" a second time. The name is matched without regard to case, as a typed one is. A force-push question still names nothing, so a force-push to the default branch still asks again.
+
+`/review-cycle:review-pr` now says plainly that it takes no snapshot around its reviewers: unlike `/review-cycle:review`, nothing compares the pull request's worktree before and after they run, so a reviewer that writes there is known only from its own report. The commit gate still checks your own checkout around each command of a Claude reviewer spawned there, though not what a background command does after it starts.
+
 ## 0.43.0 (2026-11-17)
 
 ### Added
