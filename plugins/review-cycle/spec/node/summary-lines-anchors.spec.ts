@@ -25,7 +25,7 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
   );
   // Without the tool, the rule still holds by hand.
   expect(six).toContain(
-    "count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`",
+    "count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`, and treat a non-confirmation iteration where most came from the fixes as `ownWork.hold`.",
   );
   expect(six).not.toContain('The count changes nothing in the loop');
   expect(six).not.toContain('is still fixed');
