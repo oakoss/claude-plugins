@@ -271,11 +271,7 @@ const holds = (text: string): boolean => HOLD_WORD.test(text) || declines(text);
 const REPLY_WORD = /\b(?:reply|replies|replying|replied)\b/i;
 
 const spoken = (text: string): string =>
-  text
-    .trim()
-    .replaceAll(/[‘’]/g, "'")
-    .replaceAll(/\s+/g, ' ')
-    .replace(/[.!]$/, '');
+  text.trim().replaceAll(/[‘’]/g, "'").replaceAll(/\s+/g, ' ').replace(/[.!]$/, '');
 
 function led(text: string): string {
   let body = text;
