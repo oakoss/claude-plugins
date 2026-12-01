@@ -27,7 +27,7 @@ import {
 } from '../state/engine';
 import { explain, held, runningLeg, state } from '../state/gate-state';
 import { keep } from '../state/keep';
-import { added, madeBy, MARK, resolutionOf, type Entry } from './attribution';
+import { added, addedAbove, madeBy, MARK, resolutionOf, type Entry } from './attribution';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
 import {
   askThem,
@@ -609,6 +609,9 @@ function judgedCommit(checked: Checked): boolean {
   return checked === 'commit' || typeof checked === 'object';
 }
 
+const tooMany = (n: number) =>
+  new Error(`HEAD's reflog changed by ${n} entries, which the gate does not read`);
+
 async function commitNotes(
   git: Git,
   root: string,
@@ -626,12 +629,16 @@ async function commitNotes(
     if ((await headLogCount(git, root, true)) === start.count) return [];
     throw new Error("HEAD's reflog grew while HEAD ended unborn");
   }
-  const count = (await headLogCount(git, root, false)) - start.count;
-  if (count < 0 || count > MAX_ADDED) {
-    throw new Error(`HEAD's reflog changed by ${count} entries, which the gate does not read`);
-  }
-  const entries = added(await headLog(git, root, count + MARK), start.log, count);
+  const total = await headLogCount(git, root, false);
+  const count = total - start.count;
+  if (count > MAX_ADDED) throw tooMany(count);
+  // The whole log, so a copy of the start that a shorter read would hide below
+  // the window makes it ambiguous rather than wrongly placed.
+  const entries =
+    (count >= 0 ? added(await headLog(git, root, count + MARK), start.log, count) : null) ??
+    addedAbove(await headLog(git, root, total), start.log);
   if (entries === null) throw new Error("HEAD's reflog does not reach where the command began");
+  if (entries.length > MAX_ADDED) throw tooMany(entries.length);
   if (entries.length === 0 && after !== start.head) {
     throw new Error('HEAD moved without a reflog entry');
   }

@@ -48,6 +48,9 @@ export type World = {
   // HEAD's reflog as `<id> <message>` lines, newest first. A Bash call that
   // moves HEAD without adding a line gets `commit: made`, unless `headLogOff`.
   headLog?: string[];
+  // Entries expired from the bottom of headLog, as git's auto maintenance does,
+  // so the dates of those left stay as they were.
+  headLogExpired?: number;
   headLogOff?: boolean;
   // A reftable repository: no logs/HEAD file, though HEAD's reflog exists.
   reftable?: boolean;
@@ -270,7 +273,8 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         // as newer entries are added above it.
         const shown = lines.slice(0, Number(headLog[1])).map((l, i) => {
           const space = l.indexOf(' ');
-          return `${l.slice(0, space)}\0HEAD@{${lines.length - i} +0000}\0t <t@t>\0${l.slice(space + 1)}`;
+          const at = lines.length + (w.headLogExpired ?? 0) - i;
+          return `${l.slice(0, space)}\0HEAD@{${at} +0000}\0t <t@t>\0${l.slice(space + 1)}`;
         });
         return ok(shown.map((l) => `${l}\n`).join(''));
       }
