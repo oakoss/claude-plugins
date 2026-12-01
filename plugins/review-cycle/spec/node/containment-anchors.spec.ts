@@ -227,6 +227,7 @@ test('review-pr says it takes no snapshot around its legs', () => {
       ['nothing compares `<WT>` before', 'a reader may assume a contamination check exists'],
       ['known only from its own report', 'the coverage claim may outrun what is checked'],
       ['but not around the Codex leg', "Codex's leg may read as covered by the gate"],
+      ['nor after a leg', 'a background command may read as compared when it finishes'],
     ]);
   }
 });
