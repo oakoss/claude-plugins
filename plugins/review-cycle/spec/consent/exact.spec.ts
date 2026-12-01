@@ -241,6 +241,7 @@ const SAMPLES: Record<OfferStep, readonly [object, Partial<Grant>][]> = {
     ],
   ],
   'push-tag': [[{ version: 'pr-kit@0.6.1' }, { push: 'push', pushNamed: ['tag:pr-kit@0.6.1'] }]],
+  'force-push-tag': [[{ version: 'v1.2.0' }, { push: 'bare', pushNamed: ['tag:v1.2.0'] }]],
   'merge-release': [[{ pulls: ['343'] }, { merge: true, mergeNamed: ['343'], release: true }]],
   approve: [[{ pulls: ['12'] }, { approve: true }]],
   comment: [[{ pulls: ['o/r#12'] }, { comment: true }]],
@@ -255,13 +256,18 @@ const SAMPLES: Record<OfferStep, readonly [object, Partial<Grant>][]> = {
       { push: 'push', pushNamed: ['feat/x'] },
     ],
   ],
-  'force-push': [[{ branch: 'main', remote: 'fork' }, { push: 'lease' }]],
+  'force-push': [
+    [
+      { branch: 'main', remote: 'fork' },
+      { push: 'lease', pushNamed: ['main'] },
+    ],
+  ],
   'push-pr': [[{ branch: 'feat/x' }, { push: 'push', pushNamed: ['feat/x'], pr: true }]],
   pr: [[{}, { pr: true }]],
   commit: [[{ branch: 'feat/x' }, { commit: true }]],
   finish: [[{ branch: 'feat/x', operation: 'rebase' }, { finish: ['rebase'] }]],
   delete: [[{ branch: 'feat/x' }, { push: 'push' }]],
-  'force-push-bare': [[{ branch: 'main' }, { push: 'bare' }]],
+  'force-push-bare': [[{ branch: 'main' }, { push: 'bare', pushNamed: ['main'] }]],
   'stack-push': [[{}, { push: 'lease' }]],
   'stack-submit': [[{}, { push: 'lease', pr: true }]],
 };
@@ -305,6 +311,8 @@ describe("a yes to the offer tool's question", () => {
   test('a yes to any other question grants nothing, and says why', () => {
     const answer = 'All green.\n\nWant me to push and open the PR?';
     expect(grantOf('yes', answer)).toEqual(NO_GRANT);
+    // Only a forced tag push without a lease has a question of its own.
+    expect(grantOf('yes', 'Done.\n\nForce-push the `v1` tag with a lease?')).toEqual(NO_GRANT);
     expect(unreadOffer('yes', answer)).toEqual({
       why: expect.stringContaining('"Want me to push and open the PR?"') as string,
       steps: ['push', 'pr'],

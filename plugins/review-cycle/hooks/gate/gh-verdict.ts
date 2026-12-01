@@ -676,8 +676,13 @@ export async function judgeGh(
         if (outcome.kind === 'unasked' && may.push) ran.push({ step: 'push', ladder });
         if (outcome.kind !== 'refused') break;
         if (outcome.missing === 'bare') {
+          const tag = 'asks' in ref ? ref.tag : undefined;
+          const sample: Offer =
+            tag === undefined
+              ? { step: 'force-push-bare', branch: 'fix/x' }
+              : { step: 'force-push-tag', tag };
           return {
-            deny: `a forced ref update overwrites whatever the branch holds, with no lease, and the user's latest message doesn't ask for a bare force, so nothing ran. If they want one, ${askThem({ step: 'force-push-bare', branch: 'fix/x' }, shown)}`,
+            deny: `a forced ref update overwrites whatever the ${tag === undefined ? 'branch' : 'tag'} holds, with no lease, and the user's latest message doesn't ask for a bare force, so nothing ran. If they want one, ${askThem(sample, shown)}`,
             step: 'push',
           };
         }

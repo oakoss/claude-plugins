@@ -1841,6 +1841,73 @@ describe('the stop-before setting', () => {
     await say($, 'yes');
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
+  // Asked for the force and the target apart, each yes would drop the other's grant.
+  const forced: [string, string, string, string][] = [
+    [
+      'git push --force origin main',
+      '+\trefs/heads/main:refs/heads/main\tabc...def (forced update)',
+      'such as "Force-push `fix/x` to `origin` without a lease?", then end your turn',
+      'Force-push `main` to `origin` without a lease?',
+    ],
+    [
+      'git push --force origin v1',
+      '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
+      'such as "Force-push the `v1` tag without a lease?", then end your turn',
+      'Force-push the `v1` tag without a lease?',
+    ],
+  ];
+  for (const [command, line, hint, question] of forced) {
+    test(`${command}: one yes to "${question}" runs it`, async ($, on) => {
+      const git = remoteSide({ [command.replace(/^git push /, '')]: [line] });
+      fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
+      await say($, 'fix the parser');
+      expect(denied(await bash($, command), hint)).toBe(true);
+      await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
+      await say($, 'yes');
+      expect(ran(await bash($, command))).toBe(true);
+    });
+  }
+  test('a typed bare force that names no tag asks the forced tag question, whose yes runs it', async ($, on) => {
+    const command = 'git push --force origin v1';
+    const git = remoteSide({
+      '--force origin v1': ['+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)'],
+    });
+    fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
+    await say($, 'force push without a lease');
+    const question = 'Force-push the `v1` tag without a lease?';
+    expect(denied(await bash($, command), `The question: ${question} The command:`)).toBe(true);
+    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
+    await say($, 'yes');
+    expect(ran(await bash($, command))).toBe(true);
+  });
+  test('a yes to the lease question for the default branch runs a lease-forced push', async ($, on) => {
+    const command = 'git push --force-with-lease origin main';
+    const git = remoteSide({
+      '--force-with-lease origin main': [
+        '+\trefs/heads/main:refs/heads/main\tabc...def (forced update)',
+      ],
+    });
+    fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
+    await say($, 'fix the parser');
+    const question = 'Force-push `main` to `origin` with a lease?';
+    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
+    await say($, 'yes');
+    expect(ran(await bash($, command))).toBe(true);
+  });
+  test('a yes to a forced push of another branch still asks before the default branch', async ($, on) => {
+    const git = remoteSide({
+      '--force origin main': ['+\trefs/heads/main:refs/heads/main\tabc...def (forced update)'],
+    });
+    fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
+    await say($, 'fix the parser');
+    await ($ as any).turn.complete({
+      answer: 'Done.\n\nForce-push `fix/x` to `origin` without a lease?',
+      reason: 'answer',
+    });
+    await say($, 'yes');
+    const r = await bash($, 'git push --force origin main');
+    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
+  });
   test("a yes to the offer tool's push question for the default branch runs it at once", async ($, on) => {
     const git = remoteSide({
       'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
@@ -3676,6 +3743,16 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'The question: Push the `v1` tag?')).toBe(false);
     await say($, 'push the v1 tag');
     expect(denied(await bash($, moved), 'bare force')).toBe(true);
+  });
+  test('a forced update of a tag through GitHub asks one question that covers it', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
+    const moved = 'gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true';
+    await say($, 'fix the parser');
+    const question = 'Force-push the `v1` tag without a lease?';
+    expect(denied(await bash($, moved), question)).toBe(true);
+    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
+    await say($, 'yes');
+    expect(ran(await bash($, moved))).toBe(true);
   });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });

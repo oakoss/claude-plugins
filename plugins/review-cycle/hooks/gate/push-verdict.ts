@@ -74,7 +74,7 @@ export function namesTag(named: readonly string[], tag: string): boolean {
 
 // Why a push the user asked for still asks, and the offer whose yes covers it;
 // none for deleting the default branch, which no answer covers.
-export type Unnamed = { why: string; offer: string | null };
+export type Unnamed = { why: string; offer: string | null; tag?: string };
 
 // A rejected ref lands nothing, nor does an up-to-date one unless it is
 // `moved`, the branch a commit in the same command advances. An unreadable
@@ -103,6 +103,7 @@ export function unnamedTarget(
       return {
         why: `it pushes the tag \`${tag}\`, which the request did not name${along}`,
         offer: pushTagQuestion(tag),
+        tag,
       };
     }
     const branch = to.replace(/^refs\/heads\//, '');

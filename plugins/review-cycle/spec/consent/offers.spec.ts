@@ -36,7 +36,7 @@ describe('a yes to each question, ending an answer, grants exactly its step', ()
     [
       { step: 'force-push', branch: 'fix/x' },
       'Force-push `fix/x` to `origin` with a lease?',
-      { push: 'lease' },
+      { push: 'lease', pushNamed: ['fix/x'] },
     ],
     [
       { step: 'push-pr', branch: 'fix/x' },
@@ -69,7 +69,12 @@ describe('a yes to each question, ending an answer, grants exactly its step', ()
     [
       { step: 'force-push-bare', branch: 'fix/x' },
       'Force-push `fix/x` to `origin` without a lease?',
-      { push: 'bare' },
+      { push: 'bare', pushNamed: ['fix/x'] },
+    ],
+    [
+      { step: 'force-push-tag', version: 'v1.2.0' },
+      'Force-push the `v1.2.0` tag without a lease?',
+      { push: 'bare', pushNamed: ['tag:v1.2.0'] },
     ],
     [{ step: 'stack-push' }, 'Force-push the stack with a lease?', { push: 'lease' }],
     [
@@ -177,6 +182,8 @@ describe('an offer with no question', () => {
     [{ step: 'push-tag' }],
     [{ step: 'push-tag', versions: ['v1', 'v2'] }],
     [{ step: 'push-tag', version: '-f' }],
+    [{ step: 'force-push-tag' }],
+    [{ step: 'force-push-tag', versions: ['v1', 'v2'] }],
     [null],
   ])('%j', (input) => {
     expect(offerQuestion(input)).toHaveProperty('error');

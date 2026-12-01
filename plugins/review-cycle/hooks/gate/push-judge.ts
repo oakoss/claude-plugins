@@ -4,6 +4,7 @@
 
 import { covers, type Grant, type UnreadOffer } from '../consent/consent';
 import { holds, type Hold } from '../consent/hold';
+import { forceTagQuestion } from '../consent/offers';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from '../consent/pr-updates';
 import type { PushSpec } from '../shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../shell/stack';
@@ -18,6 +19,7 @@ import { firstLine, type Git } from './git';
 import {
   askingReason,
   coveredRefusal,
+  neededFor,
   parseDryRun,
   pushOutcome,
   refusedTail,
@@ -198,7 +200,13 @@ export async function judgePush(
     const c = await pushNeeds(git, top, commits, spec, granted.pushNamed);
     if (c === null) return { ran: null };
     if ('note' in c) return { ran: null, note: c.note };
-    return { deny: coveredRefusal(c, consent().shown, aloneOf(commits)) };
+    // The plain tag question's yes would drop the bare force already granted.
+    const tag = 'unnamed' in c ? c.unnamed.tag : undefined;
+    const asked =
+      tag !== undefined && 'unnamed' in c && neededFor(spec) === 'bare'
+        ? { unnamed: { ...c.unnamed, offer: forceTagQuestion(tag) } }
+        : c;
+    return { deny: coveredRefusal(asked, consent().shown, aloneOf(commits)) };
   }
   const ladder = await ladderOf();
   const forPr = granted.pr && !holds(consent().held, 'push');
@@ -217,7 +225,7 @@ export async function judgePush(
     // Asked as the push asks once covered, so a yes is not refused again;
     // refused either way, a target git cannot read leaves the plain question.
     const needs =
-      outcome.missing === 'push'
+      outcome.missing === 'push' || outcome.missing === 'bare'
         ? await pushNeeds(git, top, commits, spec, []).catch(() => null)
         : null;
     const after = needs === null || 'note' in needs ? null : needs;
@@ -306,7 +314,14 @@ function pushRefusal(
   switch (missing) {
     case 'bare': {
       const leaseToo = covers(granted, 'lease') ? '' : ', which also needs their request';
-      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran.${alone} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${ask('force-push-bare')}`;
+      // A forced tag is asked for in one question: the force and the tag
+      // asked apart each drop the other's grant.
+      const tag = needs !== null && 'unnamed' in needs ? needs.unnamed.tag : undefined;
+      const how =
+        tag === undefined
+          ? ask('force-push-bare')
+          : askThem({ step: 'force-push-tag', tag }, shown);
+      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran.${alone} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${how}`;
     }
     case 'lease': {
       return `the user's latest message doesn't ask for a force push, so nothing ran.${alone} To force-push, ${ask('force-push')}`;
