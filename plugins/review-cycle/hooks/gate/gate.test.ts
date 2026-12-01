@@ -37,7 +37,7 @@ import {
 // consent.ts offeredTargets reads the offer only as an answer's whole last
 // paragraph, unquoted.
 const OWN_PARAGRAPH = (branch: string) =>
-  `alone in its last paragraph, without quotation marks, then end your turn; their answer decides. The question: Push to \`${branch}\`? The command:`;
+  `alone in its last paragraph, without quotation marks, with no line above it ending in ':' or ',', then end your turn; their answer decides. The question: Push to \`${branch}\`? The command:`;
 
 describe('commands that neither commit nor push', () => {
   test('pass', async ($, on) => {
@@ -2050,6 +2050,30 @@ describe('the stop-before setting', () => {
     expect(has(contextOf(r), 'without')).toBe(false);
     expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
   });
+  test('a mentioned push holds through its turn, queued messages too, and ends at the next', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
+    await say($, 'should we push yet?');
+    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
+    await queue($, 'also check the lint');
+    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
+    await say($, 'fix the lint');
+    expect(ran(await bash($, 'git push -u origin HEAD'))).toBe(true);
+  });
+  test('a mention queued into a running turn holds the rest of that turn', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
+    await say($, 'fix the lint');
+    await queue($, 'should we push yet?');
+    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
+    await say($, 'fix the tests');
+    expect(ran(await bash($, 'git push -u origin HEAD'))).toBe(true);
+  });
+  test('a declined push outlasts a later mention of a merge', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
+    await say($, "don't push yet");
+    await say($, 'did the merge of 41 go through?');
+    await say($, 'fix the lint');
+    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
+  });
   test('a held pull request request lets no push through', async ($, on) => {
     fakeWorld(on, pushing({}));
     await say($, 'open a PR. do not push.');
@@ -2750,9 +2774,9 @@ describe('the stop-before setting', () => {
   test('a comment always asks unless the review is addressed', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr comment 116 --body done'), 'a comment on GitHub')).toBe(
-      true,
-    );
+    const comment = await bash($, 'gh pr comment 116 --body done');
+    expect(denied(comment, 'a comment on GitHub')).toBe(true);
+    expect(denied(comment, "with no line above it ending in ':' or ','")).toBe(true);
     expect(denied(await bash($, 'gh pr review 116 -c -b ok'), 'a comment on GitHub')).toBe(true);
     expect(denied(await bash($, 'gh issue comment 9 --body ok'), 'a comment on GitHub')).toBe(true);
     await say($, 'reply to the review');

@@ -17,7 +17,7 @@ import { recallOnce } from '../state/keep';
 import { liftsHold, NAMED_ELSEWHERE, type Grant } from './consent';
 import { besideOf, mandateAfter } from './exact';
 import { holdAfter } from './hold';
-import { offerQuestion } from './offers';
+import { offerQuestion, UNLED } from './offers';
 import { consentJoined, consentOf, ownWords, readMessage } from './reading';
 
 type OfferHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__offer' }>;
@@ -25,7 +25,9 @@ type OfferHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__offer' }>;
 export function onOffer(_$: $, e: Input<OfferHook>, _next: NextOf<OfferHook>): Output<OfferHook> {
   const offer = offerQuestion(e);
   if ('error' in offer) return { result: `review-cycle: no question: ${offer.error}` };
-  return { result: `End your answer with this line, word for word: ${offer.question}` };
+  return {
+    result: `End your answer with this line, word for word, ${UNLED}: ${offer.question}`,
+  };
 }
 
 export async function onPromptSubmit(
@@ -40,7 +42,12 @@ export async function onPromptSubmit(
     const reading = readMessage(typed, state.lastAnswer);
     state.said = { text: typed, before: state.lastAnswer, origin: e.origin.kind };
     // What a held message asks for still runs: "push it; don't open a PR yet".
-    state.hold = holdAfter(state.hold, liftsHold(reading.grant, state.hold), reading.hold);
+    state.hold = holdAfter(
+      state.hold,
+      liftsHold(reading.grant, state.hold),
+      reading.hold,
+      e.turnId === undefined,
+    );
     state.mandate = mandateAfter(state.mandate, typed, state.lastAnswer);
     const ended = reading.ends ? endedNote(state.standing) : null;
     state.standing = await standingAfter(

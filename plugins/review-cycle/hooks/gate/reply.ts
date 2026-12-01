@@ -1,9 +1,10 @@
 import type { MatchedHook } from 'claude-code';
 
-import { holds } from '../consent/hold';
-import { offerQuestion } from '../consent/offers';
+import { holdsReply } from '../consent/hold';
+import { offerQuestion, UNLED } from '../consent/offers';
+import { noteMiss } from '../consent/refusal';
 import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../state/engine';
-import { held, state } from '../state/gate-state';
+import { state } from '../state/gate-state';
 import { firstLine, messageOf } from './git';
 import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
 import {
@@ -128,7 +129,7 @@ export async function onReply(
   const context = {
     // The turn's grant, so a message queued after the request keeps it.
     asked: state.message.grant.comment,
-    held: holds(held(), 'comment'),
+    held: holdsReply(state.hold),
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,
@@ -190,6 +191,7 @@ export async function onReply(
             : `${plan.refuse} (the prUpdates setting could not be read: ${unreadable})`;
         outcomes.push({ thread, outcome: 'refused', why });
         if (plan.ask) asks.add(facts.pull);
+        if (plan.ask && !preview) noteMiss(why, 'comment');
         return;
       }
       if (preview) {
@@ -293,7 +295,7 @@ export async function onReply(
   const note =
     ask.length === 0
       ? ''
-      : ` For the refused ones, end your reply with this question, word for word, alone in its last paragraph, and run the same call after a yes: ${ask.join(' ')}`;
+      : ` For the refused ones, end your reply with this question, word for word, alone in its last paragraph, ${UNLED}, and run the same call after a yes: ${ask.join(' ')}`;
   return { result: `${JSON.stringify({ preview, outcomes })}${note}` };
 }
 

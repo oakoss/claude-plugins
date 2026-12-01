@@ -192,7 +192,8 @@ describe('an epic mandate', () => {
   });
 });
 
-const END_WITH = 'End your answer with this line, word for word: ';
+const END_WITH =
+  "End your answer with this line, word for word, with no line above it ending in ':' or ',': ";
 
 // The question the offer tool returns, as the agent's answer ends on it.
 async function offered($: any, input: Record<string, unknown>): Promise<string> {
@@ -232,6 +233,7 @@ describe('the offer tool', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 3');
     expect(denied(r, 'the question mcp__review-cycle__offer gives for step merge,')).toBe(true);
+    expect(denied(r, "with no line above it ending in ':' or ','")).toBe(true);
     await endTurn($, 'answer', await offered($, { step: 'merge', pulls: ['3'] }));
     await say($, 'yes');
     expect(ran(await bash($, 'gh pr merge 3'))).toBe(true);

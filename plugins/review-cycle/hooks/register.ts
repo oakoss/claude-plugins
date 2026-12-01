@@ -233,7 +233,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'offer',
       description:
-        "Returns the one question to ask for a held step you are about to offer the user, or that the gate refused (a commit, finishing a rebase, merge, cherry-pick or revert, a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it: the gate reads a yes to that question exactly, and to no other. Reword it and a yes may be held.",
+        "Returns the one question to ask for a held step you are about to offer the user, or that the gate refused (a commit, finishing a rebase, merge, cherry-pick or revert, a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': the gate reads a yes to that question exactly, and to no other. Reword it and a yes may be held.",
       inputSchema: {
         type: 'object',
         properties: {

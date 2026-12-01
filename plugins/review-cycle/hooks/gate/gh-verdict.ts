@@ -5,7 +5,7 @@
 import { covers, NAMED_ELSEWHERE, type Grant, type UnreadOffer } from '../consent/consent';
 import { holds, settingLets, type Hold, type HoldReason, type HoldStep } from '../consent/hold';
 import { asks, type Ladder, type Step } from '../consent/ladder';
-import { namedShort, phraseOffer, type Offer } from '../consent/offers';
+import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
 import { type MergeSet, mergeSet, type readStack } from '../shell/stack';
 import type { GhAction, PushRef, Unlookable } from './github';
 import {
@@ -101,7 +101,7 @@ export function permitted(granted: Grant, ladder: Ladder, held: Hold): Allowed {
 
 // Names the step for the agent to fill in; `sample` is that step with stand-in names.
 export function askThem(sample: Offer, shown: string): string {
-  return `stop and end your reply with the question mcp__review-cycle__offer gives for step ${sample.step}, word for word and alone in its last paragraph, such as "${phraseOffer(sample)}", then end your turn; their answer decides. Without that tool, ask in the example's form, naming the real pull request, branch or version. The command: ${shown}`;
+  return `stop and end your reply with the question mcp__review-cycle__offer gives for step ${sample.step}, word for word and alone in its last paragraph, ${UNLED}, such as "${phraseOffer(sample)}", then end your turn; their answer decides. Without that tool, ask in the example's form, naming the real pull request, branch or version. The command: ${shown}`;
 }
 
 const askFor = (offer: Offer, shown: string): string => offerThem(phraseOffer(offer), shown);
@@ -127,7 +127,7 @@ const STEP_NAME: Record<HoldStep, string> = {
 // agent does about a request the gate did not grant.
 export function besideNote(steps: readonly HoldStep[]): string {
   const named = steps.map((s) => STEP_NAME[s]).join(' and ');
-  return `review-cycle: this message seems to ask for ${named} beside other work, which the gate reads as no request, so it granted nothing. If the user asked for it, do the other work, then end your reply with the question mcp__review-cycle__offer gives for it, or for the first of them when no one question covers them all, on a line of its own, and run a step only once they answer; do not try it first. If they were only talking about it, carry on.`;
+  return `review-cycle: this message seems to ask for ${named} beside other work, which the gate reads as no request, so it granted nothing. If the user asked for it, do the other work, then end your reply with the question mcp__review-cycle__offer gives for it, or for the first of them when no one question covers them all, on a line of its own ${UNLED}, and run a step only once they answer; do not try it first. If they were only talking about it, carry on.`;
 }
 
 // What held the steps, so the agent can tell the user.
@@ -552,7 +552,7 @@ const RESOLVE_TOOL =
 // A yes reads as consent only to the question the offer tool writes, so a fuller
 // one ("Reply to and resolve the four review threads on #109?") grants nothing.
 function askComment(shown: string): string {
-  return `stop and end your reply with the question mcp__review-cycle__offer gives for step comment and the pull request, word for word and alone in its last paragraph, such as "${phraseOffer({ step: 'comment', pull: '116' })}", then end your turn; their answer decides. Put what the replies say above it, not in the question: a question that names the threads, how many, or resolving them is not read as asked. The command: ${shown}`;
+  return `stop and end your reply with the question mcp__review-cycle__offer gives for step comment and the pull request, word for word and alone in its last paragraph, ${UNLED}, such as "${phraseOffer({ step: 'comment', pull: '116' })}", then end your turn; their answer decides. Put what the replies say above it, not in the question: a question that names the threads, how many, or resolving them is not read as asked. The command: ${shown}`;
 }
 
 // Commits and approvals are not kept as misses.

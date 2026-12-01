@@ -163,6 +163,47 @@ describe('the reply tools', () => {
     expect(w.logs?.join('\n') ?? '').not.toContain('without asking');
   });
 
+  test('a yes under a lead-in posts nothing, and the refusal says to drop the lead-in', async ($, on) => {
+    const w = fakeWorld(on, { git: github109() });
+    await say($, 'fix the review findings');
+    const refused = await replied($, { replies: [FIXED] });
+    expect(refused).toContain("with no line above it ending in ':' or ','");
+    await endTurn(
+      $,
+      'answer',
+      'It is clean. To post the pending reply:\n\nReply to the review on #109?',
+    );
+    await say($, 'yes');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"refused"');
+    expect(posts(w)).toBe(0);
+  });
+
+  test('"reply to 109" asks for the reply', async ($, on) => {
+    const w = fakeWorld(on, { git: github109() });
+    await say($, 'Ok, lets reply to 109');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
+    expect(posts(w)).toBe(1);
+  });
+
+  test('a refused reply the message named is kept as a miss', async ($, on) => {
+    fakeWorld(on, { git: github109() });
+    await say($, 'should we reply to them?');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"refused"');
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__misses' })) as { result: string };
+    const { misses } = JSON.parse(r.result) as { misses: { message: string; steps: string[] }[] };
+    expect(misses).toContainEqual(
+      expect.objectContaining({ message: 'should we reply to them?', steps: ['comment'] }),
+    );
+  });
+
+  test('a refused preview keeps no miss', async ($, on) => {
+    fakeWorld(on, { git: github109() });
+    await say($, 'should we reply to them?');
+    expect(await replied($, { replies: [FIXED], preview: true })).toContain('"outcome":"refused"');
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__misses' })) as { result: string };
+    expect(JSON.parse(r.result).misses).toEqual([]);
+  });
+
   test('a request queued after the one that asked keeps the reply asked for', async ($, on) => {
     const w = fakeWorld(on, { git: github109(threadAnswer({ starter: 'User' })) });
     await say($, 'reply to the review');
@@ -219,6 +260,30 @@ describe('the reply tools', () => {
     expect(await replied($, { replies: [{ ...FIXED, thread: 'PRRT_2' }] })).toContain(
       '"outcome":"replied and resolved"',
     );
+  });
+
+  test('a passing mention of a merge holds no reply, then or later', async ($, on) => {
+    const w = fakeWorld(on, {
+      settings: { local: updating('push, reply and resolve') },
+      git: github109(),
+    });
+    await say($, "That failure is on #416's merge commit, not the release.");
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied and resolved"');
+    await say($, 'fix the tests');
+    expect(await replied($, { replies: [{ ...FIXED, thread: 'PRRT_2' }] })).toContain(
+      '"outcome":"replied and resolved"',
+    );
+    expect([posts(w), resolves(w)]).toEqual([2, 2]);
+  });
+
+  test('a declined push still holds a reply', async ($, on) => {
+    const w = fakeWorld(on, {
+      settings: { local: updating('push, reply and resolve') },
+      git: github109(),
+    });
+    await say($, "don't push yet");
+    expect(await replied($, { replies: [FIXED] })).toContain('the user held off replying');
+    expect(posts(w)).toBe(0);
   });
 
   test('a mention of the review comments holds nothing', async ($, on) => {

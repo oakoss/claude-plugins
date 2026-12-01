@@ -39,7 +39,7 @@ describe('a reload of the module', () => {
     await review($);
     await say($, 'push it');
     await settle();
-    expect(kept?.shape).toBe('gate-12');
+    expect(kept?.shape).toBe('gate-13');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.message).toMatchObject({
@@ -113,7 +113,15 @@ describe('a reload of the module', () => {
 
   test('takes back a hold, so a push the user put off still waits', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git: remoteSide({}) }));
-    reloadInto(on, keptRecord({ hold: { floor: { step: 'push', how: 'declined' } } }));
+    reloadInto(
+      on,
+      keptRecord({
+        hold: {
+          floor: { step: 'push', how: 'declined' },
+          declined: { step: 'push', how: 'declined' },
+        },
+      }),
+    );
     await startSession($);
     expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
   });
@@ -213,7 +221,12 @@ describe('a reload of the module', () => {
     await sayBeforeRecall(
       $,
       on,
-      { hold: { floor: { step: 'push', how: 'declined' } } },
+      {
+        hold: {
+          floor: { step: 'push', how: 'declined' },
+          declined: { step: 'push', how: 'declined' },
+        },
+      },
       'fix the parser',
     );
     expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
@@ -527,7 +540,10 @@ describe('a reload of the module', () => {
           messages: 4,
           lastAnswer: 'Push it?',
           misses: [miss],
-          hold: { floor: { step: 'push', how: 'declined' } },
+          hold: {
+            floor: { step: 'push', how: 'declined' },
+            declined: { step: 'push', how: 'declined' },
+          },
           mandate: { epic: 'cpl-czgp' },
           roundsFrom: 1,
         }),

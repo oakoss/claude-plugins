@@ -1,7 +1,7 @@
 // Whether the user's request covers a push the gate is judging. Pure.
 
 import { covers, type Grant, type PushLevel } from '../consent/consent';
-import { pushTagQuestion, pushToQuestion } from '../consent/offers';
+import { pushTagQuestion, pushToQuestion, UNLED } from '../consent/offers';
 import type { PushSpec } from '../shell/git-args';
 
 export type Needed = Exclude<PushLevel, 'none'>;
@@ -128,7 +128,7 @@ export function unnamedTarget(
 // exact.ts `offered` reads a question only as the answer's whole last
 // paragraph, so a yes to it grants nothing when it shares a line.
 export function offerThem(question: string, shown: string): string {
-  return `stop and end your reply with this question alone in its last paragraph, without quotation marks, then end your turn; their answer decides. The question: ${question} The command: ${shown}`;
+  return `stop and end your reply with this question alone in its last paragraph, without quotation marks, ${UNLED}, then end your turn; their answer decides. The question: ${question} The command: ${shown}`;
 }
 
 // What a push still needs once the user's request covers it, on either path:

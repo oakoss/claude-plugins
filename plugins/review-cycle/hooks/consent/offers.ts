@@ -1,5 +1,8 @@
 import { FINISHES, type Finishes } from '../shell/git-args';
 
+// exact.ts reads a question under such a line as conditional, and a yes to it as no yes.
+export const UNLED = "with no line above it ending in ':' or ','";
+
 export const OFFER_STEPS = [
   'merge',
   'release',

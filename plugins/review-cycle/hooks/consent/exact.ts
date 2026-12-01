@@ -11,7 +11,7 @@ import {
   type UnreadOffer,
 } from './consent';
 import { HOLD_STEPS, lowerHold, type Hold, type HoldReason, type HoldStep } from './hold';
-import { namedShort } from './offers';
+import { namedShort, UNLED } from './offers';
 
 type Part = Partial<Grant>;
 
@@ -124,12 +124,13 @@ const releasing = (versions: readonly string[]): Part =>
         pushNamed: versions.map((v) => `tag:${v}`),
       };
 
+const ledIn = (before: string): boolean => /[:,]$/.test((lines(before).at(-2) ?? '').trim());
+
 // The answer's last line, when it stands alone in its paragraph under nothing
 // that leads into it ("If CI passes:"): where a question is read from.
 function standalone(before: string): string | null {
   const all = before.trimEnd().split(/\r?\n/);
-  const led = /[:,]$/.test((lines(before).at(-2) ?? '').trim());
-  return (all.at(-2) ?? '').trim() !== '' || led ? null : (all.at(-1) ?? '').trim();
+  return (all.at(-2) ?? '').trim() !== '' || ledIn(before) ? null : (all.at(-1) ?? '').trim();
 }
 // The versions a release question named, for "release it" and "release them".
 const offeredVersions = (before: string): string[] => {
@@ -201,6 +202,7 @@ const CLAUSES = whole([
   ],
 
   [String.raw`reply to the review(?: threads?)?(?: on ${REF})?`, () => ({ comment: true })],
+  [String.raw`reply to ${REF}`, () => ({ comment: true })],
 
   [String.raw`ship (?:them|both)`, () => SHIP],
   [String.raw`push (?:them|both)`, () => ({ push: 'push' })],
@@ -530,13 +532,21 @@ export function unreadOffer(reply: string, previousAnswer: string): UnreadOffer 
   if (!isReply(reply) || offered(previousAnswer) !== null) return null;
   const last = (lines(previousAnswer).at(-1) ?? '').trim();
   if (!last.includes('?')) return null;
+  const question = offered(last);
   const steps = [
     ...stepsNamed(last),
     ...(/\bcommit(?:ting)?\b/i.test(last) ? (['commit'] as const) : []),
+    ...(question?.comment === true ? (['comment'] as const) : []),
   ];
   if (steps.length === 0) return null;
+  if (ledIn(previousAnswer) && question !== null) {
+    return {
+      why: `their yes answered "${last}", but the line above it ended in a colon or comma, which reads as a condition on it; ask again with the same question alone in the answer's last paragraph, ${UNLED}`,
+      steps,
+    };
+  }
   return {
-    why: `their yes answered a question the gate does not read ("${last}"); ask again with the question mcp__review-cycle__offer gives, word for word and alone as the answer's last line`,
+    why: `their yes answered a question the gate does not read ("${last}"); ask again with the question mcp__review-cycle__offer gives, word for word and alone in the answer's last paragraph, ${UNLED}`,
     steps,
   };
 }
