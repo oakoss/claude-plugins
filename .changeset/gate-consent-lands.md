@@ -1,5 +1,0 @@
----
-review-cycle: minor
----
-
-The commit gate stops refusing approvals and replies it should allow. A passing mention of a step ("the merge commit", "should we push yet?") now holds that step only until your next typed message (one you queue while the agent is working still counts as the same turn), while an explicit "don't" or "not yet" still lasts until you ask; a mention of another step no longer blocks a reply your `prUpdates` setting allows. "reply to 424" (or `#424`, `owner/name#424`) now asks for a reply, as "reply to the review on #424" did. Every instruction the gate gives the agent for ending with its question now says to leave no line above it ending in `:` or `,`, and when a yes lands under such a line the refusal says so and to ask the same question again, instead of a generic "ask again". A refused reply that your message, or the question it answered, named is now kept in the misses log, as a refused push or merge already was. The gate's saved state changes shape, so the first reload after updating starts it fresh.
