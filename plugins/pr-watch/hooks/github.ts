@@ -149,7 +149,7 @@ export function stackArgs(host: string, repo: string, number: number): string[] 
 // shift every layer's place.
 export function parseStack(stdout: string): Stack | null {
   const stacks = parse(stdout);
-  if (!Array.isArray(stacks)) throw new Error('gh printed no list of stacks');
+  if (!Array.isArray(stacks)) throw new TypeError('gh printed no list of stacks');
   if (stacks.length === 0) return null;
   const number = id(stacks[0]?.number);
   const trunk = str(stacks[0]?.base?.ref);

@@ -577,9 +577,7 @@ export function fakeStore(
 export const NOW = Date.UTC(2026, 8, 26, 12);
 
 export function pending(): Promise<never> {
-  return new Promise<never>((resolve) => {
-    void resolve;
-  });
+  return Promise.race<never>([]);
 }
 
 export function keptRecord(over: Record<string, unknown>) {

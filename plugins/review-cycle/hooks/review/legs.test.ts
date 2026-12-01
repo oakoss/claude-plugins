@@ -512,7 +512,11 @@ describe('the review nudge', () => {
   });
   test('a turn with nothing to nudge reads no settings', async ($, on) => {
     let reads = 0;
-    fakeWorld(on, { settingsRead: () => void reads++ });
+    fakeWorld(on, {
+      settingsRead: () => {
+        reads++;
+      },
+    });
     await say($, 'fix it');
     const before = reads;
     await endTurn($);
