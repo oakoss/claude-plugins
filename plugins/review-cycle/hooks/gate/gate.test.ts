@@ -500,6 +500,59 @@ describe('after the command', () => {
       true,
     );
   });
+  test("a commit is still judged when auto maintenance expires the reflog's old entries", async ($, on) => {
+    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
+    fakeWorld(on, {
+      ...quiet,
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      headLog: [`${HEAD} commit: base`, ...old],
+      shell(this: World) {
+        this.head = THEIRS;
+        this.headLog = [`${THEIRS} commit: x`, ...(this.headLog ?? []).slice(0, -4)];
+        this.headLogExpired = 4;
+      },
+    });
+    const context = contextOf(await bash($, './commit.sh'));
+    expect(has(context, 'could not check whether this command committed')).toBe(false);
+    expect(has(context, 'records content no reviewer saw')).toBe(true);
+  });
+  test('a commit is still judged when the command adds more entries than maintenance expires', async ($, on) => {
+    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
+    fakeWorld(on, {
+      ...quiet,
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      headLog: [`${HEAD} commit: base`, ...old],
+      shell(this: World) {
+        this.head = THEIRS;
+        this.headLog = [
+          `${THEIRS} commit: x`,
+          `${HEAD} checkout: moving to x`,
+          `${HEAD} checkout: moving to y`,
+          ...(this.headLog ?? []).slice(0, -1),
+        ];
+        this.headLogExpired = 1;
+      },
+    });
+    const context = contextOf(await bash($, './commit.sh'));
+    expect(has(context, 'could not check whether this command committed')).toBe(false);
+    expect(has(context, 'records content no reviewer saw')).toBe(true);
+  });
+  test('more new entries than the gate reads, hidden by expiry, are reported as unchecked', async ($, on) => {
+    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
+    fakeWorld(on, {
+      ...quiet,
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      headLog: [`${HEAD} commit: base`, ...old],
+      shell(this: World) {
+        this.head = THEIRS;
+        const moves = Array.from({ length: 200 }, (_, i) => `${HEAD} checkout: moving to m${i}`);
+        this.headLog = [`${THEIRS} commit: x`, ...moves, ...(this.headLog ?? []).slice(0, -3)];
+        this.headLogExpired = 3;
+      },
+    });
+    const context = contextOf(await bash($, './many.sh'));
+    expect(has(context, "HEAD's reflog changed by 201 entries")).toBe(true);
+  });
   test('a reflog that no longer reaches the start is reported as unchecked', async ($, on) => {
     fakeWorld(on, {
       ...quiet,

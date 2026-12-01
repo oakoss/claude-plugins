@@ -42,6 +42,21 @@ export function added(
   return after.slice(0, count);
 }
 
+// The entries of `after` above the one place `before` appears in it, for when
+// the count cannot place it: git's auto maintenance (`reflog-expire`) can drop
+// old entries during the command. Null when `before` appears nowhere, or at
+// more than one place, since the first match could hide what was added.
+export function addedAbove(after: readonly Entry[], before: readonly Entry[]): Entry[] | null {
+  if (before.length === 0) return null;
+  let found: number | null = null;
+  for (let k = 0; k + before.length <= after.length; k += 1) {
+    if (!before.every((b, j) => after[k + j]?.line === b.line)) continue;
+    if (found !== null) return null;
+    found = k;
+  }
+  return found === null ? null : after.slice(0, found);
+}
+
 // Whether an entry records a commit rather than only moving HEAD, judged by
 // the action git writes before `: `, never by the commit subject after it. A
 // cherry-pick whose subject is `fast-forward` reads as git's own fast-forward

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   added,
+  addedAbove,
   madeBy,
   parseReflog,
   recordsCommit,
@@ -55,6 +56,23 @@ describe('added', () => {
     expect(added([entry(D, 'commit: d', 9)], start, 0)).toBeNull();
     expect(added(start, start, -1)).toBeNull();
     expect(added(start, start, 3)).toBeNull();
+  });
+});
+
+describe('addedAbove', () => {
+  const start = [entry(B, 'commit: b', 2), entry(A, 'commit: a', 1)];
+  test('finds the start wherever old entries below it were expired', () => {
+    const c = entry(C, 'commit: c', 3);
+    expect(addedAbove([c, ...start], start)).toEqual([c]);
+    // A start whose own oldest entry is gone does not show whole.
+    expect(addedAbove([c, ...start], [...start, entry(D, 'commit: d', 0)])).toBeNull();
+    expect(addedAbove(start, start)).toEqual([]);
+  });
+  test('a start found at more than one place, or none, is unknown', () => {
+    const after = [...start, entry(C, 'commit: c', 3), ...start];
+    expect(addedAbove(after, start)).toBeNull();
+    expect(addedAbove([entry(D, 'commit: d', 9)], start)).toBeNull();
+    expect(addedAbove([entry(C, 'commit: c', 3)], [])).toBeNull();
   });
 });
 
