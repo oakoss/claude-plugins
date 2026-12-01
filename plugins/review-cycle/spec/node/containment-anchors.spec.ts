@@ -216,6 +216,21 @@ test("the review skill's Phase 7 containment sentence stands on its own", () => 
   ]);
 });
 
+test('review-pr says it takes no snapshot around its legs', () => {
+  const line = markedLine(
+    phase(skillText('review-cycle', 'review-pr'), 3, 'review-pr'),
+    '**This skill takes no snapshot around its legs**',
+    'review-pr: the no-snapshot paragraph expected exactly once in Phase 3',
+  );
+  if (line !== undefined) {
+    expectAnchors(line, 'review-pr', [
+      ['nothing compares `<WT>` before', 'a reader may assume a contamination check exists'],
+      ['known only from its own report', 'the coverage claim may outrun what is checked'],
+      ['but not around the Codex leg', "Codex's leg may read as covered by the gate"],
+    ]);
+  }
+});
+
 // A PR's legs copy node_modules from the main checkout, so a PR that changes
 // dependencies is tested against the old ones unless the brief and report say so.
 test("review-pr names a PR's changed dependencies in the briefs and the report", () => {
