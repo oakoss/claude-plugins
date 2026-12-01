@@ -56,7 +56,7 @@ export async function ownWorkFor(
   const failed = [listed, r].find((x) => x.exitCode !== 0);
   if (failed) {
     return {
-      error: `the fixes since round 1 could not be diffed: ${failed.stderr.trim() || `exit ${failed.exitCode}`}`,
+      error: `git could not read the reviewed trees: ${failed.stderr.trim() || `exit ${failed.exitCode}`}`,
     };
   }
   const top = `${root.top}/`;

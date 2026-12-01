@@ -8,7 +8,13 @@ export type Ranges = ReadonlyMap<string, readonly (readonly [number, number])[]>
 export function parseRanges(diff: string): Ranges {
   const ranges = new Map<string, [number, number][]>();
   let current: [number, number][] | null = null;
+  // A hunk's own lines, which may read like a header (an added `++x`).
+  let body = 0;
   for (const line of diff.split('\n')) {
+    if (body > 0) {
+      if (!line.startsWith('\\')) body -= 1;
+      continue;
+    }
     if (line.startsWith('+++ ')) {
       // git ends a path holding a space with a tab.
       const path = line.slice(4).replace(/\t$/, '');
@@ -16,10 +22,12 @@ export function parseRanges(diff: string): Ranges {
       if (current !== null) ranges.set(path.slice(2), current);
       continue;
     }
-    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (!m || current === null) continue;
-    const start = Number(m[1]);
-    const count = m[2] === undefined ? 1 : Number(m[2]);
+    const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!m) continue;
+    const start = Number(m[2]);
+    const count = m[3] === undefined ? 1 : Number(m[3]);
+    body = (m[1] === undefined ? 1 : Number(m[1])) + count;
+    if (current === null) continue;
     // A pure deletion adds no line, but a finding at the seam it left is the fix's.
     current.push(count === 0 ? [start, start + 1] : [start, start + count - 1]);
   }

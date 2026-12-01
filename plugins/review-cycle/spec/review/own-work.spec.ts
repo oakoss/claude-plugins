@@ -48,6 +48,24 @@ describe('the lines the fixes changed', () => {
   });
 });
 
+test('an added line that reads like a header stays inside its hunk', () => {
+  const diff = [
+    '--- a/c.cpp',
+    '+++ b/c.cpp',
+    '@@ -1,0 +2,2 @@',
+    '+++ value;',
+    '+--- other;',
+    String.raw`\ No newline at end of file`,
+    '@@ -5 +7 @@',
+    '-x',
+    '+y',
+  ].join('\n');
+  expect(parseRanges(diff).get('c.cpp')).toEqual([
+    [2, 3],
+    [7, 7],
+  ]);
+});
+
 describe('a round from the fixes', () => {
   const ranges = parseRanges(DIFF);
   const fix = { path: 'hooks/gate/push-judge.ts', line: 42 };

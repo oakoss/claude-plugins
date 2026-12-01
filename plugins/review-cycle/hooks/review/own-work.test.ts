@@ -150,7 +150,7 @@ describe("a round's findings from the cycle's own fixes", () => {
       base.work = { ...ROUND_2 };
       await review($);
       expect(await counted($, since, [{ path: 'a.ts', line: 2 }])).toEqual({
-        error: 'the fixes since round 1 could not be diffed: fatal: bad object',
+        error: 'git could not read the reviewed trees: fatal: bad object',
       });
     });
   }
