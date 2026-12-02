@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Store } from '../../hooks/base/store';
+import type { Store } from '../../../hooks/base/store';
 import {
   entryId,
   EXPIRY_DAYS,
   MAX_READ,
   MAX_REPOS,
   type Recording,
-} from '../../hooks/ledger/ledger';
-import { readLedger, recordInto, type Blobs } from '../../hooks/ledger/ledger-store';
+} from '../../../hooks/review/ledger/ledger';
+import { readLedger, recordInto, type Blobs } from '../../../hooks/review/ledger/ledger-store';
 
 const COMMON = '/repo/.git';
 const KEY = `ledger:${COMMON}`;

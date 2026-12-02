@@ -11,6 +11,9 @@ import {
 import { firstLine, messageOf, type Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
+import { branchesUnreviewed, stackUnreviewed } from '../review/push-coverage';
+import { state } from '../state/gate-state';
+import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
 import {
   configured,
   STRICTEST,
@@ -19,17 +22,14 @@ import {
   where,
   withMandate,
   type StopBefore,
-} from '../consent/ladder';
+} from './ladder';
 import {
   configuredPrUpdates,
   DEFAULT_PR_UPDATES,
   effectivePrUpdates,
   type PrUpdates,
   type PrUpdatesInForce,
-} from '../consent/pr-updates';
-import { state } from '../state/gate-state';
-import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
-import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
+} from './pr-updates';
 
 // Why a judged call does not run after all: a newer message than the one its
 // grant was read at (`message`), or an abort, past which nothing would report

@@ -11,7 +11,7 @@ import {
   where,
   withMandate,
   type StopBefore,
-} from '../../hooks/consent/ladder';
+} from '../../hooks/publish/ladder';
 
 const ladder = (stopBefore: StopBefore) => ({ stopBefore, source: 'user' }) as const;
 

@@ -6,7 +6,7 @@ import {
   threadFactsOf,
   type ReplyContext,
   type ThreadFacts,
-} from '../../hooks/gate/threads';
+} from '../../hooks/publish/threads';
 
 const facts = (over: Partial<ThreadFacts> = {}): ThreadFacts => ({
   thread: 'PRRT_1',

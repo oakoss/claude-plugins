@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import { NO_GRANT } from '../../hooks/consent/consent';
-import { grantOf } from '../../hooks/consent/exact';
-import { offerQuestion } from '../../hooks/consent/offers';
+import { NO_GRANT } from '../../hooks/publish/consent';
+import { grantOf } from '../../hooks/publish/exact';
+import { offerQuestion } from '../../hooks/publish/offers';
 
 const question = (input: object): string => {
   const o = offerQuestion(input);

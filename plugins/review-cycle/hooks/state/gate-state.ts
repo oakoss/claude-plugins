@@ -2,11 +2,11 @@ import type { PromptOrigin, Timer } from 'claude-code';
 
 import type { Kept, KeptSpend } from '../../types';
 import type { Repo } from '../base/git';
-import { NO_GRANT } from '../consent/consent';
-import type { Mandate } from '../consent/exact';
-import type { StopBefore } from '../consent/ladder';
-import type { PrUpdates } from '../consent/pr-updates';
-import type { Consent } from '../consent/reading';
+import { NO_GRANT } from '../publish/consent';
+import type { Mandate } from '../publish/exact';
+import type { StopBefore } from '../publish/ladder';
+import type { PrUpdates } from '../publish/pr-updates';
+import type { Consent } from '../publish/reading';
 import type { Coverage } from '../review/coverage-git';
 import { describeUncovered, uncoveredOf, type Review } from '../review/witness';
 import type { Restored } from './kept';

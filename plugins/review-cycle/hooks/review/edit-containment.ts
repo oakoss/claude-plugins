@@ -3,8 +3,8 @@ import type { MatchedHook } from 'claude-code';
 import { ensureRoot, type $, type Input, type NextOf, type Output } from '../base/engine';
 import type { Repo } from '../base/git';
 import { deny } from '../base/refusal';
-import { insideRepo } from '../gate/containment';
 import { runningLeg } from '../state/gate-state';
+import { insideRepo } from './containment';
 
 type EditHook = MatchedHook<'tool.call', { tool: 'Edit' }>;
 type WriteHook = MatchedHook<'tool.call', { tool: 'Write' }>;

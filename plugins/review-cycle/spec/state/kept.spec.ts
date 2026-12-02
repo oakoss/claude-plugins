@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { NO_GRANT, UNGRANTED } from '../../hooks/consent/consent';
+import { NO_GRANT, UNGRANTED } from '../../hooks/publish/consent';
 import { isKept, keptOf, offKept, restoredOf, type KeptSource } from '../../hooks/state/kept';
 import type { Kept } from '../../types';
 

@@ -3,7 +3,7 @@
 
 import { prune, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
-import { hashOf } from '../ledger/ledger';
+import { hashOf } from './ledger/ledger';
 import type { Review } from './witness';
 
 export const KEPT = 100;

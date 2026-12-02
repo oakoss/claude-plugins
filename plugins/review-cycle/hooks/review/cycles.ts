@@ -6,7 +6,7 @@
 
 import { entryName, prune, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
-import { hashOf } from '../ledger/ledger';
+import { hashOf } from './ledger/ledger';
 
 export const LEGS = [
   'code-reviewer',

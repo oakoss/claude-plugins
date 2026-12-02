@@ -33,7 +33,7 @@ import {
   updating,
   type Run,
   type World,
-} from '../fixtures';
+} from './fixtures';
 
 // consent.ts offeredTargets reads the offer only as an answer's whole last
 // paragraph, unquoted.

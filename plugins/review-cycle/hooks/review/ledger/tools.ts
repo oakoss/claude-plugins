@@ -8,7 +8,7 @@ import {
   type Input,
   type NextOf,
   type Output,
-} from '../base/engine';
+} from '../../base/engine';
 import {
   KINDS,
   MAX_CLASS,

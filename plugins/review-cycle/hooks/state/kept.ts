@@ -1,5 +1,5 @@
 import type { Kept, KeptLeg } from '../../types';
-import { EPIC_ID, isGrant, isStrings, UNGRANTED } from '../consent/consent';
+import { EPIC_ID, isGrant, isStrings, UNGRANTED } from '../publish/consent';
 import { isSpend } from '../review/spend';
 
 // A SHA-1 or SHA-256 object name.

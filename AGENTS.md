@@ -174,6 +174,6 @@ pnpm test:hooks    # claude plugin test: the modules' hooks
 pnpm typecheck && pnpm lint && pnpm format:check
 ```
 
-review-cycle's consent reader (`hooks/consent/exact.ts`) grants a step only on a bare yes to a question in its `QUESTIONS` table, which `offers.ts` writes; past the stop-before setting, any other message grants nothing, and the refusal hands the agent the question to ask. A question added to `offers.ts` needs its pattern in `QUESTIONS`; `spec/consent/exact.spec.ts` fails for an offer step with no sample.
+review-cycle's consent reader (`hooks/publish/exact.ts`) grants a step only on a bare yes to a question in its `QUESTIONS` table, which `offers.ts` writes; past the stop-before setting, any other message grants nothing, and the refusal hands the agent the question to ask. A question added to `offers.ts` needs its pattern in `QUESTIONS`; `spec/publish/exact.spec.ts` fails for an offer step with no sample.
 
 Prose anchors (`plugins/<name>/spec/node/*.spec.ts`) pin wording that skills and agents load as instructions, where nothing else would notice it going missing. Write each against a mutation: remove the phrase it anchors and confirm the test fails. Read a skill and cut a section with `tests/skills.ts` (`skillText`, `section`, `expectAnchors`); its extractions throw on a missing heading rather than return nothing to check.

@@ -7,7 +7,7 @@ import {
   repoChanges,
   UNREAD,
   type RepoState,
-} from '../../hooks/gate/containment';
+} from '../../hooks/review/containment';
 
 const STATE: RepoState = { head: 'c main', index: 'i', work: 'w', config: 'local\0a\n1' };
 

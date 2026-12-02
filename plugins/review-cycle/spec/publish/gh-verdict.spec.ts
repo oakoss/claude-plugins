@@ -3,17 +3,17 @@ import { describe, expect, test } from 'vitest';
 import type { Lookup } from '../../hooks/base/engine';
 import type { GhAction } from '../../hooks/base/github';
 import type { StackRead } from '../../hooks/base/shell/stack';
-import { NO_GRANT, type Grant } from '../../hooks/consent/consent';
-import { grantOf } from '../../hooks/consent/exact';
-import type { StopBefore } from '../../hooks/consent/ladder';
-import type { Offer } from '../../hooks/consent/offers';
+import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
+import { grantOf } from '../../hooks/publish/exact';
 import {
   askThem,
   judgeGh,
   parsePullRequest,
   type GhLookups,
   type InForce,
-} from '../../hooks/gate/gh-verdict';
+} from '../../hooks/publish/gh-verdict';
+import type { StopBefore } from '../../hooks/publish/ladder';
+import type { Offer } from '../../hooks/publish/offers';
 
 type StackLookup = (n: number) => StackRead | { asks: string; slow?: true };
 

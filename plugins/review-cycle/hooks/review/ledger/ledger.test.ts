@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { blobOf, fakeStore, fakeWorld, NOW } from '../fixtures';
+import { blobOf, fakeStore, fakeWorld, NOW } from '../../fixtures';
 
 async function ledger($: any, input: object = {}): Promise<any> {
   const r = await $.tool.call({ tool: 'mcp__review-cycle__ledger', ...input });

@@ -1,7 +1,7 @@
 // Replies to a pull request's review threads, and resolving them, decided
 // per thread. Pure: reply.ts reads GitHub, asks this, then writes.
 
-import { allows, type PrUpdates } from '../consent/pr-updates';
+import { allows, type PrUpdates } from './pr-updates';
 
 // What one GitHub lookup of a review thread says, by its node id.
 export type ThreadFacts = Readonly<{

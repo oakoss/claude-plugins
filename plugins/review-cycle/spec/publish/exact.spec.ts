@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
-import { combine, NO_GRANT, type Grant } from '../../hooks/consent/consent';
-import { grantOf, isReply, mandateAfter, stepsNamed, unreadOffer } from '../../hooks/consent/exact';
+import { combine, NO_GRANT, type Grant } from '../../hooks/publish/consent';
+import { grantOf, isReply, mandateAfter, stepsNamed, unreadOffer } from '../../hooks/publish/exact';
 import {
   OFFER_STEPS,
   offerQuestion,
   pushQuestion,
   type OfferStep,
-} from '../../hooks/consent/offers';
+} from '../../hooks/publish/offers';
 
 const grant = (part: Partial<Grant>): Grant => ({ ...NO_GRANT, ...part });
 describe('only a yes grants', () => {

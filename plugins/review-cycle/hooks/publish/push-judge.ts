@@ -6,8 +6,7 @@ import { messageOf, type Git } from '../base/git';
 import { pushTargets } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
-import { covers, type Grant, type UnreadOffer } from '../consent/consent';
-import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from '../consent/pr-updates';
+import { covers, type Grant, type UnreadOffer } from './consent';
 import {
   askThem,
   notAsked,
@@ -15,6 +14,7 @@ import {
   type InForce,
   type Unasked as GhUnasked,
 } from './gh-verdict';
+import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from './pr-updates';
 import {
   askingReason,
   coveredRefusal,

@@ -30,7 +30,7 @@ import {
   utf8Bytes,
   type Entry,
   type NewEntry,
-} from '../../hooks/ledger/ledger';
+} from '../../../hooks/review/ledger/ledger';
 
 const DATE = '2026-09-26';
 const BLOB = 'b'.repeat(40);

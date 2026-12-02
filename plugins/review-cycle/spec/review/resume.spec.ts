@@ -7,7 +7,7 @@ import {
   RESUMED,
   resumed,
   resumeText,
-} from '../../hooks/state/resume';
+} from '../../hooks/review/resume';
 
 describe('restOf', () => {
   const body = '# T\n\nintro\n\n### A\n\naaaa\n\n### B\n\nbbbb\n';

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { grantOf, unreadOffer } from '../../hooks/consent/exact';
-import { consentOf, ownWords } from '../../hooks/consent/reading';
+import { grantOf, unreadOffer } from '../../hooks/publish/exact';
+import { consentOf, ownWords } from '../../hooks/publish/reading';
 
 const OFFERS = [
   '',

@@ -4,7 +4,7 @@
 
 import { entryName, prune, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
-import { hashOf } from '../ledger/ledger';
+import { hashOf } from './ledger/ledger';
 
 // A round is one tree reviewers were given: a fan-out and its confirmation
 // passes each count once, however many legs ran on it.

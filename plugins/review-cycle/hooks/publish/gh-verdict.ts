@@ -6,10 +6,10 @@ import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
-import { covers, type Grant, type NamedStep, type UnreadOffer } from '../consent/consent';
-import { asks, type Ladder, type Step } from '../consent/ladder';
-import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
-import type { Coverage } from './push-coverage';
+import type { Coverage } from '../review/push-coverage';
+import { covers, type Grant, type NamedStep, type UnreadOffer } from './consent';
+import { asks, type Ladder, type Step } from './ladder';
+import { namedShort, phraseOffer, UNLED, type Offer } from './offers';
 import {
   askingReason,
   coveredRefusal,

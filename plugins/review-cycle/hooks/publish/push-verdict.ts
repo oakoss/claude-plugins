@@ -2,8 +2,8 @@
 
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
-import { covers, type Grant, type PushLevel } from '../consent/consent';
-import { pushQuestion, UNLED, type PushTarget } from '../consent/offers';
+import { covers, type Grant, type PushLevel } from './consent';
+import { pushQuestion, UNLED, type PushTarget } from './offers';
 
 export type Needed = Exclude<PushLevel, 'none'>;
 

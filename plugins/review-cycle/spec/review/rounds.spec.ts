@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Store } from '../../hooks/base/store';
-import { keyOf } from '../../hooks/ledger/ledger';
+import { keyOf } from '../../hooks/review/ledger/ledger';
 import { KEPT, readRounds, recordRounds, roundsOf } from '../../hooks/review/rounds';
 
 function memory(): Store & { data: Map<string, unknown> } {

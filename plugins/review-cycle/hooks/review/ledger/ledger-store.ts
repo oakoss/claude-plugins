@@ -2,8 +2,8 @@
 // store and the working tree come in as parameters, so this runs under plain
 // tests; `storeOf` in base/engine.ts binds the store to `$`.
 
-import { firstLine, worktreeTree, type Git } from '../base/git';
-import type { Store } from '../base/store';
+import { firstLine, worktreeTree, type Git } from '../../base/git';
+import type { Store } from '../../base/store';
 import {
   blobsOf,
   classesOf,

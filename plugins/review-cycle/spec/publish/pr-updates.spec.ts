@@ -8,7 +8,7 @@ import {
   prUpdateOf,
   prUpdatesOf,
   type PrReads,
-} from '../../hooks/consent/pr-updates';
+} from '../../hooks/publish/pr-updates';
 
 const URL = 'git@github.com:oakoss/oakterm.git';
 const ref = (branch: string, url = URL): DryRunRef => ({
