@@ -7,9 +7,8 @@ import { deny } from '../consent/refusal';
 import { marketplaceOf } from '../consent/settings';
 import { SWITCHED_BY_USER, withNote, type BashHook } from '../edits/hooks';
 import { recordRounds, roundsOf } from '../review/rounds';
-import { EMPTY_TREE, uncoveredOf, type Row } from '../review/witness';
 import { loadShellAliases } from '../shell/aliases-io';
-import { committingAlias, readCommand, shownCommand, type Classification } from '../shell/command';
+import { committingAlias, readCommand, shownCommand } from '../shell/command';
 import type { Finishes } from '../shell/git-args';
 import {
   ensureRoot,
@@ -25,41 +24,21 @@ import {
   type NextOf,
   type Output,
 } from '../state/engine';
-import { explain, held, runningLeg, state } from '../state/gate-state';
+import { held, runningLeg, state } from '../state/gate-state';
 import { keep } from '../state/keep';
-import { added, addedAbove, madeBy, MARK, resolutionOf, type Entry } from './attribution';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
 import {
-  askThem,
   ASKED_FOR,
   judgeGh,
-  notAsked,
   permitted,
   type GhConsent,
-  type InForce,
   type Used,
   RELEASE_ASK,
 } from './gh-verdict';
-import {
-  coverageOf,
-  firstLine,
-  headOf,
-  parentTree,
-  prospectTree,
-  headLog,
-  headLogCount,
-  messageOf,
-  pushedRefs,
-  remoteRefs,
-  repoAt,
-  treeOf,
-  type Git,
-  type Refs,
-  type Repo,
-} from './git';
+import { firstLine, messageOf, pushedRefs, remoteRefs, repoAt, type Refs, type Repo } from './git';
 import { mcpAction, shownCall } from './github';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, prUpdatesInForce, SUBAGENT } from './judge';
-import { gitPushUnreviewed } from './push-coverage';
+import { gitPushUnreviewed, pushedUnreviewed } from './push-coverage';
 import {
   judgePush,
   stackLayerPushed,
@@ -252,7 +231,8 @@ async function judgeBash(
         );
       }
     }
-    const checked = rewrite === 'alone' ? 'history' : 'unchecked';
+    const stackPush = actions.some((a) => a.kind === 'stack');
+    const checked = rewrite === 'alone' ? 'history' : stackPush ? 'push' : 'unchecked';
     const ran = await watch($, await ensureRoot($), e, next, checked, granted, since, gh.ran);
     if (ran.deny === undefined && ran.isError !== true) spend(gh.used);
     const notes = gh.notes ?? [];
@@ -282,36 +262,31 @@ async function judgeBash(
   }
   if (e.agentId) return deny(SUBAGENT);
 
-  // A commit needs only a review: it stays local, and undoing one costs a reset.
-  const unreviewed = await reviewed($, root.top, cls);
-  if (unreviewed !== null) return deny(unreviewed);
-
-  const finishes = cls.commit?.finishes ?? null;
-  // "finish the rebase" asks for that `--continue`'s commit and no other.
-  const asked = granted.commit || (finishes !== null && granted.finish.includes(finishes));
-  if (cls.commit && !cls.commit.dryRun && !asked) {
-    const ladder = await ladderOf($);
-    if (!permitted(granted, ladder, held()).commit) {
-      return deny(commitRefusal(e.command, ladder, finishes));
-    }
+  // A commit needs no review and no request: it stays local, and the push
+  // checks what it publishes. That check reads the push's dry run, taken
+  // before the command runs, so a commit or rewrite beside the push would
+  // publish what it never saw.
+  if (cls.push && (cls.commit !== null || cls.history !== null)) {
+    return deny(
+      `this ${cls.commit !== null ? 'commits' : 'rewrites history'} and pushes in one command, so the push's check cannot see what it publishes, and nothing ran. Run the push on its own afterwards. The command: ${quote(e.command)}`,
+    );
   }
+  const finishes = cls.commit?.finishes ?? null;
   const ran: Unasked[] = [];
   let note: string | null = null;
   if (cls.push) {
-    const commits = cls.commit !== null && finishes === null;
     const verdict = await judgePush(
       gitOf($),
       () => ladderOf($),
       root.top,
       pushConsent(e.command),
-      commits,
       cls.push,
       granted,
       prUpdating($),
     );
     if ('deny' in verdict) return deny(verdict.deny, verdict.step);
-    const unseen = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
-    if (unseen !== null) return deny(`${unseen} The command: ${quote(e.command)}`);
+    const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
+    if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
     const layer = await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root));
     if (layer !== null) {
@@ -321,6 +296,7 @@ async function judgeBash(
     }
     if (verdict.ran !== null) ran.push(verdict.ran);
     if (verdict.note !== undefined) note = verdict.note;
+    if (coverage.note !== null) note = note === null ? coverage.note : `${note} ${coverage.note}`;
   }
   const checked: Checked =
     finishes !== null
@@ -333,40 +309,6 @@ async function judgeBash(
   const r = await watch($, root, e, next, checked, granted, message, ran);
   if (note === null || r.deny !== undefined) return r;
   return { ...r, context: [...(r.context ?? []), note] };
-}
-
-// The refusal when a reviewer has not seen all of what a real commit would
-// record; null otherwise.
-async function reviewed(
-  $: $,
-  top: string,
-  cls: Extract<Classification, { kind: 'gated' }>,
-): Promise<string | null> {
-  if (!cls.commit || cls.commit.dryRun) return null;
-  const { amend } = cls.commit;
-  const head = await headOf(gitOf($), top);
-  // An amend replaces HEAD, so what it records is judged against HEAD's parent.
-  const base = amend && head !== EMPTY_TREE ? await parentTree(gitOf($), top) : head;
-  if (base === null)
-    throw new Error("could not read the tree of HEAD's parent, which an amend replaces");
-  let prospect: string;
-  try {
-    prospect = await prospectTree(gitOf($), top, cls);
-  } catch (error) {
-    // git names one unmerged path per line; the error keeps the first.
-    const unmerged = /write-tree failed: (.+): unmerged \(/.exec(messageOf(error))?.[1];
-    if (unmerged === undefined) throw error;
-    return `conflicts are still unresolved, starting with ${unmerged} (paths are from the repository root; \`git status\` lists the rest). Resolve them and \`git add\` or \`git rm\` them; once a reviewer has seen the resolution, run the command again.`;
-  }
-  const c = await coverageOf(gitOf($), top, base, prospect, state.reviews);
-  if (c === null) {
-    const against = base === EMPTY_TREE ? 'the empty tree' : amend ? "HEAD's parent" : 'HEAD';
-    throw new Error(`could not compare the tree this commit would record with ${against}`);
-  }
-  if (uncoveredOf(c.rows).length > 0) {
-    return `no reviewer has seen what this commit records (${explain(c)}). Invoke /review-cycle:review via the Skill tool so a reviewer sees the current tree, then ${cls.commit.finishes === undefined ? 'commit' : 'continue'}.`;
-  }
-  return null;
 }
 
 // Longer than this, the refusal quotes only the start of the command.
@@ -414,34 +356,14 @@ function quote(command: string): string {
   return shown.length > MAX_SHOWN ? `${shown.slice(0, MAX_SHOWN)}…` : shown;
 }
 
-function commitRefusal(command: string, ladder: InForce, finishes: Finishes | null): string {
-  const setting =
-    ladder.unreadable === undefined
-      ? `, and the stop-before setting is ${ladder.stopBefore} (${where(ladder.source)})`
-      : '';
-  const ask =
-    finishes === null
-      ? `To commit, ${askThem({ step: 'commit', branch: 'fix/x' }, quote(command))}`
-      : `To finish the ${finishes}, which commits the resolution, ${askThem({ step: 'finish', branch: 'fix/x', operation: finishes }, quote(command))}`;
-  return `${notAsked('commit', ladder, held(), state.message.unread)}${setting}, so nothing ran. ${ask}`;
-}
-
 // `finishes`: a `--continue` of that history command.
 type Checked = 'commit' | 'history' | 'push' | 'unchecked' | { finishes: Finishes };
-// HEAD's newest reflog entries and the log's length before a command, so the
-// entries it added can be told apart afterwards.
-type Start = { head: string; refs: Refs; log: Entry[]; count: number };
+// The remote-tracking refs before a command, so a push it made can be told.
+type Start = { refs: Refs };
 
-// More entries than this in one command are not read; the command is then
-// reported as unchecked.
-const MAX_ADDED = 200;
-
-// Runs the command, then reports a commit the gate did not check (a script),
-// one whose content changed after the check (a pre-commit hook restaging),
-// and a push the user did not ask for. A history command records existing
-// commits, so only a `--continue`'s resolution commit is judged afterwards,
-// not the picks it replays. A commit made in another worktree is not seen:
-// each worktree has its own HEAD.
+// Runs the command, then reports a push the user did not ask for, records the
+// review rounds a judged push ends, and names what an unjudged push published
+// that no reviewer saw.
 async function watch(
   $: $,
   root: Repo | null,
@@ -459,25 +381,14 @@ async function watch(
   let startError: unknown = null;
   if (root !== null) {
     try {
-      const head = await headOf(git, root.top);
-      const unborn = head === EMPTY_TREE;
-      const log = unborn ? [] : await headLog(git, root.top, MARK);
-      const count = await headLogCount(git, root.top, unborn);
-      start = { head, refs: await remoteRefs(git, root.top), log, count };
+      start = { refs: await remoteRefs(git, root.top) };
     } catch (error) {
       startError = error;
     }
   }
   const stale = message === null ? null : overtaken(message, next.signal, 'command');
   if (stale !== null) return stale;
-  const group = root !== null && judgedCommit(checked) ? joinCommits(start?.head ?? null) : null;
-  let r: Output<BashHook>;
-  try {
-    r = await next(e);
-  } catch (error) {
-    if (group !== null) group.running--;
-    throw error;
-  }
+  const r = await next(e);
   const notes = r.deny === undefined ? unaskedNotes($, ran) : [];
   if (root === null) {
     if (notes.length === 0 || r.deny !== undefined) return r;
@@ -506,24 +417,30 @@ async function watch(
             : `review-cycle: this command pushed to ${pushed.map((p) => p.name).join(', ')} without the user asking for a push. Tell the user.`,
         );
       }
+      if (pushed.length > 0 && checked === 'push') {
+        try {
+          await recordPushRounds($, root, pushed);
+        } catch (error) {
+          notes.push(
+            `review-cycle could not record this push's review rounds (${messageOf(error)}).`,
+          );
+        }
+      } else if (pushed.length > 0) {
+        const before = start.refs;
+        try {
+          const unseen = await pushedUnreviewed(
+            git,
+            root.top,
+            pushed.map((p) => ({ ...p, old: before.get(`refs/remotes/${p.name}`) ?? null })),
+            state.reviews,
+          );
+          if (unseen !== null) notes.push(unseen);
+        } catch (error) {
+          failed('published content no reviewer saw', error);
+        }
+      }
     } catch (error) {
       failed('pushed', error);
-    }
-    try {
-      notes.push(...(await commitNotes(git, root.top, start, checked)));
-    } catch (error) {
-      failed('committed', error);
-    }
-  }
-  // The group stays open until here, so a commit that starts while this one
-  // is still being checked joins it rather than reading this one's HEAD.
-  if (group !== null && --group.running === 0) {
-    try {
-      await recordCommitRounds($, root, group, r.deny !== undefined);
-    } catch (error) {
-      notes.push(
-        `review-cycle could not record this commit's review rounds (${messageOf(error)}).`,
-      );
     }
   }
   if (notes.length === 0 || r.deny !== undefined) return r;
@@ -541,38 +458,20 @@ function notePushed(root: Repo, pushed: readonly { name: string; id: string }[])
   state.pushed = state.pushed.slice(-PUSHED_MAX);
 }
 
-// Judged commits whose calls overlap: the rounds before them are the same
-// reviews, so the last to finish records one entry for all of them.
-type CommitGroup = { before: string | null; running: number; size: number };
-let committing: CommitGroup | null = null;
-
-function joinCommits(head: string | null): CommitGroup {
-  if (committing === null || committing.running === 0) {
-    committing = { before: head, running: 0, size: 0 };
-  }
-  committing.running++;
-  committing.size++;
-  return committing;
-}
-
-// Records the rounds reviewed since the last entry, once a group's commits land.
-// A count the store does not take is named in the error and not carried into
-// the next commit's, unless the call was refused and cannot carry the note.
-async function recordCommitRounds(
+// Records the rounds reviewed since the last entry, once a push lands; a count
+// the store does not take is named in the error.
+async function recordPushRounds(
   $: $,
   root: Repo,
-  group: CommitGroup,
-  refused: boolean,
+  pushed: readonly { name: string; id: string }[],
 ): Promise<void> {
-  const { before } = group;
-  if (before === null) return;
-  const after = await headOf(gitOf($), root.top);
-  if (after === before || after === EMPTY_TREE) return;
+  const after = pushed.at(-1)?.id;
+  if (after === undefined) return;
   const from = state.roundsFrom;
   const rounds = roundsOf(state.reviews.slice(from));
   state.roundsFrom = state.reviews.length;
   state.reviewing = null;
-  // What the legs dropped or changed describes the cycle this commit ends,
+  // What the legs dropped or changed describes the cycle this push ends,
   // unless a counted leg still runs: the review skill reads its entries once it
   // finishes. A review-pr leg counts toward nothing, and nothing prunes it.
   if (![...state.legs.values()].some((l) => l.counts && !l.done)) {
@@ -582,9 +481,8 @@ async function recordCommitRounds(
   void keep($);
   const now = await $.clock.now();
   roundsAt = Math.max(now, roundsAt + 1);
-  const tip = after.slice(0, 12);
   const entry = {
-    commit: group.size > 1 && before !== EMPTY_TREE ? `${before.slice(0, 12)}..${tip}` : tip,
+    commit: after.slice(0, 12),
     rounds,
     date: new Date(now).toISOString().slice(0, 10),
   };
@@ -595,10 +493,6 @@ async function recordCommitRounds(
       'recording review rounds',
     );
   } catch (error) {
-    if (refused) {
-      state.roundsFrom = Math.min(state.roundsFrom, from);
-      void keep($);
-    }
     throw new Error(`${rounds} round${rounds === 1 ? '' : 's'}: ${messageOf(error)}`, {
       cause: error,
     });
@@ -607,78 +501,6 @@ async function recordCommitRounds(
 
 // Orders this session's entries even when the clock does not move between them.
 let roundsAt = 0;
-
-function judgedCommit(checked: Checked): boolean {
-  return checked === 'commit' || typeof checked === 'object';
-}
-
-const tooMany = (n: number) =>
-  new Error(`HEAD's reflog changed by ${n} entries, which the gate does not read`);
-
-async function commitNotes(
-  git: Git,
-  root: string,
-  start: Start,
-  checked: Checked,
-): Promise<string[]> {
-  const after = await headOf(git, root);
-  if (after === EMPTY_TREE) {
-    if (start.head !== EMPTY_TREE) {
-      return [
-        'review-cycle: HEAD no longer resolves to a commit after this command. Tell the user.',
-      ];
-    }
-    // Unborn before and after, but a commit may have landed in between.
-    if ((await headLogCount(git, root, true)) === start.count) return [];
-    throw new Error("HEAD's reflog grew while HEAD ended unborn");
-  }
-  const total = await headLogCount(git, root, false);
-  const count = total - start.count;
-  if (count > MAX_ADDED) throw tooMany(count);
-  // The whole log, so a copy of the start that a shorter read would hide below
-  // the window makes it ambiguous rather than wrongly placed.
-  const entries =
-    (count >= 0 ? added(await headLog(git, root, count + MARK), start.log, count) : null) ??
-    addedAbove(await headLog(git, root, total), start.log);
-  if (entries === null) throw new Error("HEAD's reflog does not reach where the command began");
-  if (entries.length > MAX_ADDED) throw tooMany(entries.length);
-  if (entries.length === 0 && after !== start.head) {
-    throw new Error('HEAD moved without a reflog entry');
-  }
-  const finishes = typeof checked === 'object' ? checked.finishes : null;
-  const lineages = (finishes === null ? madeBy : resolutionOf)(entries, start.head);
-  const tip = lineages.at(-1)?.tip;
-  if (tip === undefined) return [];
-  const short = tip.slice(0, 12);
-  // Each lineage is judged from its own base, so a commit on another branch
-  // is not hidden behind the one HEAD ended on.
-  const rows: Row[] = [];
-  let unread = 0;
-  for (const lineage of lineages) {
-    const tree = await treeOf(git, root, lineage.tip);
-    const baseTree = await treeOf(git, root, lineage.base);
-    const c = tree && baseTree ? await coverageOf(git, root, baseTree, tree, state.reviews) : null;
-    if (c === null)
-      return [`review-cycle could not check commit ${lineage.tip.slice(0, 12)}. Tell the user.`];
-    rows.push(...c.rows);
-    unread += c.unread;
-  }
-  const notes: string[] = [];
-  const c = { rows, unread };
-  if (checked !== 'history' && uncoveredOf(rows).length > 0) {
-    // A rebase runs no pre-commit hook (measured on git 2.56).
-    const why =
-      finishes === 'rebase'
-        ? "It changed after the gate's check."
-        : checked === 'commit' || finishes !== null
-          ? "A pre-commit hook may have changed it after the gate's check."
-          : 'It did not go through the commit gate.';
-    notes.push(
-      `review-cycle: commit ${short} records content no reviewer saw (${explain(c)}). ${why} Tell the user.`,
-    );
-  }
-  return notes;
-}
 
 // A throw is skipped by the engine and the call proceeds, so a failure while
 // judging any step readCommand finds is caught here and refused.

@@ -81,7 +81,7 @@ A rule here that a check enforces names the check; prose stays only where nothin
 
 ## Hooks modules
 
-Hooks here are hooks modules: TypeScript that Claude Code runs itself, named in `hooks.json` as `"modules": ["./register.ts"]`. review-cycle's commit gate is one module. No plugin ships shell hooks. There is no build step and no runtime dependency — a module imports only relative files and `"claude-code"`.
+Hooks here are hooks modules: TypeScript that Claude Code runs itself, named in `hooks.json` as `"modules": ["./register.ts"]`. review-cycle's gate is one module. No plugin ships shell hooks. There is no build step and no runtime dependency — a module imports only relative files and `"claude-code"`.
 
 - `$` passes into another file only as an argument to a function declaration (`export async function run($: $, …)`), never to a function expression or arrow: `claude plugin validate --strict` follows `$` past an import only into a declaration, and its error says so (measured on 2.1.325, moving review-cycle's `registerSummary` both ways). The declaration may build arrows that close over `$` inside it: review-cycle's `state/engine.ts` holds its shared `$` helpers so (`run`, `gitOf`, `storeOf`), and validate reports following `$` into them. A state atom's `read` and `update` sit in the file that defines it as a const (`const gate = atom(…)`), since the scan takes only an atom "written there or in a const of this file" and the module fails to load otherwise (measured on 2.1.325, when review-cycle's `gate` was imported into `register.ts`); review-cycle's `state/keep.ts` holds `gate` with every read and write of it. The file that registers the hooks keeps the `on(…)` calls. Pure logic, with no `$`, is what vitest can test.
 - A hook that throws is skipped and the action proceeds. Where proceeding is the harm a hook exists to prevent, catch with `on(…).catch(handler)` and refuse; everywhere else, fail open, and tell the agent in the result's `context` when a check could not run rather than passing silently.
@@ -91,7 +91,7 @@ Hooks here are hooks modules: TypeScript that Claude Code runs itself, named in 
 
 ## The gate's threat model
 
-review-cycle's commit gate catches a well-meaning agent committing or pushing too early in an ordinary command; it is not a sandbox (its README, "What it guards against"). A finding that needs a deliberately obscure command to get past a guard, such as an obscure shell construct or an environment trick, is out of scope: rebut it as such rather than harden against it. A gap an ordinary command falls into is still a bug.
+review-cycle's gate catches a well-meaning agent publishing unreviewed work or pushing too early in an ordinary command; it is not a sandbox (its README, "What it guards against"). A finding that needs a deliberately obscure command to get past a guard, such as an obscure shell construct or an environment trick, is out of scope: rebut it as such rather than harden against it. A gap an ordinary command falls into is still a bug.
 
 ## Skill conventions
 
@@ -150,7 +150,7 @@ To have every session in this repository run the working tree's plugins, set `CL
 CLAUDE_CODE_PLUGIN_DIRS = "{{config_root}}/plugins/comment-check:{{config_root}}/plugins/pr-kit:{{config_root}}/plugins/pr-watch:{{config_root}}/plugins/review-cycle:{{config_root}}/plugins/session"
 ```
 
-The working tree's copies load beside the released installs, not instead of them: `claude plugin list` shows each plugin twice, once installed as `<name>@oakoss` and once as a session-only `<name>@inline`, so two review-cycle commit gates run and the released one can refuse what the working tree's allows. Switch the released copies off for this checkout in the gitignored `.claude/settings.local.json`:
+The working tree's copies load beside the released installs, not instead of them: `claude plugin list` shows each plugin twice, once installed as `<name>@oakoss` and once as a session-only `<name>@inline`, so two review-cycle gates run and the released one can refuse what the working tree's allows. Switch the released copies off for this checkout in the gitignored `.claude/settings.local.json`:
 
 ```json
 {
@@ -166,7 +166,7 @@ The working tree's copies load beside the released installs, not instead of them
 
 Measured on 2.1.309: with both set, `claude plugin list` shows each `@oakoss` install `✘ disabled` and each `@inline` copy `✔ loaded`, and a session already running stopped applying the released gate without a restart: `claude plugin uninstall --help`, which released 0.32.0 refused, ran.
 
-With both set, an edit to a hooks module takes effect in the session that made it, so a change to the commit gate or the consent reader judges that session's own next commit and push. `CLAUDE_CODE_PLUGIN_DIRS= claude` then starts a session with none of these plugins; to run the released ones, remove the overrides too.
+With both set, an edit to a hooks module takes effect in the session that made it, so a change to the gate or the consent reader judges that session's own next push. `CLAUDE_CODE_PLUGIN_DIRS= claude` then starts a session with none of these plugins; to run the released ones, remove the overrides too.
 
 ```bash
 pnpm test          # vitest: modules' pure logic and prose anchors

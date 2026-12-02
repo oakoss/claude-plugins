@@ -39,7 +39,7 @@ describe('a reload of the module', () => {
     await review($);
     await say($, 'push it');
     await settle();
-    expect(kept?.shape).toBe('gate-13');
+    expect(kept?.shape).toBe('gate-14');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.message).toMatchObject({
@@ -736,20 +736,15 @@ describe('a compaction during a review', () => {
     const r = await compact($, 'sub-1');
     expect(r.messages).toHaveLength(1);
   });
-  test('hands back nothing once the reviewed work is committed', async ($, on) => {
+  test('hands back nothing once the reviewed work is pushed', async ($, on) => {
     fakeStore(on);
-    world(on, {
-      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
-      shell(this: World) {
-        this.head = 'd'.repeat(40);
-      },
-    });
+    world(on, pushing({}));
     compactsTo(on);
     await loadSkill($);
     await review($);
     expect(handedBack(await compact($))).toHaveLength(1);
-    await say($, 'fix the parser');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toHaveLength(1);
   });
@@ -763,22 +758,17 @@ describe('a compaction during a review', () => {
     messages = first.messages;
     expect(handedBack(await compact($))).toHaveLength(1);
   });
-  test('a summary computed during the review drops the phases once it is committed', async ($, on) => {
+  test('a summary computed during the review drops the phases once it is pushed', async ($, on) => {
     fakeStore(on);
-    world(on, {
-      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
-      shell(this: World) {
-        this.head = 'd'.repeat(40);
-      },
-    });
+    world(on, pushing({}));
     let messages: (typeof SUMMARY)[] = [SUMMARY];
     on('session.compact', () => ({ messages }));
     await loadSkill($);
     await review($);
     const during = await compact($);
     messages = during.messages;
-    await say($, 'fix the parser');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toEqual([SUMMARY]);
   });

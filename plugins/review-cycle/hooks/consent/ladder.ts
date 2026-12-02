@@ -8,8 +8,9 @@
 export const RUNGS = ['commit', 'push', 'open PR', 'merge', 'release', 'never stop'] as const;
 export type StopBefore = (typeof RUNGS)[number];
 export const DEFAULT_STOP: StopBefore = 'push';
-// What a setting the gate cannot trust falls back to.
-export const STRICTEST: StopBefore = RUNGS[0];
+// What a setting the gate cannot trust falls back to. Commits need neither a
+// review nor a request, so `commit` is read as `push`.
+export const STRICTEST: StopBefore = 'push';
 
 // The steps the gate judges, in rung order.
 export type Step = 'commit' | 'push' | 'pr' | 'merge' | 'approve' | 'release';
@@ -36,7 +37,8 @@ const rank = (r: StopBefore): number => RUNGS.indexOf(r);
 // A value outside the options counts as unset, as Claude Code documents for
 // the options it passes.
 export function stopBeforeOf(value: unknown): StopBefore | null {
-  return RUNGS.find((r) => r === value) ?? null;
+  const rung = RUNGS.find((r) => r === value) ?? null;
+  return rung === 'commit' ? STRICTEST : rung;
 }
 
 // The value a settings file's pluginConfigs gives review-cycle, under its bare

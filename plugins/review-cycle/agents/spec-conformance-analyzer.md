@@ -27,7 +27,7 @@ State the source and its label at the top of your output. When the source is *un
 
 Extract the concrete requirements and acceptance criteria from the spec. Then read the **same changes the caller is reviewing** — do not pick your own range — and map each requirement to the code that implements it.
 
-- Default (the review cycle's primary mode): the uncommitted working tree. Use `git diff HEAD` plus untracked files (`git status --porcelain --untracked-files=all`, then read the new files). A committed-only range would miss the unstaged, staged, and untracked work that is the whole point of the review.
+- Default (the review cycle's primary mode): the branch since it left the default branch, which your prompt names as a base. Use `git diff <base>` plus untracked files (`git status --porcelain --untracked-files=all`, then read the new files), so the branch's commits and any work not yet committed are both in scope. With no base named, use `git diff HEAD` plus untracked files.
 - If the caller scoped the review to a committed base ref: use `git diff <ref>..HEAD`.
 - If the caller passed an explicit file list or diff scope in your prompt, use exactly that.
 

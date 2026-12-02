@@ -81,42 +81,34 @@ describe('asked for?', () => {
   });
 });
 
+// The status tool's paths no reviewer saw in their current form.
+async function uncovered($: any): Promise<{ path: string; state: string }[]> {
+  return statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' })).uncovered;
+}
+
+async function uncoveredPaths($: any): Promise<string[]> {
+  const rows = await uncovered($);
+  return rows.map((r) => r.path);
+}
+
 describe('reviewed?', () => {
-  test('a commit no reviewer saw is refused, judged on a scratch index', async ($, on) => {
-    const w = fakeWorld(on);
-    await say($, 'commit it');
+  test('a commit no reviewer saw runs and leaves no note: the push checks it', async ($, on) => {
+    fakeWorld(on);
+    await say($, 'fix the parser');
     const r = await bash($, 'git add -A && git commit -m x');
-    expect(denied(r, 'never reviewed: a.ts')).toBe(true);
-    const add = w.calls.find((c) => c.argv.join(' ') === 'git -C . add -A');
-    expect(add?.env?.GIT_INDEX_FILE).toBe('/tmp/scratch-index');
+    expect(ran(r)).toBe(true);
+    expect(contextOf(r)).toEqual([]);
   });
-  test('commit -a replays add -u on the scratch index', async ($, on) => {
-    const w = fakeWorld(on);
-    await say($, 'commit it');
-    await bash($, 'git commit -am x');
-    const update = w.calls.find((c) => c.argv.join(' ') === 'git add -u');
-    expect(update?.env?.GIT_INDEX_FILE).toBe('/tmp/scratch-index');
+  test('a --continue no reviewer saw runs', async ($, on) => {
+    fakeWorld(on);
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'GIT_EDITOR=true git rebase --continue'))).toBe(true);
   });
   test('a reviewed, asked-for commit goes through', async ($, on) => {
     fakeWorld(on);
     await review($);
     await say($, 'commit it');
     expect(ran(await bash($, 'git add -A && git commit -m x'))).toBe(true);
-  });
-  test('a --continue no reviewer saw is refused, judged on a scratch index', async ($, on) => {
-    fakeWorld(on);
-    await say($, 'finish the rebase');
-    const r = await bash($, 'GIT_EDITOR=true git rebase --continue');
-    expect(denied(r, 'never reviewed: a.ts')).toBe(true);
-    expect(denied(r, 'then continue')).toBe(true);
-  });
-  test('a reviewed --continue goes through, its add replayed on a scratch index', async ($, on) => {
-    const w = fakeWorld(on);
-    await review($);
-    await say($, 'finish the rebase');
-    expect(ran(await bash($, 'git add -A && GIT_EDITOR=true git merge --continue'))).toBe(true);
-    const add = w.calls.find((c) => c.argv.join(' ') === 'git -C . add -A');
-    expect(add?.env?.GIT_INDEX_FILE).toBe('/tmp/scratch-index');
   });
   test('a --continue is judged against HEAD, which the rebase already picked', async ($, on) => {
     const head = 'c'.repeat(40);
@@ -129,31 +121,11 @@ describe('reviewed?', () => {
     await say($, 'finish the rebase');
     expect(ran(await bash($, 'GIT_EDITOR=true git rebase --continue'))).toBe(true);
   });
-  test('a --continue with unresolved conflicts names them', async ($, on) => {
-    let judging = false;
-    fakeWorld(on, {
-      git: (a) =>
-        judging && a === 'git write-tree'
-          ? {
-              exitCode: 128,
-              stderr: `a.ts: unmerged (${'e'.repeat(40)})\nfatal: git-write-tree: error building trees`,
-            }
-          : null,
-    });
-    await review($);
-    await say($, 'finish the rebase');
-    judging = true;
-    const r = await bash($, 'GIT_EDITOR=true git rebase --continue');
-    expect(denied(r, 'conflicts are still unresolved, starting with a.ts (')).toBe(true);
-    expect(denied(r, '`git add` or `git rm` them')).toBe(true);
-  });
-  test('an edit after the review is refused as edited after review', async ($, on) => {
+  test('an edit after the review is not covered, as edited after review', async ($, on) => {
     const w = fakeWorld(on);
     await review($);
     w.work = { 'a.ts': 'two' };
-    await say($, 'commit it');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, 'edited after the last review: a.ts')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'edited-after-review' }]);
   });
   test('an edit while the reviewer ran is not covered', async ($, on) => {
     const w = fakeWorld(on);
@@ -162,8 +134,7 @@ describe('reviewed?', () => {
         w.work = { 'a.ts': 'two' };
       },
     });
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'a.ts')).toBe(true);
+    expect(await uncoveredPaths($)).toEqual(['a.ts']);
   });
   const notReviews: [string, Parameters<typeof review>[1]][] = [
     ['cleanup', { type: 'review-cycle:cleanup' }],
@@ -176,16 +147,14 @@ describe('reviewed?', () => {
     test(`${name} does not count as a review`, async ($, on) => {
       fakeWorld(on);
       await review($, opts);
-      await say($, 'commit it');
-      expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+      expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
     });
   }
   test('legs review-pr spawns do not count', async ($, on) => {
     fakeWorld(on);
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
     await review($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test('a spawn whose tree could not be read does not count', async ($, on) => {
     let spawning = true;
@@ -206,36 +175,14 @@ describe('reviewed?', () => {
       agentId: r.agentId,
       reason: 'answer',
     });
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
-  });
-  test('a tree the check cannot build is refused with the git error that stopped it', async ($, on) => {
-    let judging = false;
-    fakeWorld(on, { fail: (a) => judging && a === 'git write-tree' });
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(
-      denied(await bash($, 'git commit -am x'), 'git write-tree failed: fatal: injected'),
-    ).toBe(true);
-  });
-  test("a replayed git add that fails is refused with git's error", async ($, on) => {
-    let judging = false;
-    fakeWorld(on, { fail: (a) => judging && a === 'git -C . add a.ts' });
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(
-      denied(await bash($, 'git add a.ts && git commit -m x'), 'git add failed: fatal: injected'),
-    ).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test('a reviewed tree git cannot diff covers nothing', async ($, on) => {
     let judging = false;
     fakeWorld(on, { fail: (a) => judging && a.includes('--literal-pathspecs') });
     await review($);
-    await say($, 'commit it');
     judging = true;
-    expect(denied(await bash($, 'git commit -am x'), 'a.ts')).toBe(true);
+    expect(await uncoveredPaths($)).toEqual(['a.ts']);
   });
 });
 
@@ -274,6 +221,10 @@ describe('where the commit lands', () => {
   });
 });
 
+// Each copy here is an ancestor of the pushed tip, so it is its own merge base.
+const copyIsBase = (a: string) =>
+  a.startsWith('git merge-base ') ? { stdout: `${a.split(' ').at(-1)}\n` } : null;
+
 describe('after the command', () => {
   const HEAD = 'c'.repeat(40);
   const THEIRS = 'd'.repeat(40);
@@ -281,16 +232,15 @@ describe('after the command', () => {
   // A snapshot exists, so the only notes are about what the command did.
   const quiet = { shellAliases: '' };
 
-  test('a commit a script made without a review is reported', async ($, on) => {
+  test('a commit a script made without a review is not reported: commits are free', async ($, on) => {
     fakeWorld(on, {
+      ...quiet,
       commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
       shell(this: World) {
         this.head = THEIRS;
       },
     });
-    const context = contextOf(await bash($, './release.sh'));
-    expect(has(context, 'records content no reviewer saw (never reviewed: a.ts)')).toBe(true);
-    expect(has(context, 'did not go through the commit gate')).toBe(true);
+    expect(contextOf(await bash($, './release.sh'))).toEqual([]);
   });
   for (const message of [
     'checkout: moving from main to topic',
@@ -311,67 +261,6 @@ describe('after the command', () => {
       expect(contextOf(await bash($, './move.sh'))).toEqual([]);
     });
   }
-  test('a side-branch commit is judged apart from a reviewed one on this branch', async ($, on) => {
-    const SIDE = 'b'.repeat(40);
-    fakeWorld(on, {
-      ...quiet,
-      commits: {
-        [HEAD]: { 'a.ts': 'zero' },
-        [SIDE]: { 'a.ts': 'zero', 's.ts': 'side' },
-        [THEIRS]: { 'a.ts': 'one' },
-      },
-      headLog: [`${HEAD} commit: base`],
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [
-          `${THEIRS} commit: main`,
-          `${HEAD} checkout: moving from side to main`,
-          `${SIDE} commit: side`,
-          `${HEAD} checkout: moving from main to side`,
-          ...(this.headLog ?? []),
-        ];
-      },
-    });
-    await review($);
-    const context = contextOf(await bash($, './two.sh'));
-    expect(has(context, 'records content no reviewer saw (never reviewed: s.ts)')).toBe(true);
-  });
-  test('a commit on another branch is reported after HEAD comes back', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      headLog: [`${HEAD} commit: base`],
-      shell(this: World) {
-        this.headLog = [
-          `${HEAD} checkout: moving from side to main`,
-          `${THEIRS} commit: side`,
-          `${HEAD} checkout: moving from main to side`,
-          ...(this.headLog ?? []),
-        ];
-      },
-    });
-    const context = contextOf(await bash($, './side.sh'));
-    // Judged at the side commit, not at the HEAD it returned to.
-    expect(
-      has(
-        context,
-        `commit ${THEIRS.slice(0, 12)} records content no reviewer saw (never reviewed: a.ts)`,
-      ),
-    ).toBe(true);
-  });
-  test('a pull that merges records a commit', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'merged' } },
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} pull: Merge made by the 'ort' strategy.`];
-      },
-    });
-    expect(has(contextOf(await bash($, './sync.sh')), 'records content no reviewer saw')).toBe(
-      true,
-    );
-  });
   // The working tree, which the review covers, holds `one`.
   const MID = 'b'.repeat(40);
   const resolved = {
@@ -379,40 +268,6 @@ describe('after the command', () => {
     [MID]: { 'a.ts': 'one' },
     [THEIRS]: { 'a.ts': 'two' },
   };
-  test("a --continue's resolution a pre-commit hook changed is reported", async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: resolved,
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} commit (cherry-pick): t1`];
-      },
-    });
-    await review($);
-    await say($, 'finish it');
-    const context = contextOf(await bash($, 'GIT_EDITOR=true git cherry-pick --continue'));
-    expect(has(context, 'A pre-commit hook may have changed it')).toBe(true);
-  });
-  test("a rebase's changed resolution is reported without blaming a pre-commit hook", async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: resolved,
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} rebase (continue): t1`];
-      },
-    });
-    await review($);
-    await say($, 'finish it');
-    const context = contextOf(await bash($, 'GIT_EDITOR=true git rebase --continue'));
-    expect(
-      has(
-        context,
-        "records content no reviewer saw (edited after the last review: a.ts). It changed after the gate's check.",
-      ),
-    ).toBe(true);
-    expect(has(context, 'pre-commit')).toBe(false);
-  });
   test('the picks a --continue replays after its resolution are not reported', async ($, on) => {
     fakeStore(on);
     fakeWorld(on, {
@@ -430,27 +285,6 @@ describe('after the command', () => {
     await review($);
     await say($, 'finish it');
     expect(contextOf(await bash($, 'GIT_EDITOR=true git rebase --continue'))).toEqual([]);
-  });
-  test('a rebase is judged from the commit it rebased onto', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: {
-        [HEAD]: { 'a.ts': 'zero' },
-        [UP]: { 'a.ts': 'zero', 'b.ts': 'upstream' },
-        [THEIRS]: { 'a.ts': 'one', 'b.ts': 'upstream' },
-      },
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [
-          `${THEIRS} pull --rebase (finish): returning to refs/heads/main`,
-          `${THEIRS} pull --rebase (pick): local`,
-          `${UP} pull --rebase (start): checkout ${UP}`,
-        ];
-      },
-    });
-    const context = contextOf(await bash($, './sync.sh'));
-    // b.ts came from upstream, so only the rebased change is unreviewed.
-    expect(has(context, 'records content no reviewer saw (never reviewed: a.ts)')).toBe(true);
   });
   test('a gh stack rebase or sync is watched as a history step, so its replayed commits are not reported', async ($, on) => {
     fakeWorld(on, {
@@ -488,179 +322,12 @@ describe('after the command', () => {
     });
     expect(contextOf(await bash($, './plumb.sh'))).toEqual([]);
   });
-  test('a HEAD that moved without a reflog entry is reported as unchecked', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      headLogOff: true,
-      shell(this: World) {
-        this.head = THEIRS;
-      },
-    });
-    expect(has(contextOf(await bash($, './ship.sh')), 'HEAD moved without a reflog entry')).toBe(
-      true,
-    );
-  });
-  test("a commit is still judged when auto maintenance expires the reflog's old entries", async ($, on) => {
-    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      headLog: [`${HEAD} commit: base`, ...old],
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} commit: x`, ...(this.headLog ?? []).slice(0, -4)];
-        this.headLogExpired = 4;
-      },
-    });
-    const context = contextOf(await bash($, './commit.sh'));
-    expect(has(context, 'could not check whether this command committed')).toBe(false);
-    expect(has(context, 'records content no reviewer saw')).toBe(true);
-  });
-  test('a commit is still judged when the command adds more entries than maintenance expires', async ($, on) => {
-    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      headLog: [`${HEAD} commit: base`, ...old],
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [
-          `${THEIRS} commit: x`,
-          `${HEAD} checkout: moving to x`,
-          `${HEAD} checkout: moving to y`,
-          ...(this.headLog ?? []).slice(0, -1),
-        ];
-        this.headLogExpired = 1;
-      },
-    });
-    const context = contextOf(await bash($, './commit.sh'));
-    expect(has(context, 'could not check whether this command committed')).toBe(false);
-    expect(has(context, 'records content no reviewer saw')).toBe(true);
-  });
-  test('more new entries than the gate reads, hidden by expiry, are reported as unchecked', async ($, on) => {
-    const old = Array.from({ length: 6 }, (_, i) => `${HEAD} checkout: moving to ${i}`);
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      headLog: [`${HEAD} commit: base`, ...old],
-      shell(this: World) {
-        this.head = THEIRS;
-        const moves = Array.from({ length: 200 }, (_, i) => `${HEAD} checkout: moving to m${i}`);
-        this.headLog = [`${THEIRS} commit: x`, ...moves, ...(this.headLog ?? []).slice(0, -3)];
-        this.headLogExpired = 3;
-      },
-    });
-    const context = contextOf(await bash($, './many.sh'));
-    expect(has(context, "HEAD's reflog changed by 201 entries")).toBe(true);
-  });
-  test('a reflog that no longer reaches the start is reported as unchecked', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      headLog: [`${HEAD} commit: base`],
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} commit: other history`];
-      },
-    });
-    expect(
-      has(contextOf(await bash($, './ship.sh')), 'does not reach where the command began'),
-    ).toBe(true);
-  });
-  test("a failed read of HEAD's reflog is reported", async ($, on) => {
-    let after = false;
-    fakeWorld(on, {
-      ...quiet,
-      fail: (a) => after && /^git log -g -n \d+ --date=raw/.test(a),
-      shell() {
-        after = true;
-      },
-    });
-    expect(
-      has(contextOf(await bash($, './ship.sh')), 'could not check whether this command committed'),
-    ).toBe(true);
-  });
-  test('a HEAD that stops naming a commit is reported', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      shell(this: World) {
-        this.headMissing = true;
-      },
-    });
-    expect(has(contextOf(await bash($, './break.sh')), 'HEAD no longer resolves')).toBe(true);
-  });
-  test('the first commit on an unborn branch is reported', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      headMissing: true,
-      commits: { [THEIRS]: { 'a.ts': 'one' } },
-      shell(this: World) {
-        this.headMissing = false;
-        this.head = THEIRS;
-      },
-    });
-    expect(has(contextOf(await bash($, './init.sh')), 'records content no reviewer saw')).toBe(
-      true,
-    );
-  });
-  test('a command that adds more entries than the gate reads is reported as unchecked', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [
-          ...Array.from({ length: 201 }, (_, i) => `${THEIRS} commit: ${i}`),
-          ...(this.headLog ?? []),
-        ];
-      },
-    });
-    expect(has(contextOf(await bash($, './many.sh')), 'which the gate does not read')).toBe(true);
-  });
-  test('a start that could not be read names why', async ($, on) => {
-    fakeWorld(on, { ...quiet, fail: (a) => a.startsWith('git log -g -n 3') });
-    expect(has(contextOf(await bash($, 'ls')), 'git log -g HEAD failed: fatal: injected')).toBe(
-      true,
-    );
-  });
-  test('a commit that lands while HEAD ends unborn is reported as unchecked', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      headMissing: true,
-      shell(this: World) {
-        this.headLog = [
-          `${THEIRS} checkout: moving from main to other`,
-          `${THEIRS} commit (initial): x`,
-        ];
-      },
-    });
-    expect(has(contextOf(await bash($, './orphan.sh')), 'grew while HEAD ended unborn')).toBe(true);
-  });
-  test('an unborn HEAD whose log cannot be read is reported as unchecked', async ($, on) => {
-    fakeWorld(on, { ...quiet, headMissing: true, logUnreadable: true });
-    expect(has(contextOf(await bash($, 'ls')), "awk: can't open file")).toBe(true);
-  });
-  test('an unborn HEAD in a reftable repository is reported as unchecked', async ($, on) => {
-    fakeWorld(on, { ...quiet, headMissing: true, reftable: true });
-    expect(has(contextOf(await bash($, 'ls')), 'cannot be read while HEAD is unborn')).toBe(true);
-  });
   test('an unborn HEAD that stays unborn is not reported', async ($, on) => {
     fakeWorld(on, { ...quiet, headMissing: true });
     expect(contextOf(await bash($, 'ls'))).toEqual([]);
   });
-  test('a new commit whose tree cannot be read is reported', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      fail: (a) => a === `git rev-parse ${THEIRS}^{tree}`,
-      shell(this: World) {
-        this.head = THEIRS;
-      },
-    });
-    expect(
-      has(contextOf(await bash($, './ship.sh')), `could not check commit ${THEIRS.slice(0, 12)}`),
-    ).toBe(true);
-  });
 
-  test('a commit a script made and pushed is reported, push included', async ($, on) => {
+  test('a push a script made is reported', async ($, on) => {
     fakeWorld(on, {
       commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
       refs: { 'refs/remotes/origin/main': HEAD },
@@ -673,11 +340,108 @@ describe('after the command', () => {
       },
     });
     const context = contextOf(await bash($, './ship.sh'));
-    expect(has(context, 'records content no reviewer saw')).toBe(true);
     expect(has(context, 'pushed to origin/main without the user')).toBe(true);
+  });
+  test('a push a script made of content no reviewer saw is named', async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      refs: { 'refs/remotes/origin/main': HEAD },
+      git: (a) => (a.startsWith('git merge-base ') ? { stdout: `${HEAD}\n` } : null),
+      shell(this: World) {
+        this.refs = { 'refs/remotes/origin/main': HEAD, 'refs/remotes/origin/feat': THEIRS };
+        this.reflogs = { 'refs/remotes/origin/feat': [`${THEIRS} update by push`] };
+      },
+    });
+    await say($, 'push it');
+    const context = contextOf(await bash($, './ship.sh'));
+    expect(has(context, 'pushed content no reviewer saw (feat: never reviewed: a.ts)')).toBe(true);
+  });
+  test('a script push to a remote whose name holds a slash names the branch', async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      refs: { 'refs/remotes/up/stream/main': HEAD },
+      git: (a) =>
+        a === 'git remote'
+          ? { stdout: 'up\nup/stream\n' }
+          : a.startsWith('git merge-base ')
+            ? { stdout: `${HEAD}\n` }
+            : null,
+      shell(this: World) {
+        this.refs = { 'refs/remotes/up/stream/main': HEAD, 'refs/remotes/up/stream/feat': THEIRS };
+        this.reflogs = { 'refs/remotes/up/stream/feat': [`${THEIRS} update by push`] };
+      },
+    });
+    await say($, 'push it');
+    const context = contextOf(await bash($, './ship.sh'));
+    expect(has(context, 'pushed content no reviewer saw (feat: never reviewed: a.ts)')).toBe(true);
+  });
+  test("a script push to the default branch is measured from that branch's old tip", async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one', 'b.ts': 'two' } },
+      refs: { 'refs/remotes/origin/main': HEAD },
+      git: copyIsBase,
+      shell(this: World) {
+        this.refs = { 'refs/remotes/origin/main': THEIRS };
+        this.reflogs = { 'refs/remotes/origin/main': [`${THEIRS} update by push`] };
+      },
+    });
+    await say($, 'push it');
+    const context = contextOf(await bash($, './ship.sh'));
+    expect(has(context, 'pushed content no reviewer saw (main: never reviewed: a.ts, b.ts)')).toBe(
+      true,
+    );
+  });
+  test("a script syncing a fork's default branch from upstream gets no note", async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      refs: { 'refs/remotes/origin/main': HEAD, 'refs/remotes/upstream/main': THEIRS },
+      git: (a) => (a === 'git remote' ? { stdout: 'origin\nupstream\n' } : copyIsBase(a)),
+      shell(this: World) {
+        this.refs = { 'refs/remotes/origin/main': THEIRS, 'refs/remotes/upstream/main': THEIRS };
+        this.reflogs = { 'refs/remotes/origin/main': [`${THEIRS} update by push`] };
+      },
+    });
+    await say($, 'push it');
+    expect(has(contextOf(await bash($, './sync.sh')), 'no reviewer saw')).toBe(false);
+  });
+  test('a script pushing the default branch to two remotes names what neither held', async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      refs: { 'refs/remotes/origin/main': HEAD, 'refs/remotes/mirror/main': HEAD },
+      git: (a) => (a === 'git remote' ? { stdout: 'origin\nmirror\n' } : copyIsBase(a)),
+      shell(this: World) {
+        this.refs = { 'refs/remotes/origin/main': THEIRS, 'refs/remotes/mirror/main': THEIRS };
+        this.reflogs = {
+          'refs/remotes/origin/main': [`${THEIRS} update by push`],
+          'refs/remotes/mirror/main': [`${THEIRS} update by push`],
+        };
+      },
+    });
+    await say($, 'push it');
+    expect(has(contextOf(await bash($, './ship.sh')), 'main: never reviewed: a.ts')).toBe(true);
+  });
+  test('a script push git cannot check says so', async ($, on) => {
+    fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
+      refs: { 'refs/remotes/origin/main': HEAD },
+      git: (a) => (a === 'git remote' ? { exitCode: 128, stderr: 'fatal: broken' } : null),
+      shell(this: World) {
+        this.refs = { 'refs/remotes/origin/main': HEAD, 'refs/remotes/origin/feat': THEIRS };
+        this.reflogs = { 'refs/remotes/origin/feat': [`${THEIRS} update by push`] };
+      },
+    });
+    await say($, 'push it');
+    const context = contextOf(await bash($, './ship.sh'));
+    expect(
+      has(
+        context,
+        'could not check whether this command published content no reviewer saw (git remote: fatal: broken)',
+      ),
+    ).toBe(true);
   });
   test('a push the gate did not see is reported unless the user asked for one', async ($, on) => {
     const w = fakeWorld(on, {
+      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'zero' } },
       refs: { 'refs/remotes/origin/main': HEAD },
       shell(this: World) {
         this.refs = { 'refs/remotes/origin/main': THEIRS };
@@ -756,7 +520,7 @@ describe('after the command', () => {
     });
     expect(contextOf(await bash($, './ship.sh'))).toEqual([]);
   });
-  test('a reflog that cannot be read hides neither the push check nor the commit', async ($, on) => {
+  test('a reflog that cannot be read does not hide the push check', async ($, on) => {
     fakeWorld(on, {
       ...quiet,
       commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
@@ -769,7 +533,6 @@ describe('after the command', () => {
     });
     const context = contextOf(await bash($, './ship.sh'));
     expect(has(context, 'could not check whether this command pushed')).toBe(true);
-    expect(has(context, 'records content no reviewer saw')).toBe(true);
   });
   test('refs that cannot be read are reported, not passed over', async ($, on) => {
     fakeWorld(on, { ...quiet, fail: (a) => a.startsWith('git for-each-ref') });
@@ -793,12 +556,15 @@ describe('after the command', () => {
 });
 
 describe('what the gate reports', () => {
-  test('a review that could not be counted is named in the refusal', async ($, on) => {
+  test('a review that could not be counted is named in the status', async ($, on) => {
     fakeWorld(on);
     await review($, { answer: 'Looks fine.' });
-    await say($, 'commit it');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, 'did not open with the execution receipt')).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(
+      (status.droppedReviews as string[]).some((d) =>
+        d.includes('did not open with the execution receipt'),
+      ),
+    ).toBe(true);
   });
   test('a merge that brings in unreviewed content gets no review note', async ($, on) => {
     const next = 'd'.repeat(40);
@@ -839,88 +605,7 @@ describe('what the gate reports', () => {
   });
 });
 
-describe('failures while judging a commit refuse it, naming the cause', () => {
-  const failures: [string, (a: string) => boolean, string][] = [
-    [
-      'the changed-path diff',
-      (a) => a.includes('diff-tree') && a.includes(' -- . '),
-      // Closed by the refusal's `)`, so `HEAD's parent` does not match.
-      'could not compare the tree this commit would record with HEAD)',
-    ],
-    ['write-tree', (a) => a === 'git write-tree', 'git write-tree failed: fatal: injected'],
-    ['the replayed add', (a) => a === 'git -C . add -A', 'git add failed: fatal: injected'],
-    ['add -u for commit -a', (a) => a === 'git add -u', 'git add -u failed: fatal: injected'],
-    [
-      'reading HEAD',
-      (a) => a === 'git rev-parse --verify -q HEAD^{commit}',
-      'git rev-parse HEAD failed: fatal: injected',
-    ],
-    ['mktemp', (a) => a === 'mktemp', 'mktemp failed: fatal: injected'],
-    [
-      'the index path',
-      (a) => a.includes('--git-path index'),
-      'git rev-parse --git-path index failed: fatal: injected',
-    ],
-    [
-      'the index copy',
-      (a) => a.startsWith('sh -c') && a.includes('/repo/.git/index'),
-      'copying the index failed: fatal: injected',
-    ],
-  ];
-  for (const [name, fail, cause] of failures) {
-    test(name, async ($, on) => {
-      let judging = false;
-      const w = fakeWorld(on);
-      w.fail = (a) => judging && fail(a);
-      await review($);
-      await say($, 'commit it');
-      judging = true;
-      const r = await bash(
-        $,
-        name === 'the replayed add' ? 'git add -A && git commit -m x' : 'git commit -am x',
-      );
-      expect(denied(r, cause)).toBe(true);
-    });
-  }
-  test('a write-tree that prints no tree id says what it printed', async ($, on) => {
-    let judging = false;
-    const w = fakeWorld(on);
-    w.git = (a) => (judging && a === 'git write-tree' ? { stdout: 'garbage\n' } : null);
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(denied(await bash($, 'git commit -am x'), 'printed no tree id: garbage')).toBe(true);
-  });
-  test('a step that fails with no error output gives its exit code', async ($, on) => {
-    let judging = false;
-    const w = fakeWorld(on);
-    w.git = (a) =>
-      judging && a === 'git write-tree' ? { exitCode: 128, stdout: '', stderr: '' } : null;
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(denied(await bash($, 'git commit -am x'), 'git write-tree failed: exit 128')).toBe(true);
-  });
-  test('an amend whose parent tree cannot be read says so', async ($, on) => {
-    const head = 'c'.repeat(40);
-    const parent = 'b'.repeat(40);
-    let judging = false;
-    const w = fakeWorld(on, {
-      work: { 'a.ts': 'one' },
-      commits: { [head]: { 'a.ts': 'one' }, [parent]: { 'a.ts': 'zero' } },
-      parents: { [head]: parent },
-    });
-    w.fail = (a) => judging && a === `git rev-parse ${parent}^{tree}`;
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(
-      denied(
-        await bash($, 'git commit --amend --no-edit'),
-        "could not read the tree of HEAD's parent",
-      ),
-    ).toBe(true);
-  });
+describe('failures while reading the working tree are named', () => {
   test('a failed add -A builds no working tree, and says why', async ($, on) => {
     const w = fakeWorld(on);
     w.fail = (a) => a === 'git add -A';
@@ -970,40 +655,6 @@ describe('failures while judging a commit refuse it, naming the cause', () => {
       'review-cycle:pr-test-analyzer: its report did not open with the execution receipt',
     ]);
   });
-  test("a failed comparison on an amend names HEAD's parent", async ($, on) => {
-    const head = 'c'.repeat(40);
-    const parent = 'b'.repeat(40);
-    let judging = false;
-    const w = fakeWorld(on, {
-      work: { 'a.ts': 'one' },
-      commits: { [head]: { 'a.ts': 'one' }, [parent]: { 'a.ts': 'zero' } },
-      parents: { [head]: parent },
-    });
-    w.fail = (a) => judging && a.includes('diff-tree') && a.includes(' -- . ');
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(
-      denied(
-        await bash($, 'git commit --amend --no-edit'),
-        "could not compare the tree this commit would record with HEAD's parent",
-      ),
-    ).toBe(true);
-  });
-  test('a failed comparison on an unborn branch names the empty tree', async ($, on) => {
-    let judging = false;
-    const w = fakeWorld(on, { headMissing: true, work: { 'a.ts': 'one' } });
-    w.fail = (a) => judging && a.includes('diff-tree') && a.includes(' -- . ');
-    await review($);
-    await say($, 'commit it');
-    judging = true;
-    expect(
-      denied(
-        await bash($, 'git add -A && git commit -m first'),
-        'could not compare the tree this commit would record with the empty tree',
-      ),
-    ).toBe(true);
-  });
   test('a runner that rejects is named by its step, and not read as unreadable', async ($, on) => {
     const w = fakeWorld(on);
     w.reject = (a) => a === 'git write-tree';
@@ -1014,49 +665,33 @@ describe('failures while judging a commit refuse it, naming the cause', () => {
   });
 });
 
-describe('what a commit records', () => {
-  test('an amend is judged against the parent, so unreviewed HEAD content is refused', async ($, on) => {
-    const head = 'c'.repeat(40);
-    const parent = 'b'.repeat(40);
-    fakeWorld(on, {
-      work: { 'a.ts': 'one' },
-      commits: { [head]: { 'a.ts': 'one' }, [parent]: { 'a.ts': 'zero' } },
-      parents: { [head]: parent },
-    });
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit --amend --no-edit'), 'never reviewed: a.ts')).toBe(
-      true,
-    );
-  });
+describe('what coverage counts', () => {
   test('paths the committed config ignores need no review', async ($, on) => {
     const config = '{"ignore":["dist/**"]}';
     fakeWorld(on, {
       work: { 'a.ts': 'zero', 'dist/x.js': 'built', '.claude/review-cycle.json': config },
       commits: { ['c'.repeat(40)]: { 'a.ts': 'zero', '.claude/review-cycle.json': config } },
     });
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git add -A && git commit -m x'))).toBe(true);
+    expect(await uncovered($)).toEqual([]);
   });
   test('the config itself always needs review, whatever it ignores', async ($, on) => {
     fakeWorld(on, {
       work: { 'a.ts': 'zero', '.claude/review-cycle.json': '{"ignore":["**"]}' },
     });
-    await say($, 'commit it');
-    const r = await bash($, 'git add -A && git commit -m x');
-    expect(denied(r, '.claude/review-cycle.json')).toBe(true);
+    expect(await uncoveredPaths($)).toContain('.claude/review-cycle.json');
   });
   test('an ignore entry cannot excuse anything until it is reviewed itself', async ($, on) => {
     fakeWorld(on, {
       work: { 'a.ts': 'one', '.claude/review-cycle.json': '{"ignore":["**"]}' },
     });
-    await say($, 'commit it');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, 'never reviewed: .claude/review-cycle.json')).toBe(true);
+    expect(await uncovered($)).toContainEqual({
+      path: '.claude/review-cycle.json',
+      state: 'never-reviewed',
+    });
   });
   test('tracker state needs no review', async ($, on) => {
     fakeWorld(on, { work: { 'a.ts': 'zero', '.beads/issues.jsonl': 'x' } });
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git add -A && git commit -m x'))).toBe(true);
+    expect(await uncovered($)).toEqual([]);
   });
 });
 
@@ -1099,26 +734,25 @@ describe('a push the user did not ask for', () => {
     await say($, 'not yet, rename the helper first');
     expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
   });
-  test('a reviewed commit with it is refused whole, naming the commit on its own', async ($, on) => {
+  test('a commit with it is refused whole, and the commit alone runs', async ($, on) => {
     fakeWorld(on);
-    await review($);
     await say($, 'fix the parser');
-    const r = await bash($, 'git commit -am x && git push');
-    expect(denied(r, 'To commit without pushing, run the commit on its own.')).toBe(true);
+    const r = await bash($, 'git commit -am x && git push origin fix/x');
+    expect(denied(r, 'commits and pushes in one command')).toBe(true);
+    expect(denied(r, 'Run the push on its own afterwards')).toBe(true);
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
   });
-  test('a reviewed --continue with it is refused without naming a commit', async ($, on) => {
+  test('a --continue with it is refused as one command', async ($, on) => {
     fakeWorld(on);
-    await review($);
-    await say($, 'fix the parser');
+    await say($, 'push it');
     const r = await bash($, 'GIT_EDITOR=true git rebase --continue && git push');
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
-    expect(denied(r, 'run the commit on its own')).toBe(false);
+    expect(denied(r, 'and pushes in one command')).toBe(true);
   });
-  test('a push alone does not mention a commit', async ($, on) => {
+  test('a rebase with a push is refused as one command', async ($, on) => {
     fakeWorld(on);
-    await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push'), 'To commit without pushing')).toBe(false);
+    await say($, 'push it');
+    const r = await bash($, 'git rebase main && git push');
+    expect(denied(r, 'rewrites history and pushes in one command')).toBe(true);
   });
   test('names what a shell alias expands to', async ($, on) => {
     fakeWorld(on, { shellAliases: "alias -- ship='git push --force origin main'\n" });
@@ -1136,11 +770,6 @@ describe('a push the user did not ask for', () => {
     const r = await bash($, `git push origin ${'x'.repeat(400)}`);
     expect(denied(r, `The command: git push origin ${'x'.repeat(284)}…`)).toBe(true);
     expect(denied(r, 'x'.repeat(286))).toBe(false);
-  });
-  test('a commit no reviewer saw is refused for the review first', async ($, on) => {
-    fakeWorld(on);
-    await say($, 'fix the parser');
-    expect(denied(await bash($, 'git commit -am x && git push'), 'never reviewed')).toBe(true);
   });
   test('a dry run needs neither a review nor a request', async ($, on) => {
     fakeWorld(on);
@@ -1222,13 +851,11 @@ describe('a force push', () => {
     await say($, 'fix the parser');
     expect(denied(await bash($, 'git push -f'), 'which also needs their request')).toBe(true);
   });
-  test('a commit with a force push is told to run on its own', async ($, on) => {
+  test('a commit with a force push is refused as one command', async ($, on) => {
     fakeWorld(on);
-    await review($);
-    await say($, 'push it');
+    await say($, 'force push it');
     const r = await bash($, 'git commit -am x && git push --force-with-lease');
-    expect(denied(r, 'To commit without pushing, run the commit on its own.')).toBe(true);
-    expect(denied(r, "doesn't ask for a force push")).toBe(true);
+    expect(denied(r, 'commits and pushes in one command')).toBe(true);
   });
 });
 
@@ -1262,6 +889,7 @@ describe('a push the user asked for', () => {
   test('is not reported as one the user did not ask for', async ($, on) => {
     const head = 'c'.repeat(40);
     const theirs = 'd'.repeat(40);
+    fakeStore(on);
     fakeWorld(on, {
       refs: { 'refs/remotes/origin/main': head },
       shell(this: World) {
@@ -1293,14 +921,9 @@ describe('a push the user asked for', () => {
     expect(ran(r)).toBe(true);
     expect(contextOf(r)).toEqual([]);
   });
-  test('a commit records the review rounds since the last one', async ($, on) => {
+  test('a push records the review rounds since the last one, for the pushed tip', async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on, {
-      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'two' } },
-      shell(this: World) {
-        this.head = 'd'.repeat(40);
-      },
-    });
+    const w = fakeWorld(on, pushing({}));
     const status = async () =>
       JSON.parse(((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result);
     await review($);
@@ -1309,29 +932,44 @@ describe('a push the user asked for', () => {
     await review($);
     const before = await status();
     expect(before.roundsSinceCommit).toBe(2);
-    await say($, 'fix the parser');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const after = await status();
     expect(after.rounds).toEqual([{ commit: 'd'.repeat(12), rounds: 2, date: expect.any(String) }]);
     expect(after.roundsSinceCommit).toBe(0);
   });
-  test("a commit ends the cycle its legs' drops and changes belong to", async ($, on) => {
+  test('a commit records no rounds: the push that publishes it does', async ($, on) => {
     fakeStore(on);
-    let isReading = false;
-    let lands = false;
     fakeWorld(on, {
-      commits: {
-        ['c'.repeat(40)]: { 'a.ts': 'zero' },
-        ['d'.repeat(40)]: { 'a.ts': 'one' },
-        ['e'.repeat(40)]: { 'a.ts': 'zero' },
-      },
-      fail: (a) => isReading && a === 'git add -A',
-      shell(this: World, c: string) {
-        if (c === 'ls') isReading = true;
-        if (c.startsWith('git commit') && lands) this.head = 'd'.repeat(40);
-        if (c === './release.sh') this.head = 'e'.repeat(40);
+      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
+      shell(this: World) {
+        this.head = 'd'.repeat(40);
       },
     });
+    await review($);
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect([s.rounds, s.roundsSinceCommit]).toEqual([[], 1]);
+  });
+  test("a push ends the cycle its legs' drops and changes belong to", async ($, on) => {
+    fakeStore(on);
+    let isReading = false;
+    fakeWorld(
+      on,
+      pushing({
+        commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
+        fail: (a) => isReading && a === 'git add -A',
+        shell(this: World, c: string) {
+          if (c === 'ls') isReading = true;
+          if (c.startsWith('git commit')) this.head = 'd'.repeat(40);
+          if (c.startsWith('git push')) {
+            this.refs = { 'refs/remotes/origin/fix/x': 'd'.repeat(40) };
+            this.reflogs = { 'refs/remotes/origin/fix/x': [`${'d'.repeat(40)} update by push`] };
+          }
+        },
+      }),
+    );
     const lists = async () => {
       const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
       return [s.droppedReviews.length, s.reviewerChanges.length];
@@ -1343,14 +981,11 @@ describe('a push the user asked for', () => {
     await finishLeg($, leg, false);
     await review($);
     expect(await lists()).toEqual([1, 1]);
-    await say($, 'commit it');
-    // A commit that does not land, and one the gate did not judge, end nothing.
+    await say($, 'push it');
+    // A commit ends nothing; the push that publishes it does.
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
     expect(await lists()).toEqual([1, 1]);
-    expect(ran(await bash($, './release.sh'))).toBe(true);
-    expect(await lists()).toEqual([1, 1]);
-    lands = true;
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(await lists()).toEqual([0, 0]);
   });
   test('a commit while a leg still runs keeps the lists for the review to read', async ($, on) => {
@@ -1374,127 +1009,50 @@ describe('a push the user asked for', () => {
     const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect([s.droppedReviews.length, s.reviewerChanges.length]).toEqual([1, 1]);
   });
-  test('a review-pr leg still running does not hold the lists past a commit', async ($, on) => {
+  test('a review-pr leg still running does not hold the lists past a push', async ($, on) => {
     fakeStore(on);
-    fakeWorld(on, {
-      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
-      shell(this: World, c: string) {
-        if (c.startsWith('git commit')) this.head = 'd'.repeat(40);
-      },
-    });
+    const w = fakeWorld(on, pushing({}));
     await review($, { answer: 'Looks fine.' });
     await review($);
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
     await legUnderWay($);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    // The world's shell runs for the Skill call too; the remote is as before.
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(s.droppedReviews).toEqual([]);
   });
-  test('rounds are recorded only for a commit or --continue the gate judged', async ($, on) => {
+  test('rounds are recorded only for a push the gate judged', async ($, on) => {
     fakeStore(on);
-    let moves = false;
-    let next = 'd';
-    const w = fakeWorld(on, {
-      commits: {
-        ['c'.repeat(40)]: { 'a.ts': 'zero' },
-        ['d'.repeat(40)]: { 'a.ts': 'one' },
-        ['e'.repeat(40)]: { 'a.ts': 'one' },
-        ['f'.repeat(40)]: { 'a.ts': 'one' },
-      },
-      shell(this: World) {
-        if (moves) this.head = next.repeat(40);
-      },
-    });
+    const w = fakeWorld(on, pushing({}));
     const status = async () => {
       const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
       return JSON.parse(r.result);
     };
     await review($);
-    await say($, 'commit it');
-    // Nothing to commit: HEAD stays, so the round still waits for its commit.
-    expect(ran(await bash($, 'git commit -m x'))).toBe(true);
-    const held = await status();
-    expect([held.rounds, held.roundsSinceCommit]).toEqual([[], 1]);
-    // A script's commit is not judged, so its rounds go to the next one recorded.
-    moves = true;
+    // A script's push is not judged, so its rounds go to the next one recorded.
     expect(ran(await bash($, './release.sh'))).toBe(true);
     const scripted = await status();
     expect([scripted.rounds, scripted.roundsSinceCommit]).toEqual([[], 1]);
-    // A --continue the gate judged records its rounds.
-    next = 'e';
-    w.work = { 'a.ts': 'one', 'b.ts': 'new' };
-    await review($);
-    w.commits['e'.repeat(40)] = { ...w.work };
-    await say($, 'finish the merge');
-    expect(ran(await bash($, 'git add -A && GIT_EDITOR=true git merge --continue'))).toBe(true);
-    const continued = await status();
-    expect(continued.rounds).toEqual([
-      { commit: 'e'.repeat(12), rounds: 2, date: expect.any(String) },
-    ]);
-  });
-  test('judged commits sent together record one entry for all of them', async ($, on) => {
-    fakeStore(on);
-    fakeWorld(on, {
-      commits: {
-        ['c'.repeat(40)]: { 'a.ts': 'zero' },
-        ['d'.repeat(40)]: { 'a.ts': 'one' },
-        ['e'.repeat(40)]: { 'a.ts': 'one' },
-      },
-      shell(this: World, command: string) {
-        this.head = (command.endsWith(' a') ? 'd' : 'e').repeat(40);
-      },
-    });
-    await review($);
-    await say($, 'commit it');
-    const [a, b] = await Promise.all([bash($, 'git commit -am a'), bash($, 'git commit -am b')]);
-    expect([ran(a), ran(b)]).toEqual([true, true]);
-    expect([contextOf(a), contextOf(b)]).toEqual([[], []]);
-    const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
-    const { rounds } = JSON.parse(r.result);
-    expect(rounds.map((x: { commit: string; rounds: number }) => [x.commit, x.rounds])).toEqual([
-      [`${'c'.repeat(12)}..${'e'.repeat(12)}`, 1],
-    ]);
-  });
-  test('a judged commit after the last one finished records its own entry', async ($, on) => {
-    fakeStore(on);
-    const w = fakeWorld(on, {
-      commits: {
-        ['c'.repeat(40)]: { 'a.ts': 'zero' },
-        ['d'.repeat(40)]: { 'a.ts': 'one' },
-        ['e'.repeat(40)]: { 'a.ts': 'two' },
-      },
-      shell(this: World, command: string) {
-        this.head = (command.endsWith(' a') ? 'd' : 'e').repeat(40);
-      },
-    });
-    await review($);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am a'))).toBe(true);
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
     w.work = { 'a.ts': 'two' };
     await review($);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am b'))).toBe(true);
-    const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
-    const { rounds } = JSON.parse(r.result);
-    expect(rounds.map((x: { commit: string; rounds: number }) => [x.commit, x.rounds])).toEqual([
-      ['d'.repeat(12), 1],
-      ['e'.repeat(12), 1],
+    await say($, 'push it');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const pushed = await status();
+    expect(pushed.rounds).toEqual([
+      { commit: 'd'.repeat(12), rounds: 2, date: expect.any(String) },
     ]);
   });
-  test('a rounds record the store cannot take is named, and the commit still runs', async ($, on) => {
+  test('a rounds record the store cannot take is named, and the push still runs', async ($, on) => {
     fakeStore(on, { refuse: 'disk full' });
-    fakeWorld(on, {
-      commits: { ['c'.repeat(40)]: { 'a.ts': 'zero' }, ['d'.repeat(40)]: { 'a.ts': 'one' } },
-      shell(this: World) {
-        this.head = 'd'.repeat(40);
-      },
-    });
+    fakeWorld(on, pushing({}));
     await review($);
-    await say($, 'fix the parser');
-    const r = await bash($, 'git commit -am x');
+    await say($, 'push it');
+    const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), "could not record this commit's review rounds (1 round:")).toBe(true);
+    expect(has(contextOf(r), "could not record this push's review rounds (1 round:")).toBe(true);
     const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
     expect(JSON.parse(s.result).roundsSinceCommit).toBe(0);
   });
@@ -1517,29 +1075,6 @@ describe('a push the user asked for', () => {
     await say($, 'push it');
     armed = true;
     expect(denied(await bash($, 'git push'), 'while the gate was checking')).toBe(true);
-  });
-  test('a message during the review check of a commit and push stops both', async ($, on) => {
-    let armed = false;
-    fakeWorld(on, {
-      git: (a) => {
-        if (armed && a.includes('write-tree')) {
-          armed = false;
-          void ($ as any).prompt.submit({
-            text: 'stop',
-            origin: { kind: 'composer' },
-            wait: false,
-            turnId: 't',
-          });
-        }
-        return null;
-      },
-    });
-    await review($);
-    await say($, 'commit and push');
-    armed = true;
-    expect(
-      denied(await bash($, 'git commit -am x && git push'), 'while the gate was checking'),
-    ).toBe(true);
   });
   test(
     'a call a hook above abandons does not run',
@@ -1651,6 +1186,7 @@ function openPull(pulls: unknown[], branch = 'fix/x'): (a: string) => Partial<Ru
 
 describe('the prUpdates setting', () => {
   test("push fixes lets a push to the user's own open pull request run, and says so", async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(
       on,
       pushing({ settings: { local: updating('push fixes') }, git: openPull([OWN_PULL]) }),
@@ -1753,6 +1289,7 @@ describe('the prUpdates setting', () => {
 
 describe('the stop-before setting', () => {
   test('a push below the rung runs without asking, told to the agent but not shown', async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
     await say($, 'fix the parser');
     const r = await bash($, 'git push');
@@ -1760,7 +1297,16 @@ describe('the stop-before setting', () => {
     expect(contextOf(r)).toEqual([RAN_PUSH]);
     expect(w.logs ?? []).toEqual([]);
   });
+  test('a stop-before setting of commit acts as push', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('commit') } }));
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.stopBefore.stopBefore).toBe('push');
+  });
   test('with the notice on, a push below the rung is shown too', NOTICE, async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
     await say($, 'fix the parser');
     const r = await bash($, 'git push');
@@ -1990,33 +1536,6 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'git push origin main other');
     expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
   });
-  test('a commit before a push the user asked for moves an up-to-date main', async ($, on) => {
-    const rest = remoteSide({
-      'origin main': ['=\trefs/heads/main:refs/heads/main\t[up to date]'],
-    });
-    const git = (a: string) =>
-      a.startsWith('git symbolic-ref') ? { stdout: 'refs/heads/main\n' } : rest(a);
-    fakeWorld(on, pushing({ git }));
-    await review($);
-    await say($, 'commit and push');
-    const r = await bash($, 'git commit -am x && git push origin main');
-    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
-    expect(denied(r, 'To commit without pushing, run the commit on its own.')).toBe(true);
-  });
-  test('a commit before a push asks for an up-to-date main when its branch cannot be read', async ($, on) => {
-    const rest = remoteSide({
-      'origin main': ['=\trefs/heads/main:refs/heads/main\t[up to date]'],
-    });
-    const git = (a: string) =>
-      a.startsWith('git symbolic-ref')
-        ? { exitCode: 128, stderr: 'fatal: not a git repository\n' }
-        : rest(a);
-    fakeWorld(on, pushing({ git }));
-    await review($);
-    await say($, 'commit and push');
-    const r = await bash($, 'git commit -am x && git push origin main');
-    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
-  });
   test("a user's push never deletes the default branch, even named", async ($, on) => {
     const git = remoteSide({ 'origin :main': ['-\t:refs/heads/main\t[deleted]'] });
     fakeWorld(on, pushing({ git }));
@@ -2138,7 +1657,7 @@ describe('the stop-before setting', () => {
     expect(denied(r, '`git checkout` runs before it in the same command')).toBe(true);
     expect(w.calls.some((c) => c.argv.includes('--porcelain'))).toBe(false);
   });
-  test('a quiet push and a commit with its push are still judged', async ($, on) => {
+  test('a quiet push is still judged', async ($, on) => {
     const main = ['=\trefs/heads/main:refs/heads/main\t[up to date]'];
     fakeWorld(
       on,
@@ -2150,17 +1669,6 @@ describe('the stop-before setting', () => {
     await review($);
     await say($, 'fix the parser');
     expect(denied(await bash($, 'git push -q origin main'), 'the default branch')).toBe(true);
-    expect(
-      denied(await bash($, 'git commit -am x && git push origin main'), 'the default branch'),
-    ).toBe(true);
-  });
-  test('an unreadable setting leaves its rung out of the commit refusal', async ($, on) => {
-    fakeWorld(on, { settings: { local: 'throw' } });
-    await review($);
-    await say($, 'fix the parser');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, 'could not read .claude/settings.local.json')).toBe(true);
-    expect(denied(r, 'the stop-before setting is')).toBe(false);
   });
   test('a commit dry run needs no request at a commit rung', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('commit') } });
@@ -2181,12 +1689,6 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'git push origin main');
     expect(denied(r, "doesn't ask for a push")).toBe(true);
     expect(denied(r, 'asks whatever the setting')).toBe(false);
-  });
-  test('an unreadable settings file stops before a commit too', async ($, on) => {
-    fakeWorld(on, { settings: { local: 'throw' } });
-    await review($);
-    await say($, 'fix the parser');
-    expect(denied(await bash($, 'git commit -am x'), "doesn't ask for a commit")).toBe(true);
   });
   test('a force push asks whatever the setting', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
@@ -2644,9 +2146,9 @@ describe('the stop-before setting', () => {
     // A push named, a merge refused.
     await say($, 'push it later');
     expect(denied(await bash($, 'gh pr merge 63'), 'merge')).toBe(true);
-    // A commit refused: not kept as a miss.
+    // A commit runs: commits need no request.
     await say($, 'did the push fail?');
-    expect(denied(await bash($, 'git commit -m x'), 'commit')).toBe(true);
+    expect(ran(await bash($, 'git commit -m x'))).toBe(true);
     // An offer of a merge the message does not answer.
     await endTurn($, 'answer', 'Tests pass.\nShould I merge 63?');
     for (const text of [
@@ -3259,14 +2761,11 @@ describe('the stop-before setting', () => {
     expect(denied(r, "doesn't ask for a push")).toBe(true);
     expect(denied(r, '(their')).toBe(false);
   });
-  test('a refused yes to a push or a commit names its question too', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('commit') }, git: remoteSide({}) }));
+  test('a refused yes to a push names its question too', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('push') }, git: remoteSide({}) }));
     await review($);
     await endTurn($, 'answer', 'Should I commit and push? After that, CI will run.');
     await say($, 'yes');
-    expect(
-      denied(await bash($, 'git commit -am x'), 'a question the gate does not read ("Should I'),
-    ).toBe(true);
     expect(
       denied(
         await bash($, 'git push origin fix/x'),
@@ -3997,57 +3496,6 @@ describe('the stop-before setting', () => {
       false,
     ]);
   });
-  test('a commit rung asks before a reviewed --continue, and a yes continues', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('commit') } });
-    await review($);
-    await say($, 'fix the parser');
-    const r = await bash($, 'GIT_EDITOR=true git rebase --continue');
-    expect(denied(r, "doesn't ask for a commit")).toBe(true);
-    const offer = 'Commit the resolution to `fix/x` and finish the rebase?';
-    expect(denied(r, `"${offer}"`)).toBe(true);
-    expect(denied(r, 'gives for step finish,')).toBe(true);
-    await ($ as any).turn.complete({
-      answer: `Reviewed and clean.\n\n${offer}`,
-      durationMs: 1,
-      isAborted: false,
-      turnId: 'main-1',
-      reason: 'answer',
-    });
-    await say($, 'yes');
-    expect(ran(await bash($, 'GIT_EDITOR=true git rebase --continue'))).toBe(true);
-  });
-  test('a finish waiting on CI lets nothing through', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('commit') } });
-    await review($);
-    await say($, 'when CI passes, finish the rebase, then merge it');
-    expect(denied(await bash($, 'GIT_EDITOR=true git rebase --continue'), 'commit')).toBe(true);
-  });
-  test('"finish the rebase" lets that --continue through a commit rung, and nothing else', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('commit') } });
-    await review($);
-    await say($, 'finish the rebase');
-    expect(denied(await bash($, 'GIT_EDITOR=true git merge --continue'), 'commit')).toBe(true);
-    expect(denied(await bash($, 'git commit -am x'), "doesn't ask for a commit")).toBe(true);
-    expect(ran(await bash($, 'GIT_EDITOR=true git rebase --continue'))).toBe(true);
-  });
-  test('a commit rung asks before a reviewed commit, and a yes commits', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('commit') } });
-    await review($);
-    await say($, 'fix the parser');
-    const r = await bash($, 'git commit -am x');
-    expect(denied(r, "doesn't ask for a commit")).toBe(true);
-    expect(denied(r, '"Commit the changes to `fix/x`?"')).toBe(true);
-    expect(denied(r, 'gives for step commit,')).toBe(true);
-    await ($ as any).turn.complete({
-      answer: 'Reviewed and clean.\n\nCommit the changes to `fix/x`?',
-      durationMs: 1,
-      isAborted: false,
-      turnId: 'main-1',
-      reason: 'answer',
-    });
-    await say($, 'yes');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
-  });
   test('a hold does not stop a commit', async ($, on) => {
     fakeWorld(on);
     await review($);
@@ -4130,11 +3578,11 @@ describe('the stop-before setting', () => {
     });
     expect([status.mayCommit, status.mayPush, status.mayOpenPr]).toEqual([true, true, false]);
   });
-  test('the status tool says a commit may not run at a commit rung', async ($, on) => {
+  test('the status tool says a commit may run at a commit rung, read as push', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('commit') } });
     await say($, 'fix the parser');
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
-    expect([status.mayCommit, status.mayPush]).toEqual([false, false]);
+    expect([status.mayCommit, status.mayPush]).toEqual([true, false]);
   });
   test('only the user changes it', async ($, on) => {
     fakeWorld(on);

@@ -173,7 +173,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-13', value: w.kept.record }, version: 1 } };
+    return { value: { value: { shape: 'gate-14', value: w.kept.record }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -311,6 +311,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         );
         return ok(changed.map((p) => `${p}\0`).join(''));
       }
+      if (a === 'git remote') return ok('origin\n');
       return ok();
     },
   );

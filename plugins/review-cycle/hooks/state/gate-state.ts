@@ -21,6 +21,7 @@ export type Leg = {
   type: string;
   counts: boolean;
   spawnTree: string | null;
+  spawnBase?: string;
   done: boolean;
   // Fires once the leg outlives its budget; cancelled when it finishes.
   timer: Timer | null;

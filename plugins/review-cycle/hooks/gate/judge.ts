@@ -196,12 +196,12 @@ export function ghLookups($: $): GhLookups {
     stackLease: (step, remote) => stackLeaseOf($, step, remote),
     stackUnreviewed: async (remote) => {
       const root = await ensureRoot($);
-      if (root === null) return 'the gate cannot find the repository, so nothing ran.';
+      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
       return stackUnreviewed(gitOf($), root.top, leaseIoOf($, root), remote, state.reviews);
     },
     branchesUnreviewed: async (remote, branches, defaultBranch) => {
       const root = await ensureRoot($);
-      if (root === null) return 'the gate cannot find the repository, so nothing ran.';
+      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
       return branchesUnreviewed(
         gitOf($),
         root.top,

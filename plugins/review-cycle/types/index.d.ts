@@ -11,6 +11,8 @@ export type KeptLeg = {
   type: string;
   counts: boolean;
   spawnTree: string | null;
+  // The review base as the leg started, which its scope was read from.
+  spawnBase?: string;
   done: boolean;
   capped: boolean;
   counted: boolean;

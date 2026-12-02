@@ -533,13 +533,13 @@ describe('ship: what it may do unasked', () => {
     ]);
   });
 
-  test('leftover work is reviewed before it is committed, then checked', () => {
+  test('leftover work is committed, then what the push publishes is reviewed, then checked', () => {
     expectAnchors(text, 'ship leftover', [
       [
-        'review them before committing: invoke `/review-cycle:review` via the Skill tool',
-        'review first',
+        'lists `uncovered` paths, invoke `/review-cycle:review` via the Skill tool',
+        'review what the push publishes',
       ],
-      ['otherwise show the user the diff and wait for their OK.', 'user OK fallback'],
+      ['Without review-cycle, show the user the diff and wait for their OK.', 'user OK fallback'],
       ['Never bypass hooks.', 'hooks kept'],
     ]);
     expect(text.indexOf('## 2. Commit leftover work')).toBeLessThan(text.indexOf('## 3. Check'));

@@ -21,7 +21,14 @@ import {
 } from './edits/hooks';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './gate/bash';
 import { NO_STANDING, permitted, standsFor } from './gate/gh-verdict';
-import { coverageOf, headOf, messageOf, snapshotOf, worktreeTree } from './gate/git';
+import {
+  coverageOf,
+  headOf,
+  messageOf,
+  reviewBaseRead,
+  snapshotOf,
+  worktreeTree,
+} from './gate/git';
 import { MCP_GITHUB } from './gate/github';
 import { ladderOf, prUpdatesInForce } from './gate/judge';
 import { onReply, onThreads, registerReply } from './gate/reply';
@@ -335,7 +342,19 @@ async function onStatus(
     if (!root) return { result: 'Not in a git repository; review-cycle gates nothing here.' };
     const head = await headOf(gitOf($), root.top);
     const tree = await worktreeTree(gitOf($), root.top);
-    const c = await coverageOf(gitOf($), root.top, head, tree, state.reviews);
+    // A review shows the branch from where it left the default branch, and
+    // coverage is read from there, so committed work counts too.
+    // A base git cannot read leaves coverage unknown; the rest still holds.
+    let c: Awaited<ReturnType<typeof coverageOf>> = null;
+    try {
+      const { base, fallback } = await reviewBaseRead(gitOf($), root.top);
+      c = await coverageOf(gitOf($), root.top, base, tree, state.reviews);
+      status.reviewBase = base;
+      if (fallback !== null) status.reviewBaseNote = fallback;
+    } catch (error) {
+      status.reviewBase = null;
+      status.reviewBaseError = messageOf(error);
+    }
     status.worktreeTree = tree;
     status.snapshot = await snapshotOf(gitOf($), root.top, head, tree);
     status.changed = c?.rows.length ?? null;

@@ -7,7 +7,6 @@ import {
   fakeWorld,
   ran,
   review,
-  say,
   settle,
   startSession,
   statusOf,
@@ -23,6 +22,11 @@ function storedFor(w: World, paths = ['a.ts']) {
   return { type: 'review-cycle:code-reviewer', trees: [tree, tree], reviewedPaths: paths };
 }
 
+// The status tool's paths no reviewer saw in their current form.
+async function uncovered($: any): Promise<{ path: string; state: string }[]> {
+  return statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' })).uncovered;
+}
+
 describe('reviews kept across sessions', () => {
   test('a counted review is kept for this worktree', async ($, on) => {
     fakeWorld(on);
@@ -34,15 +38,14 @@ describe('reviews kept across sessions', () => {
       ['a.ts'],
     ]);
   });
-  test("a new session's commit rests on a kept review", async ($, on) => {
+  test("a new session's coverage rests on a kept review", async ($, on) => {
     const w = fakeWorld(on);
     const store = fakeStore(on);
     store.set(`${BASE}1-old`, storedFor(w));
     await startSession($);
     const check = w.calls.find((c) => c.argv.join(' ') === 'git cat-file --batch-check');
     expect(check?.env?.GIT_NO_LAZY_FETCH).toBe('1');
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    expect(await uncovered($)).toEqual([]);
   });
   test('kept reviews do not count as the next commit’s rounds', async ($, on) => {
     const w = fakeWorld(on);
@@ -60,8 +63,7 @@ describe('reviews kept across sessions', () => {
     const store = fakeStore(on);
     store.set(`${BASE}1-old`, storedFor(w));
     await startSession($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test('a git failure while checking kept reviews says so', async ($, on) => {
     const w = fakeWorld(on, {
@@ -97,8 +99,7 @@ describe('reviews kept across sessions', () => {
     store.set(`${BASE}1-old`, storedFor(w));
     await startSession($);
     expect(toasts.some((t) => t.includes('unable to normalize alternate'))).toBe(true);
-    await say($, 'commit it');
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
+    expect(await uncovered($)).toEqual([]);
   });
   test('a kept review that names a commit, not a tree, covers nothing', async ($, on) => {
     const w: World = fakeWorld(on, {
@@ -108,8 +109,7 @@ describe('reviews kept across sessions', () => {
     const store = fakeStore(on);
     store.set(`${BASE}1-old`, storedFor(w));
     await startSession($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test('an entry that names no object id is set aside, and the rest still count', async ($, on) => {
     const w = fakeWorld(on);
@@ -125,8 +125,7 @@ describe('reviews kept across sessions', () => {
     const store = fakeStore(on);
     store.set(`reviews:${hashOf('/elsewhere')}@1-old`, storedFor(w));
     await startSession($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'never reviewed')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test('an edited file is not covered by a kept review of its older content', async ($, on) => {
     const w = fakeWorld(on);
@@ -134,8 +133,7 @@ describe('reviews kept across sessions', () => {
     store.set(`${BASE}1-old`, storedFor(w));
     w.work = { 'a.ts': 'two' };
     await startSession($);
-    await say($, 'commit it');
-    expect(denied(await bash($, 'git commit -am x'), 'edited after the last review')).toBe(true);
+    expect(await uncovered($)).toEqual([{ path: 'a.ts', state: 'edited-after-review' }]);
   });
 });
 

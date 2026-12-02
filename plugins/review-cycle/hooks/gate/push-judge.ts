@@ -143,7 +143,6 @@ async function readPushTargets(
 async function pushNeeds(
   git: Git,
   top: string,
-  commits: boolean,
   spec: PushSpec,
   named: readonly string[],
 ): Promise<Needs | null> {
@@ -158,17 +157,7 @@ async function pushNeeds(
     return { change: { why, fix: 'Write the remote and branch out.' } };
   }
   const t = await pushTargets(git, top, spec.argv);
-  // Exit 1 is a detached HEAD; any other failure leaves the branch unknown.
-  const branch = commits ? await git(['git', 'symbolic-ref', '-q', 'HEAD'], { cwd: top }) : null;
-  const moved =
-    branch === null
-      ? null
-      : branch.exitCode === 0
-        ? branch.stdout.trim()
-        : branch.exitCode === 1
-          ? 'HEAD'
-          : '*';
-  const u = unnamedTarget(t.refs, t.defaults, named, moved);
+  const u = unnamedTarget(t.refs, t.defaults, named);
   if (u !== null) return { unnamed: u };
   const unread = [...t.defaults].filter(([, head]) => 'unreadable' in head);
   const why =
@@ -194,14 +183,13 @@ export async function judgePush(
   ladderOf: () => Promise<InForce>,
   top: string,
   consent: PushConsent,
-  commits: boolean,
   spec: PushSpec,
   granted: Grant,
   prs?: PrUpdating,
 ): Promise<PushVerdict> {
   const missing = unasked(spec, granted);
   if (missing === null) {
-    const c = await pushNeeds(git, top, commits, spec, granted.pushNamed);
+    const c = await pushNeeds(git, top, spec, granted.pushNamed);
     if (c === null) return { ran: null };
     if ('note' in c) return { ran: null, note: c.note };
     // The plain tag question's yes would drop the bare force already granted.
@@ -210,7 +198,7 @@ export async function judgePush(
       tag !== undefined && 'unnamed' in c && neededFor(spec) === 'bare'
         ? { unnamed: { ...c.unnamed, offer: forceTagQuestion(tag) } }
         : c;
-    return { deny: coveredRefusal(asked, consent().shown, aloneOf(commits)) };
+    return { deny: coveredRefusal(asked, consent().shown) };
   }
   const ladder = await ladderOf();
   const forPr = granted.pr && !holds(consent().held, 'push');
@@ -230,20 +218,11 @@ export async function judgePush(
     // refused either way, a target git cannot read leaves the plain question.
     const needs =
       outcome.missing === 'push' || outcome.missing === 'bare'
-        ? await pushNeeds(git, top, commits, spec, []).catch(() => null)
+        ? await pushNeeds(git, top, spec, []).catch(() => null)
         : null;
     const after = needs === null || 'note' in needs ? null : needs;
     return {
-      deny: pushRefusal(
-        consent,
-        commits,
-        outcome.missing,
-        granted,
-        ladder,
-        outcome.always,
-        unmet,
-        after,
-      ),
+      deny: pushRefusal(consent, outcome.missing, granted, ladder, outcome.always, unmet, after),
       step: 'push',
     };
   }
@@ -299,7 +278,6 @@ async function prUpdateFor(
 // `always` is why this push asks whatever the setting, when it does.
 function pushRefusal(
   consent: PushConsent,
-  commits: boolean,
   missing: Needed,
   granted: Grant,
   ladder: InForce,
@@ -308,7 +286,6 @@ function pushRefusal(
   needs: Blocker | null = null,
 ): string {
   const { held, unread, shown } = consent();
-  const alone = aloneOf(commits);
   const update =
     unmet === null
       ? ''
@@ -325,23 +302,23 @@ function pushRefusal(
         tag === undefined
           ? ask('force-push-bare')
           : askThem({ step: 'force-push-tag', tag }, shown);
-      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran.${alone} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${how}`;
+      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran. Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${how}`;
     }
     case 'lease': {
-      return `the user's latest message doesn't ask for a force push, so nothing ran.${alone} To force-push, ${ask('force-push')}`;
+      return `the user's latest message doesn't ask for a force push, so nothing ran. To force-push, ${ask('force-push')}`;
     }
     case 'push': {
       const asksAnyway = always === null ? '' : ` This push asks whatever the setting: ${always}.`;
       const refused = `${notAsked('push', ladder, held, unread)}, so nothing ran.${asksAnyway}`;
       // No answer covers it, so no question is asked, a delete's included.
       if (needs !== null && ('change' in needs || needs.unnamed.offer === null)) {
-        return `${refused}${alone} ${refusedTail(needs, shown, always)}`;
+        return `${refused} ${refusedTail(needs, shown, always)}`;
       }
       if (always === DELETES) {
-        return `${refused}${alone} A merge the user asked for also covers \`gh pr merge --delete-branch\`. To delete it, ${ask('delete')}`;
+        return `${refused} A merge the user asked for also covers \`gh pr merge --delete-branch\`. To delete it, ${ask('delete')}`;
       }
       const how = needs === null ? `To push, ${ask('push')}` : refusedTail(needs, shown, always);
-      return `${refused}${update}${alone} ${how}`;
+      return `${refused}${update} ${how}`;
     }
     default: {
       const unhandled: never = missing;
@@ -349,9 +326,6 @@ function pushRefusal(
     }
   }
 }
-
-const aloneOf = (commits: boolean) =>
-  commits ? ' To commit without pushing, run the commit on its own.' : '';
 
 // The unmerged stack layer a `git push` updates, when this clone tracks a
 // gh-stack stack. A catalog or dry run it cannot read leaves the push to the
