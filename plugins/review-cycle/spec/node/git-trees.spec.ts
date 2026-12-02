@@ -6,19 +6,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
-  coverageOf,
   headOf,
-  parentTree,
-  prospectTree,
   repoAt,
   reviewablePaths,
   snapshotOf,
-  treeOf,
   worktreeTree,
   type Git,
-} from '../../hooks/gate/git';
-import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/review/witness';
-import { readCommand } from '../../hooks/shell/command';
+} from '../../hooks/base/git';
+import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/base/repo-config';
+import { coverageOf } from '../../hooks/review/coverage-git';
 
 // Real git in a scratch repository, so the trees and paths the gate compares
 // are git's own. The user's config and global ignore file are kept out, and
@@ -96,20 +92,6 @@ describe('the repository and its HEAD', () => {
     const c = commit('a.ts', 'a');
     expect(await headOf(git, repo)).toBe(c);
   });
-
-  test("a commit's tree, the empty tree as itself, and nothing for what is not a commit", async () => {
-    const c = commit('a.ts', 'a');
-    expect(await treeOf(git, repo, c)).toBe(g('rev-parse', `${c}^{tree}`));
-    expect(await treeOf(git, repo, EMPTY_TREE)).toBe(EMPTY_TREE);
-    expect(await treeOf(git, repo, 'f'.repeat(40))).toBeNull();
-  });
-
-  test("the first commit's parent tree is empty, and a later one's is its parent's", async () => {
-    const first = commit('a.ts', 'a');
-    expect(await parentTree(git, repo)).toBe(EMPTY_TREE);
-    commit('b.ts', 'b');
-    expect(await parentTree(git, repo)).toBe(g('rev-parse', `${first}^{tree}`));
-  });
 });
 
 describe('the working tree as a tree', () => {
@@ -122,30 +104,6 @@ describe('the working tree as a tree', () => {
     expect(paths).toEqual(['a.ts', 'new.ts']);
     expect(g('show', `${tree}:a.ts`)).toBe('changed');
     expect(g('diff', '--cached', '--name-only')).toBe('');
-  });
-
-  test("a commit's tree is the index after its adds, plus tracked edits for commit -a", async () => {
-    commit('a.ts', 'a');
-    write('a.ts', 'edited');
-    write('b.ts', 'b');
-    const add = readCommand('git add b.ts && git commit -m x').classification;
-    const all = readCommand('git commit -am x').classification;
-    if (add.kind !== 'gated' || all.kind !== 'gated') throw new Error('not gated');
-    const added = await prospectTree(git, repo, { ...add, dir: repo });
-    expect(g('show', `${added}:a.ts`)).toBe('a');
-    expect(g('show', `${added}:b.ts`)).toBe('b');
-    const tracked = await prospectTree(git, repo, { ...all, dir: repo });
-    expect(g('show', `${tracked}:a.ts`)).toBe('edited');
-    expect(g('ls-tree', '-r', '--name-only', tracked)).toBe('a.ts');
-  });
-
-  test("a commit's adds run in the command's directory, not the repository root", async () => {
-    commit('a.ts', 'a');
-    write('sub/b.ts', 'b');
-    const add = readCommand('git add b.ts && git commit -m x').classification;
-    if (add.kind !== 'gated') throw new Error('not gated');
-    const added = await prospectTree(git, repo, { ...add, dir: join(repo, 'sub') });
-    expect(g('show', `${added}:sub/b.ts`)).toBe('b');
   });
 });
 

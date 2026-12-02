@@ -1,9 +1,10 @@
 import type { HookFor } from 'claude-code';
 
-import { reviewablePaths, reviewBase, worktreeTree } from '../gate/git';
-import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
-import { drop, LEG_BUDGET_MS, state, type Leg } from '../state/gate-state';
+import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
+import { reviewablePaths, reviewBase, worktreeTree } from '../base/git';
+import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
+import { drop, LEG_BUDGET_MS, reviewState, type Leg } from './state';
 import { storeReview } from './stored-reviews-io';
 import { hasReceipt, isReviewerType } from './witness';
 
@@ -13,7 +14,7 @@ export function overBudget($: $, agentId: string, leg: Leg): void {
   if (leg.done || leg.capped) return;
   leg.capped = true;
   const minutes = LEG_BUDGET_MS / 60_000;
-  state.capped.push(`${leg.type} (agent ${agentId}): still running after ${minutes} minutes`);
+  reviewState.capped.push(`${leg.type} (agent ${agentId}): still running after ${minutes} minutes`);
   // The user sees the prompt whole; what to do with it is in both review skills.
   const text = `review-cycle: reviewer leg ${leg.type} (agent ${agentId}) has run past its ${minutes}-minute budget.`;
   Promise.resolve()
@@ -21,12 +22,12 @@ export function overBudget($: $, agentId: string, leg: Leg): void {
     .then(
       (r) => {
         if (r.drop !== undefined)
-          state.capped.push(
+          reviewState.capped.push(
             `${leg.type} (agent ${agentId}): the request to stop it was refused (${r.drop})`,
           );
       },
       (error: unknown) => {
-        state.capped.push(
+        reviewState.capped.push(
           `${leg.type} (agent ${agentId}): the request to stop it failed (${error instanceof Error ? error.message : String(error)})`,
         );
       },
@@ -60,7 +61,7 @@ export async function onAgentSpawn(
   const r = await next(e);
   if (isLeg && 'agentId' in r && r.agentId) {
     if (spawnTree === null) drop(r.agentId, `${e.subagentType}: ${why}`);
-    const counts = !state.message.prWindow;
+    const counts = !reviewState.turn.prWindow;
     const leg: Leg = {
       type: e.subagentType,
       counts,
@@ -72,7 +73,7 @@ export async function onAgentSpawn(
       counted: false,
       spawnedAt: await $.clock.now(),
     };
-    state.legs.set(r.agentId, leg);
+    reviewState.legs.set(r.agentId, leg);
     const id = r.agentId;
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
   }
@@ -87,7 +88,6 @@ export async function onTurnComplete(
   next: NextOf<HookFor<'turn.complete'>>,
 ): Promise<Output<HookFor<'turn.complete'>>> {
   if (!e.agentId) {
-    state.lastAnswer = e.answer;
     const r = await next(e);
     try {
       await nudgeReview($, e);
@@ -96,12 +96,12 @@ export async function onTurnComplete(
     }
     return r;
   }
-  const leg = state.legs.get(e.agentId);
+  const leg = reviewState.legs.get(e.agentId);
   if (leg) {
     leg.done = true;
     leg.timer?.cancel();
   }
-  const root = state.root;
+  const root = baseState.root;
   if (!leg?.counts || leg.spawnTree === null || !root) return next(e);
   // A capped leg is already reported as capped, not as a dropped review.
   if (leg.capped && (e.isAborted || e.reason !== 'answer')) return next(e);
@@ -121,13 +121,13 @@ export async function onTurnComplete(
     const reviewedPaths = await reviewablePaths(gitOf($), root.top, base, tree);
     if (reviewedPaths === null) throw new Error('the paths it reviewed could not be listed');
     const review = { type: leg.type, trees: [leg.spawnTree, tree] as const, reviewedPaths };
-    state.reviews.push(review);
+    reviewState.reviews.push(review);
     leg.counted = true;
     void storeReview($, root, review);
     // Refusals explain the current state; other legs' older failures stay in
     // the status tool, and this leg's own are superseded.
     const agentId = e.agentId;
-    state.dropped = state.dropped
+    reviewState.dropped = reviewState.dropped
       .filter((d) => d.agentId !== agentId)
       .map((d) => ({ ...d, old: true }));
   } catch (error) {

@@ -13,7 +13,7 @@ import {
   treeId,
   type World,
 } from '../fixtures';
-import { hashOf } from '../ledger/ledger';
+import { hashOf } from './ledger/ledger';
 
 const BASE = `reviews:${hashOf('/repo')}@`;
 

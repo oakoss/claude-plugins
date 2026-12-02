@@ -1,0 +1,131 @@
+import type { KeptLeg, KeptReview } from '../../types';
+import { isSpend } from './spend';
+
+// The review gate's state as keptOf reads it. Leg and turn fields are copied by
+// name; the rest pass through, held to KeptReview by state.ts's Equal checks.
+export type KeptReviewSource = Omit<KeptReview, 'legs'> & {
+  legs: ReadonlyMap<string, KeptLeg & { timer: unknown }>;
+};
+
+export function keptReviewOf(s: KeptReviewSource): KeptReview {
+  const { tree, nudged, prWindow } = s.turn;
+  return {
+    reviews: s.reviews,
+    legs: [...s.legs].map(([id, l]) => [
+      id,
+      {
+        type: l.type,
+        counts: l.counts,
+        spawnTree: l.spawnTree,
+        spawnBase: l.spawnBase,
+        done: l.done,
+        capped: l.capped,
+        counted: l.counted,
+        spawnedAt: l.spawnedAt,
+        spend: l.spend,
+      } satisfies Record<keyof KeptLeg, unknown>,
+    ]),
+    turn: { tree, nudged, prWindow } satisfies Record<keyof KeptReview['turn'], unknown>,
+    dropped: s.dropped,
+    capped: s.capped,
+    scratch: s.scratch,
+    reviewerChanges: s.reviewerChanges,
+    roundsFrom: s.roundsFrom,
+    reviewing: s.reviewing,
+  };
+}
+
+// The review gate's state as a reload takes it back, keptReviewOf's inverse: a
+// leg's timer is armed again by the caller.
+export type RestoredReview = Omit<KeptReview, 'legs'> & {
+  legs: Map<string, KeptLeg & { timer: null }>;
+};
+
+// Named field by field: a record isKeptReview accepts may carry other keys,
+// which must not reach the gate's state.
+export function restoredReviewOf(k: KeptReview): RestoredReview {
+  return {
+    reviews: k.reviews,
+    legs: new Map(k.legs.map(([id, leg]) => [id, { ...leg, timer: null }])),
+    turn: { ...k.turn },
+    dropped: k.dropped,
+    capped: k.capped,
+    scratch: k.scratch,
+    reviewerChanges: k.reviewerChanges,
+    roundsFrom: k.roundsFrom,
+    reviewing: k.reviewing,
+  } satisfies Record<keyof RestoredReview, unknown>;
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x);
+const isStrings = (x: unknown): x is string[] =>
+  Array.isArray(x) && x.every((s) => typeof s === 'string');
+const flags = (o: Record<string, unknown>, keys: readonly string[]) =>
+  keys.every((key) => typeof o[key] === 'boolean');
+
+function isReview(r: unknown): boolean {
+  return (
+    isRecord(r) &&
+    typeof r.type === 'string' &&
+    Array.isArray(r.trees) &&
+    r.trees.length === 2 &&
+    isStrings(r.trees) &&
+    isStrings(r.reviewedPaths)
+  );
+}
+
+function isLeg(entry: unknown): boolean {
+  if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !isRecord(entry[1])) return false;
+  const leg = entry[1];
+  return (
+    typeof leg.type === 'string' &&
+    (leg.spawnTree === null || typeof leg.spawnTree === 'string') &&
+    (leg.spawnBase === undefined || typeof leg.spawnBase === 'string') &&
+    Number.isFinite(leg.spawnedAt) &&
+    (leg.spend === undefined || isSpend(leg.spend)) &&
+    flags(leg, ['counts', 'done', 'capped', 'counted'])
+  );
+}
+
+// While off, a running leg finishes; a finished or capped leg is already
+// settled.
+export function offKeptReview(k: KeptReview): KeptReview {
+  return {
+    ...k,
+    legs: k.legs.filter(([, leg]) => leg.done || leg.capped),
+    turn: { tree: null, nudged: false, prWindow: false },
+    reviewing: null,
+  };
+}
+
+// Every field the gate reads, element by element, so taking a record back
+// cannot throw or leave a field unset; the shape tag declines one an older
+// KeptReview wrote.
+export function isKeptReview(k: unknown): k is KeptReview {
+  if (!isRecord(k) || !isRecord(k.turn)) return false;
+  const t = k.turn;
+  return (
+    Array.isArray(k.reviews) &&
+    k.reviews.every(isReview) &&
+    Array.isArray(k.legs) &&
+    k.legs.every(isLeg) &&
+    (t.tree === null || typeof t.tree === 'string') &&
+    flags(t, ['nudged', 'prWindow']) &&
+    Array.isArray(k.dropped) &&
+    k.dropped.every(
+      (x) =>
+        isRecord(x) &&
+        typeof x.agentId === 'string' &&
+        typeof x.text === 'string' &&
+        typeof x.old === 'boolean',
+    ) &&
+    isStrings(k.capped) &&
+    isStrings(k.scratch) &&
+    isStrings(k.reviewerChanges) &&
+    Number.isInteger(k.roundsFrom) &&
+    (k.roundsFrom as number) >= 0 &&
+    (k.roundsFrom as number) <= k.reviews.length &&
+    (k.reviewing === null || typeof k.reviewing === 'string')
+  );
+}

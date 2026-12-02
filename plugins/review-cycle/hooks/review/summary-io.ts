@@ -1,10 +1,10 @@
-import { headOf, messageOf } from '../gate/git';
-import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../state/engine';
-import { state } from '../state/gate-state';
-import { keep } from '../state/keep';
+import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
+import { headOf, messageOf } from '../base/git';
+import { EMPTY_TREE } from '../base/repo-config';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
+import { keepReview } from './keep';
+import { reviewState } from './state';
 import { summaryText } from './summary';
-import { EMPTY_TREE } from './witness';
 
 export async function registerSummary($: $): Promise<void> {
   try {
@@ -58,10 +58,10 @@ async function recordSummary($: $, text: string): Promise<string | null> {
   const cycle = cycleOf(text, new Date(now).toISOString().slice(0, 10), head);
   // Taken with no await between, so a summary running beside this one cannot
   // count the same legs, and put back if the cycle is not kept.
-  const finished = [...state.legs].filter(([, l]) => l.counts && l.done);
-  const codex = [...state.codexRead];
-  for (const [id] of finished) state.legs.delete(id);
-  state.codexRead.clear();
+  const finished = [...reviewState.legs].filter(([, l]) => l.counts && l.done);
+  const codex = [...reviewState.codexRead];
+  for (const [id] of finished) reviewState.legs.delete(id);
+  reviewState.codexRead.clear();
   const measured = measuredOf(
     finished.map(([, l]) => l.spend ?? null),
     codex.map(([, n]) => n),
@@ -69,10 +69,10 @@ async function recordSummary($: $, text: string): Promise<string | null> {
   try {
     await recordCycle(storeOf($), root.common, { ...cycle, ...measured }, at, STORE_TAG);
   } catch (error) {
-    for (const [id, leg] of finished) state.legs.set(id, leg);
-    for (const [path, n] of codex) state.codexRead.set(path, n);
+    for (const [id, leg] of finished) reviewState.legs.set(id, leg);
+    for (const [path, n] of codex) reviewState.codexRead.set(path, n);
     throw error;
   }
-  void keep($);
+  void keepReview($);
   return null;
 }

@@ -1,10 +1,10 @@
 // How many review rounds each push took, kept per repository so a change to
 // the review loop can be measured by rounds to converge. Pure; `storeOf`
-// in state/engine.ts binds the store.
+// in base/engine.ts binds the store.
 
-import { hashOf } from '../ledger/ledger';
-import type { Store } from '../ledger/ledger-store';
-import { entryName, prune, readJournal, writeEntry } from '../state/journal';
+import { entryName, prune, readJournal, writeEntry } from '../base/journal';
+import type { Store } from '../base/store';
+import { hashOf } from './ledger/ledger';
 
 // A round is one tree reviewers were given: a fan-out and its confirmation
 // passes each count once, however many legs ran on it.

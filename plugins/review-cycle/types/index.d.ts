@@ -1,7 +1,8 @@
 // What the gate remembers for the session, kept in the host's state so a
 // reload of the module (a saved hooks file, a /config change) keeps it. The
 // shapes repeat the hooks' own types, since a contract imports nothing;
-// register.ts checks each against its own type for exact equality.
+// review/state.ts and publish/state.ts check each against their own types for
+// exact equality.
 
 // A reviewer leg as kept across a reload: its budget timer is re-armed from
 // `spawnedAt`.
@@ -43,34 +44,41 @@ export type KeptGrant = Readonly<{
   comment: boolean;
 }>;
 
-export type Kept = {
+// What the review gate remembers.
+export type KeptReview = {
   reviews: { type: string; trees: readonly [string, string]; reviewedPaths: readonly string[] }[];
   legs: [string, KeptLeg][];
-  // The latest message and what it granted, until the next message or the session ends.
-  message: {
+  // The latest message's turn, until the next message or the session ends.
+  turn: {
     tree: string | null;
     nudged: boolean;
     prWindow: boolean;
-    grant: KeptGrant;
   };
-  messages: number;
-  lastAnswer: string;
   dropped: { agentId: string; text: string; old: boolean }[];
   capped: string[];
   scratch: string[];
   reviewerChanges: string[];
+  roundsFrom: number;
+  reviewing: string | null;
+};
+
+// What the publish gate remembers.
+export type KeptPublish = {
+  // What the latest message granted, until the next message or the session ends.
+  grant: KeptGrant;
+  messages: number;
+  lastAnswer: string;
   // The epic a typed /pr-kit:do-epic started a job on, until the next turn.
   mandate: Readonly<{ epic: string }> | null;
-  roundsFrom: number;
   pushed: [string, string][];
-  reviewing: string | null;
 };
 
 declare module 'claude-code' {
   interface PluginState {
     'review-cycle': {
-      // null until the gate first keeps its record.
-      gate: Shaped<Kept | null>;
+      // Each null until its gate first keeps its record.
+      gate: Shaped<KeptReview | null>;
+      publish: Shaped<KeptPublish | null>;
     };
   }
 }

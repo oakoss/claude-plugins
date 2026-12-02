@@ -1,11 +1,11 @@
 import type { MatchedHook } from 'claude-code';
 
-import { messageOf } from '../gate/git';
-import type { $, Input, NextOf, Output } from '../state/engine';
-import { state } from '../state/gate-state';
+import type { $, Input, NextOf, Output } from '../base/engine';
+import { messageOf } from '../base/git';
 import { codexCommand, configuredEffort, EFFORTS, isEffort } from './codex-command';
 import { type CodexTokens, codexTokens, readCodexLog } from './codex-log';
 import { scratchFromTranscript } from './scratch';
+import { reviewState } from './state';
 
 type CodexLogHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__codex_log' }>;
 type CodexCommandHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__codex_command' }>;
@@ -88,9 +88,9 @@ export async function onCodexCommand(
   _next: NextOf<CodexCommandHook>,
 ): Promise<Output<CodexCommandHook>> {
   const { base, tier, pass, effort, brief, checks, dir, modules } = e as Record<string, unknown>;
-  // A reload or a resume empties state.scratch; the transcript still names the
+  // A reload or a resume empties reviewState.scratch; the transcript still names the
   // directory the cycle's legs were given.
-  let scratch = state.scratch.at(-1);
+  let scratch = reviewState.scratch.at(-1);
   if (scratch === undefined) {
     const earlier = await scratchFromTranscript($);
     scratch = earlier.dirs.at(-1);
@@ -182,7 +182,7 @@ export async function onCodexLog(
     } catch (error) {
       tokens = { sessionId, unavailable: messageOf(error) };
     }
-    if (tokens.total !== undefined) state.codexRead.set(path, tokens.total);
+    if (tokens.total !== undefined) reviewState.codexRead.set(path, tokens.total);
     return { result: JSON.stringify({ commands, tokens }, null, 2) };
   } catch (error) {
     return { result: `review-cycle codex_log: could not read ${path}: ${messageOf(error)}` };
