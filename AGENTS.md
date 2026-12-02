@@ -174,8 +174,6 @@ pnpm test:hooks    # claude plugin test: the modules' hooks
 pnpm typecheck && pnpm lint && pnpm format:check
 ```
 
-review-cycle's consent reader (`hooks/consent/exact.ts`) reads a closed vocabulary exactly: each request is one whole-message pattern in its `CLAUSES` table, and each question a yes may answer is one in `QUESTIONS`, which `offers.ts` writes. A message outside both grants nothing, and the refusal hands the agent the question to ask. Adding a phrasing is a decision about the vocabulary, not a fix: add its row to the table and its case to `spec/consent/exact.spec.ts`, including a neighbour that must still grant nothing. A question added to `offers.ts` needs its pattern in `QUESTIONS`; `exact.spec.ts` fails for an offer step with no sample.
-
-The labeled corpus (`hooks/consent/consent.corpus.json`) holds loose phrasings and the steps each may grant, and `spec/consent/consent.corpus.spec.ts` holds the reader to one thing: a row grants no step outside its `may`. A new row is `{ "prompt", "offer"?, "may" }`; the misses skill adds the rows the user labels.
+review-cycle's consent reader (`hooks/consent/exact.ts`) grants a step only on a bare yes to a question in its `QUESTIONS` table, which `offers.ts` writes; past the stop-before setting, any other message grants nothing, and the refusal hands the agent the question to ask. A question added to `offers.ts` needs its pattern in `QUESTIONS`; `spec/consent/exact.spec.ts` fails for an offer step with no sample.
 
 Prose anchors (`plugins/<name>/spec/node/*.spec.ts`) pin wording that skills and agents load as instructions, where nothing else would notice it going missing. Write each against a mutation: remove the phrase it anchors and confirm the test fails. Read a skill and cut a section with `tests/skills.ts` (`skillText`, `section`, `expectAnchors`); its extractions throw on a missing heading rather than return nothing to check.

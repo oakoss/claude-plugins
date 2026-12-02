@@ -1,8 +1,6 @@
 import type { MatchedHook } from 'claude-code';
 
-import { holdsReply } from '../consent/hold';
 import { offerQuestion, UNLED } from '../consent/offers';
-import { noteMiss } from '../consent/refusal';
 import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../state/engine';
 import { state } from '../state/gate-state';
 import { firstLine, messageOf } from './git';
@@ -129,7 +127,6 @@ export async function onReply(
   const context = {
     // The turn's grant, so a message queued after the request keeps it.
     asked: state.message.grant.comment,
-    held: holdsReply(state.hold),
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,
@@ -191,7 +188,6 @@ export async function onReply(
             : `${plan.refuse} (the prUpdates setting could not be read: ${unreadable})`;
         outcomes.push({ thread, outcome: 'refused', why });
         if (plan.ask) asks.add(facts.pull);
-        if (plan.ask && !preview) noteMiss(why, 'comment');
         return;
       }
       if (preview) {

@@ -45,17 +45,6 @@ export type World = {
   reflogs?: Record<string, string[]>;
   // Raw for-each-ref lines printed after `refs`, such as symbolic refs.
   refLines?: string[];
-  // HEAD's reflog as `<id> <message>` lines, newest first. A Bash call that
-  // moves HEAD without adding a line gets `commit: made`, unless `headLogOff`.
-  headLog?: string[];
-  // Entries expired from the bottom of headLog, as git's auto maintenance does,
-  // so the dates of those left stay as they were.
-  headLogExpired?: number;
-  headLogOff?: boolean;
-  // A reftable repository: no logs/HEAD file, though HEAD's reflog exists.
-  reftable?: boolean;
-  // logs/HEAD exists but cannot be read.
-  logUnreadable?: boolean;
   // What $.agent.list reports.
   agents?: { id: string; status: string }[];
   // Makes the plugin's own prompt submissions fail, once `submitGate` settles
@@ -173,7 +162,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-15', value: w.kept.record }, version: 1 } };
+    return { value: { value: { shape: 'gate-17', value: w.kept.record }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -269,35 +258,6 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         const lines = w.reflogs?.[reflog[1] ?? ''] ?? [];
         return ok(lines.map((l) => `${l}\n`).join(''));
       }
-      if (a === 'git rev-list -g --count HEAD') {
-        return w.headMissing
-          ? { value: { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } }
-          : ok(`${w.headLog?.length ?? 0}\n`);
-      }
-      if (a.includes('--git-path logs/HEAD')) return ok('/repo/.git/logs/HEAD\n');
-      if (e.argv[0] === 'sh' && e.argv.at(-1) === '/repo/.git/logs/HEAD') {
-        if (w.logUnreadable) {
-          return { value: { exitCode: 2, stdout: '', stderr: "awk: can't open file" } };
-        }
-        return ok(w.reftable ? 'none\n' : `${w.headLog?.length ?? 0}\n`);
-      }
-      if (a === 'git reflog exists HEAD') {
-        return { value: { exitCode: w.reftable ? 0 : 1, stdout: '', stderr: '' } };
-      }
-      const headLog = /^git log -g -n (\d+) --date=raw --format=\S+ \S+ HEAD --$/.exec(a);
-      if (headLog) {
-        if (w.headMissing)
-          return { value: { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } };
-        const lines = w.headLog ?? [];
-        // Each entry's date is its distance from the oldest, so it stays fixed
-        // as newer entries are added above it.
-        const shown = lines.slice(0, Number(headLog[1])).map((l, i) => {
-          const space = l.indexOf(' ');
-          const at = lines.length + (w.headLogExpired ?? 0) - i;
-          return `${l.slice(0, space)}\0HEAD@{${at} +0000}\0t <t@t>\0${l.slice(space + 1)}`;
-        });
-        return ok(shown.map((l) => `${l}\n`).join(''));
-      }
       if (a.startsWith('git config --get-regexp')) {
         return w.aliases ? ok(w.aliases) : { value: { exitCode: 1, stdout: '', stderr: '' } };
       }
@@ -392,12 +352,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         return w.tool?.(path, w.files) ?? { result: { filePath: path } };
       }
       if (e.tool === 'Skill' && w.skillRun) return w.skillRun().then(() => ({ result: 'loaded' }));
-      const head = w.head;
-      const logged = w.headLog?.length ?? 0;
       w.shell?.(e.command ?? '');
-      if (w.head !== head && (w.headLog?.length ?? 0) === logged && !w.headLogOff) {
-        w.headLog = [`${w.head} commit: made`, ...(w.headLog ?? [])];
-      }
       const result = { stdout: `ran ${e.command ?? ''}`, stderr: '', interrupted: false };
       return w.bashFails ? { result, isError: true } : { result };
     },
@@ -448,17 +403,11 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
 
 // consent.ts's NO_GRANT, as a kept record holds it.
 export const NO_GRANT_KEPT = {
-  commit: false,
-  finish: [],
   push: 'none',
   pushNamed: [],
   pr: false,
   merge: false,
   mergeNamed: [],
-  autoMerge: false,
-  readyNamed: [],
-  readyRelease: false,
-  readyMain: false,
   mergeStack: [],
   approve: false,
   release: false,
@@ -566,23 +515,18 @@ export function fakeStore(
   on: any,
   opts: {
     refuse?: string;
-    refuseFirst?: number;
-    refuseWhere?: (key: string, value: any) => boolean;
     readFails?: string;
     hangFirstGet?: boolean;
   } = {},
 ): Map<string, unknown> {
   const store = new Map<string, unknown>();
   let gets = 0;
-  let sets = 0;
   on('store.get', ($: unknown, e: { key: string }) => {
     if (opts.hangFirstGet && gets++ === 0) return pending();
     return opts.readFails ? { deny: opts.readFails } : { value: structuredClone(store.get(e.key)) };
   });
   on('store.set', ($: unknown, e: { key: string; value: unknown }) => {
     if (opts.refuse) return { deny: opts.refuse };
-    if (sets++ < (opts.refuseFirst ?? 0)) return { deny: 'disk full' };
-    if (opts.refuseWhere?.(e.key, e.value)) return { deny: 'disk full' };
     store.set(e.key, structuredClone(e.value));
     return { value: undefined };
   });
@@ -610,16 +554,13 @@ export function keptRecord(over: Record<string, unknown>) {
       nudged: true,
       prWindow: false,
       grant: NO_GRANT_KEPT,
-      pointed: { named: [], answer: [], unplaced: false },
     },
     messages: 0,
     lastAnswer: '',
-    misses: [],
     dropped: [],
     capped: [],
     scratch: [],
     reviewerChanges: [],
-    hold: null,
     mandate: null,
     roundsFrom: 0,
     pushed: [],

@@ -1,35 +1,29 @@
 import { describe, expect, test } from 'vitest';
 
-import { NOTHING_POINTED } from '../../hooks/consent/consent';
-import corpus from '../../hooks/consent/consent.corpus.json' with { type: 'json' };
 import { grantOf, unreadOffer } from '../../hooks/consent/exact';
-import { consentOf, ownWords, readMessage } from '../../hooks/consent/reading';
+import { consentOf, ownWords } from '../../hooks/consent/reading';
 
 const OFFERS = [
   '',
   'Want me to push the branch and open a pull request?',
   'Should I merge #3 and #4? CI is green on both.',
   'Merge the version PR to release?',
+  'Done.\n\nPush `fix/x` to `origin`?',
 ];
 
-const cases: [string, string][] = (corpus as { prompt: string; offer?: string }[]).flatMap((c) =>
-  [...OFFERS, ...(c.offer === undefined ? [] : [c.offer])].map((o): [string, string] => [
-    c.prompt,
-    o,
-  ]),
+const PROMPTS = ['yes', 'yes, go ahead', 'push it', 'merge #3', 'not yet', 'ship it', 'no'];
+
+const cases: [string, string][] = PROMPTS.flatMap((p) =>
+  OFFERS.map((o): [string, string] => [p, o]),
 );
 
-describe('readMessage', () => {
-  test('reads only the yes and its unread reason, over the labeled corpus', () => {
+describe('consentOf', () => {
+  test('reads only the yes and its unread reason', () => {
     for (const [text, before] of cases) {
-      expect(readMessage(text, before), `${text} ‹after› ${before}`).toEqual({
-        text,
+      expect(consentOf(text, before), `${text} ‹after› ${before}`).toEqual({
         grant: grantOf(text, before),
-        hold: null,
         unread: unreadOffer(text, before),
-        pointed: NOTHING_POINTED,
-        drops: false,
-        ends: false,
+        said: text,
       });
     }
   });
@@ -72,19 +66,7 @@ describe('ownWords', () => {
   test('a pasted yes grants nothing, and one typed beside a paste still does', () => {
     const offer = 'Done.\n\nPush `fix/x` to `origin`?';
     const paste = pasted('c986', 'yes');
-    expect(readMessage(ownWords(paste), offer).grant.push).toBe('none');
-    expect(readMessage(ownWords(`yes\n\n${paste}`), offer).grant.push).toBe('push');
-  });
-});
-
-describe('a fresh message', () => {
-  test('starts the consent from itself alone', () => {
-    const r = readMessage('push it', '');
-    expect(consentOf(r)).toEqual({
-      grant: r.grant,
-      unread: r.unread,
-      said: 'push it',
-      pointed: r.pointed,
-    });
+    expect(consentOf(ownWords(paste), offer).grant.push).toBe('none');
+    expect(consentOf(ownWords(`yes\n\n${paste}`), offer).grant.push).toBe('push');
   });
 });

@@ -1,22 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
-import { NAMED_ELSEWHERE, NO_GRANT, type Grant } from '../../hooks/consent/consent';
+import { NO_GRANT, type Grant } from '../../hooks/consent/consent';
 import { grantOf } from '../../hooks/consent/exact';
-import type { Hold, HoldStep } from '../../hooks/consent/hold';
 import type { StopBefore } from '../../hooks/consent/ladder';
 import type { Offer } from '../../hooks/consent/offers';
 import {
   askThem,
-  besideNote,
   judgeGh,
-  NO_STANDING,
   parsePullRequest,
-  type GhConsent,
   type GhLookups,
-  type MissStep,
   type InForce,
   type Lookup,
-  type Standing,
 } from '../../hooks/gate/gh-verdict';
 import type { GhAction } from '../../hooks/gate/github';
 import type { StackRead } from '../../hooks/shell/stack';
@@ -31,16 +25,7 @@ const VERSION_PR = 'false https://github.com/o/r/pull/62 oakum/version-packages'
 function world(
   stopBefore: StopBefore,
   answers: Partial<
-    Record<
-      | 'mergeTarget'
-      | 'branch'
-      | 'repoUrl'
-      | 'pullRequest'
-      | 'defaultBranch'
-      | 'mainChecks'
-      | 'versionPulls',
-      Lookup
-    >
+    Record<'mergeTarget' | 'branch' | 'repoUrl' | 'pullRequest' | 'defaultBranch', Lookup>
   > = {},
   unreadable?: string,
   stack?: StackLookup,
@@ -70,11 +55,6 @@ function world(
     repoUrl: () => answer('repoUrl', answers.repoUrl ?? { out: 'https://github.com/o/r' }),
     // The checkout is on the branch every pull request here is headed by.
     branch: () => answer('branch', answers.branch ?? { out: 'fix/x' }),
-    // Every check on the default branch finished green unless a test says so.
-    mainChecks: () => answer('mainChecks', answers.mainChecks ?? { out: 'main SUCCESS' }),
-    // #62 is the version pull request, open, and the newest.
-    versionPulls: () =>
-      answer('versionPulls', answers.versionPulls ?? { out: '62:OPEN 55:MERGED' }),
     pullRequest: (head, what) =>
       answer(
         `pullRequest ${head.join(' ')}`,
@@ -116,23 +96,8 @@ const there = (n: number, repo: string): GhAction => ({
   lookup: [String(n), '--repo', repo],
 });
 
-async function judge(
-  actions: GhAction[],
-  w: ReturnType<typeof world>,
-  granted = grant(),
-  held: Hold = null,
-  pointed: readonly string[] = [],
-) {
-  return judgeGh('the call', actions, consent(granted, held, pointed), w.lookups);
-}
-
-function consent(
-  grant: Grant,
-  held: Hold = null,
-  pointed: readonly string[] = [],
-  standing: Standing = NO_STANDING,
-): GhConsent {
-  return { grant, held, unread: null, pointed, standing };
+async function judge(actions: GhAction[], w: ReturnType<typeof world>, granted = grant()) {
+  return judgeGh('the call', actions, { grant: granted, unread: null }, w.lookups);
 }
 
 describe('GitHub writes on the ladder', () => {
@@ -151,90 +116,6 @@ describe('GitHub writes on the ladder', () => {
     expect(at).toMatchObject({ deny: expect.stringContaining("doesn't ask for a pull request") });
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
       ran: [],
-    });
-  });
-
-  test.each<[GhAction, HoldStep, string]>([
-    [{ kind: 'pr' }, 'pr', 'a pull request'],
-    [{ kind: 'release', tag: 'v1' }, 'merge', 'a merge'],
-    [{ kind: 'approve' }, 'merge', 'a merge'],
-  ])('a hold stops %j at every rung', async (action, step, named) => {
-    const r = await judge([action], world('release'), grant(), { step, how: 'mentioned' });
-    expect(r).toMatchObject({
-      deny: expect.stringContaining(
-        `the user held off (their message mentioned ${named} without asking for one)`,
-      ),
-    });
-  });
-
-  test.each<[string, GhAction, () => ReturnType<typeof world>, Grant, MissStep | undefined]>([
-    ['a pull request', { kind: 'pr' }, () => world('open PR'), grant(), 'pr'],
-    ['a release', { kind: 'release', tag: 'v1' }, () => world('release'), grant(), 'release'],
-    ['a merge', merge(false), () => world('merge'), grant(), 'merge'],
-    ['a push', push({ branch: 'fix/x', repo: 'o/r' }), () => world('push'), grant(), 'push'],
-    [
-      'a bare force',
-      push({ asks: 'it force-updates `x`', force: true }),
-      () => world('release'),
-      grant({ push: 'lease' }),
-      'push',
-    ],
-    [
-      'a merge that may be a release',
-      { kind: 'merge', admin: false, auto: false, lookup: ['62'] },
-      () => world('release', { pullRequest: { asks: 'looking it up failed (x)' } }),
-      grant(),
-      'release',
-    ],
-    [
-      'a stack submit whose lease is unbound',
-      { kind: 'stack', step: 'submit', where: { remote: null } },
-      () => world('open PR', {}, undefined, undefined, { asks: 'a branch moved' }),
-      grant(),
-      'pr',
-    ],
-    [
-      'a stack submit whose pull requests are not asked for',
-      { kind: 'stack', step: 'submit', where: { remote: null } },
-      () => world('open PR', {}, undefined, undefined, { ok: true }),
-      grant(),
-      'pr',
-    ],
-    ['an approval', { kind: 'approve' }, () => world('push'), grant(), undefined],
-    ['a comment', { kind: 'comment' }, () => world('release'), grant(), 'comment'],
-  ])('a refused %s carries the step its miss is kept for', async (_name, action, w, g, step) => {
-    const r = await judge([action], w(), g);
-    expect(r).toHaveProperty('deny');
-    expect((r as { step?: MissStep }).step).toBe(step);
-  });
-
-  test.each([
-    ['a release', 'release'],
-    ['a reply on GitHub', 'comment'],
-  ] as const)('a hold of %s lets the setting merge', async (_name, step) => {
-    const hold = { step, how: 'mentioned' } as const;
-    expect(await judge([merge(false)], world('release'), grant(), hold)).toMatchObject({
-      ran: [{ step: 'merge' }],
-    });
-  });
-
-  test('a hold of a merge lets a pull request run, and a refusal below it names no hold', async () => {
-    const hold = { step: 'merge', how: 'mentioned' } as const;
-    expect(await judge([{ kind: 'pr' }], world('release'), grant(), hold)).toEqual({
-      ran: [{ step: 'pr', ladder: { stopBefore: 'release', source: 'local' } }],
-    });
-    const at = await judge([{ kind: 'pr' }], world('open PR'), grant(), hold);
-    expect(at).toMatchObject({ deny: expect.stringContaining("doesn't ask for a pull request") });
-    expect(at).not.toMatchObject({ deny: expect.stringContaining('held off') });
-  });
-
-  test('a hold says why it held', async () => {
-    const r = await judge([{ kind: 'pr' }], world('release'), grant(), {
-      step: 'push',
-      how: 'declined',
-    });
-    expect(r).toMatchObject({
-      deny: expect.stringContaining('the user held off (they put off a push)'),
     });
   });
 
@@ -543,14 +424,6 @@ describe('a push through GitHub', () => {
   });
 });
 
-test('the note for a request beside other work names its steps and the offer tool', () => {
-  const note = besideNote(['push', 'pr']);
-  expect(note).toContain('seems to ask for a push and a pull request beside other work');
-  expect(note).toContain('it granted nothing');
-  expect(note).toContain('the question mcp__review-cycle__offer gives for it');
-  expect(note).toContain('do not try it first');
-});
-
 describe('a refusal that names a step', () => {
   test.each<Offer>([
     { step: 'merge', pulls: ['116'] },
@@ -618,13 +491,6 @@ describe('a merge', () => {
     expect(w.calls).toEqual(['ladder', 'pullRequest 62 --repo o/r']);
   });
 
-  test("asked for under a hold below release, oakum's version pull request still asks", async () => {
-    const w = world('release', { pullRequest: { out: VERSION_PR } });
-    const held = { step: 'push', how: 'mentioned' } as const;
-    const r = await judge([merge(false)], w, grant({ merge: true }), held);
-    expect(r).toMatchObject({ deny: expect.stringContaining('release') });
-  });
-
   test("asked for, still asks for oakum's version pull request, found by its branch", async () => {
     const w = world('merge', { pullRequest: { out: `false ${PR1} oakum/version-packages` } });
     const r = await judge([merge(false)], w, grant({ merge: true }));
@@ -636,40 +502,24 @@ describe('a merge', () => {
   const PR1 = 'https://github.com/o/r/pull/1';
   describe('asked for with no pull request named', () => {
     const away = { branch: { out: 'main' } } as const;
-    const unnamedDeny = 'neither they nor the answer they replied to named #1';
-    test('covers one the answer named, the current branch’s, or a bare gh pr merge', async () => {
+    const unnamedDeny = '#1 is neither this branch';
+    test('covers the current branch’s, or a bare gh pr merge', async () => {
       const unnamed = grant({ merge: true });
-      expect(await judge([merge(false)], world('merge', away), unnamed, null, ['1'])).toEqual({
-        ran: [],
-      });
       expect(await judge([merge(false)], world('merge'), unnamed)).toEqual({ ran: [] });
       const bare: GhAction = { kind: 'merge', admin: false, auto: false, lookup: [] };
       expect(await judge([bare], world('merge', away), unnamed)).toEqual({ ran: [] });
     });
 
-    test('asks before merging one nothing pointed at', async () => {
-      for (const named of [[], [NAMED_ELSEWHERE]]) {
-        const r = await judge(
-          [merge(false)],
-          world('merge', away),
-          grant({ merge: true, mergeNamed: named }),
-          null,
-          ['40'],
-        );
-        expect(r).toMatchObject({
-          deny: expect.stringContaining(
-            `it merges #1, and the user named no pull request, and ${unnamedDeny}`,
-          ),
-        });
-        expect(r).toMatchObject({
-          deny: expect.stringContaining('The question: Merge #1? The command:'),
-        });
-      }
-    });
-
-    test('asks before merging another branch’s pull request, even once ready', async () => {
-      const r = await judge([merge(true)], world('merge', away), grant({ autoMerge: true }));
-      expect(r).toMatchObject({ deny: expect.stringContaining(unnamedDeny) });
+    test('asks before merging another branch’s pull request', async () => {
+      const r = await judge([merge(false)], world('merge', away), grant({ merge: true }));
+      expect(r).toMatchObject({
+        deny: expect.stringContaining(
+          `it merges #1, and the user named no pull request, and ${unnamedDeny}`,
+        ),
+      });
+      expect(r).toMatchObject({
+        deny: expect.stringContaining('The question: Merge #1? The command:'),
+      });
     });
 
     test('asks before merging a fork’s pull request whose branch shares a name', async () => {
@@ -685,13 +535,13 @@ describe('a merge', () => {
       const lost = world('merge', { branch: { asks: 'reading it failed (y)' } });
       expect(await judge([merge(false)], lost, grant({ merge: true }))).toMatchObject({
         deny: expect.stringContaining(
-          'the gate cannot tell whether the conversation pointed at #1: reading it failed (y)',
+          "the gate cannot tell whether #1 is this branch's or the version pull request: reading it failed (y)",
         ),
       });
       // A checkout on no branch heads no pull request.
       const detached = world('merge', { branch: { out: '' } });
       expect(await judge([merge(false)], detached, grant({ merge: true }))).toMatchObject({
-        deny: expect.stringContaining("nor is it this branch's"),
+        deny: expect.stringContaining("is neither this branch's nor the version pull request"),
       });
       const headless = world('merge', { pullRequest: { asks: 'looking it up failed (x)' } });
       const failed = await judge([merge(false)], headless, grant({ merge: true }));
@@ -719,7 +569,7 @@ describe('a merge', () => {
         pullRequest: { out: VERSION_PR.replace('false', 'true') },
         mergeTarget: { out: 'https://github.com/o/r/pull/1 OPEN BLOCKED' },
       });
-      const asked = grant({ autoMerge: true, release: true });
+      const asked = grant({ merge: true, release: true });
       expect(await judge([merge(false)], fork, asked)).toMatchObject({
         deny: expect.stringContaining('it merges #1'),
       });
@@ -797,223 +647,9 @@ describe('a merge', () => {
     expect(elsewhere).toMatchObject({ deny: expect.stringContaining('`GH_REPO=`') });
   });
 
-  describe('asked for once the version pull request or main is ready', () => {
-    const release = grant({ readyRelease: true });
-
-    test('merges the ready version pull request, which is the release', async () => {
-      const r = await judge([merge(false)], world('push', version('CLEAN')), release);
-      expect(r).toMatchObject({
-        ran: [{ step: 'merge', ready: expect.stringContaining('CLEAN') }],
-      });
-      expect(r).not.toHaveProperty('deny');
-      expect(await judge([merge(true)], world('push', version('BLOCKED')), release)).toEqual({
-        ran: [],
-        used: { ready: [], release: true },
-      });
-      // A pull request merged once ready reports the ask it fulfils.
-      expect(
-        await judge([merge(true)], world('merge'), grant({ autoMerge: true, readyNamed: ['1'] })),
-      ).toEqual({
-        ran: [],
-        used: { ready: ['1'], release: false },
-      });
-    });
-
-    test('waits on the version pull request, and merges no other', async () => {
-      expect(await judge([merge(false)], world('push', version('BLOCKED')), release)).toMatchObject(
-        { deny: expect.stringContaining('`gh pr merge 1 --auto`') },
-      );
-      expect(await judge([merge(false)], world('push'), release)).toMatchObject({
-        deny: expect.stringContaining("only oakum's version pull request"),
-      });
-      const fork = world('push', {
-        ...version('CLEAN'),
-        pullRequest: { out: VERSION_PR.replace('false', 'true') },
-      });
-      expect(await judge([merge(false)], fork, release)).toMatchObject({
-        deny: expect.stringContaining("only oakum's version pull request"),
-      });
-    });
-
-    test('waits on the default branch when asked to', async () => {
-      const onMain = grant({ autoMerge: true, readyMain: true });
-      const retry = 'Run the same command again once they pass';
-      const tell = 'Tell the user, and merge nothing until they say.';
-      for (const [out, says] of [
-        ['main PENDING', retry],
-        ['main EXPECTED', retry],
-        ['main FAILURE', tell],
-        ['main ERROR', tell],
-        ['main NONE', tell],
-        ['main WEIRD', tell],
-      ] as const) {
-        const w = world('merge', { mainChecks: { out } });
-        expect(await judge([merge(true)], w, onMain)).toMatchObject({
-          deny: expect.stringContaining(says),
-        });
-      }
-      const lost = world('merge', { mainChecks: { asks: 'gh: Bad credentials (HTTP 401)' } });
-      expect(await judge([merge(true)], lost, onMain)).toMatchObject({
-        deny: expect.stringContaining(tell),
-      });
-      const done = world('merge');
-      expect(await judge([merge(true)], done, onMain)).toEqual({ ran: [] });
-      expect(done.calls).toContain('mainChecks');
-      const unasked = world('merge');
-      await judge([merge(true)], unasked, grant({ autoMerge: true }));
-      expect(unasked.calls).not.toContain('mainChecks');
-    });
-  });
-
-  describe('a standing ask for once ready', () => {
-    test('covers its pull request once ready, never now, and reports it used', async () => {
-      const s = standing({ ready: ['1'] });
-      expect(await judged(world('merge'), grant(), s, true)).toEqual({
-        ran: [],
-        used: { ready: ['1'], release: false },
-      });
-      // A message asking for an unnamed merge now does not reach it.
-      const away = world('merge', { branch: { out: 'main' } });
-      expect(await judged(away, grant({ merge: true, autoMerge: true }), s)).toMatchObject({
-        deny: expect.stringContaining('BLOCKED'),
-      });
-      // Merged now by name, it is used up all the same.
-      const named = grant({ merge: true, mergeNamed: ['1'] });
-      expect(await judged(world('merge'), named, s)).toEqual({
-        ran: [],
-        used: { ready: ['1'], release: false },
-      });
-    });
-
-    test('waits on the default branch only when its own ask did', async () => {
-      const blocked = world('merge', { mainChecks: { out: 'main PENDING' } });
-      expect(
-        await judged(blocked, grant(), standing({ ready: ['1'], main: ['1'] }), true),
-      ).toMatchObject({ deny: expect.stringContaining('Run the same command again') });
-      // A merge now by name waits on no standing condition.
-      const pending = world('merge', { mainChecks: { out: 'main PENDING' } });
-      const now = grant({ merge: true, mergeNamed: ['1'] });
-      expect(await judged(pending, now, standing({ ready: ['1'], main: ['1'] }))).toEqual({
-        ran: [],
-        used: { ready: ['1'], release: false },
-      });
-      const asked = grant({ autoMerge: true, readyNamed: ['1'] });
-      const other = standing({ ready: ['46'], main: ['46'] });
-      // A pull request named and bound as the release keeps its number's condition.
-      const twice = standing({ ready: ['1'], release: { pr: '1' }, main: ['1'] });
-      expect(
-        await judged(
-          world('merge', { ...versionAt('1'), mainChecks: { out: 'main PENDING' } }),
-          grant(),
-          twice,
-          true,
-        ),
-      ).toMatchObject({ deny: expect.stringContaining('Run the same command again') });
-      // Another standing ask's main condition does not bind this one.
-      const both = standing({ ready: ['1', '46'], main: ['46'] });
-      expect(
-        await judged(world('merge', { mainChecks: { out: 'main PENDING' } }), grant(), both, true),
-      ).toEqual({ ran: [], used: { ready: ['1'], release: false } });
-      expect(
-        await judged(world('merge', { mainChecks: { out: 'main PENDING' } }), asked, other, true),
-      ).toEqual({ ran: [], used: { ready: ['1'], release: false } });
-    });
-
-    test('covers only the version pull request it was bound to', async () => {
-      const at = versionAt;
-      const bound = standing({ release: { pr: '62' } });
-      const merge62: GhAction = { kind: 'merge', admin: false, auto: true, lookup: ['62'] };
-      const merge63: GhAction = { ...merge62, lookup: ['63'] };
-      const run = (a: GhAction, w: ReturnType<typeof world>, s: Standing) =>
-        judgeGh('the call', [a], consent(grant(), null, [], s), w.lookups);
-      expect(await run(merge62, world('push', at('62')), bound)).toEqual({
-        ran: [],
-        used: { ready: [], release: true },
-      });
-      expect(await run(merge63, world('push', at('63')), bound)).toMatchObject({
-        deny: expect.any(String),
-      });
-      // Asked before it was opened: the first version pull request after the
-      // newest then, even one the user merged themselves.
-      const next = standing({ release: { after: 55 } });
-      const listed = { versionPulls: { out: '63:OPEN 62:MERGED 55:MERGED' } };
-      expect(await run(merge63, world('push', { ...at('63'), ...listed }), next)).toMatchObject({
-        deny: expect.any(String),
-      });
-      expect(await run(merge62, world('push', { ...at('62'), ...listed }), next)).toEqual({
-        ran: [],
-        used: { ready: [], release: true },
-      });
-      const lost = { versionPulls: { asks: 'gh failed' } };
-      expect(await run(merge62, world('push', { ...at('62'), ...lost }), next)).toMatchObject({
-        deny: expect.any(String),
-      });
-    });
-  });
-
-  describe('asked for once the pull request is ready', () => {
-    const ready = grant({ autoMerge: true });
-
-    test('runs with --auto, unnoted', async () => {
-      expect(await judge([merge(true)], world('merge'), ready)).toEqual({ ran: [] });
-    });
-
-    test.each(['merge', 'release', 'release'] as const)(
-      'refuses a merge now at %s, naming --auto',
-      async (stopBefore) => {
-        const r = await judge([merge(false)], world(stopBefore), ready);
-        expect(r).toMatchObject({ deny: expect.stringContaining('`gh pr merge 1 --auto`') });
-        expect(r).toMatchObject({
-          deny: expect.stringContaining('The question: Merge #1? The command:'),
-        });
-      },
-    );
-
-    test.each(['CLEAN', 'HAS_HOOKS', 'UNSTABLE'])(
-      'lets a merge now run when GitHub already reports it %s, saying why',
-      async (state) => {
-        const w = world('merge', { mergeTarget: pull(1, state) });
-        const r = await judge([merge(false)], w, ready);
-        expect(r).toEqual({
-          ran: [
-            {
-              step: 'merge',
-              ladder: expect.anything(),
-              ready: `GitHub reports #1 ${state}, which is all \`--auto\` waits for`,
-            },
-          ],
-        });
-        expect(w.calls).toContain('mergeTarget 1');
-      },
-    );
-
-    test.each(['BLOCKED', 'BEHIND', 'DIRTY', 'DRAFT'])(
-      'refuses a merge now when GitHub reports it %s, naming the state',
-      async (state) => {
-        const r = await judge(
-          [merge(false)],
-          world('release', { mergeTarget: pull(1, state) }),
-          ready,
-        );
-        expect(r).toMatchObject({ deny: expect.stringContaining(`#1's merge state as ${state}`) });
-      },
-    );
-
-    test('refuses a merge now while GitHub is still working it out', async () => {
-      const r = await judge(
-        [merge(false)],
-        world('release', { mergeTarget: pull(1, 'UNKNOWN') }),
-        ready,
-      );
-      expect(r).toMatchObject({ deny: expect.stringContaining('try again shortly') });
-    });
-
+  describe('asked for by a yes', () => {
     test.each([
-      [
-        'a failed read',
-        { asks: 'looking up whether the pull request is ready failed (x)' },
-        'failed (x)',
-      ],
+      ['a failed read', { asks: 'looking up the pull request failed (x)' }, 'failed (x)'],
       [
         'several lines',
         { out: '1 https://github.com/o/r/pull/1 CLEAN\nBLOCKED' },
@@ -1025,8 +661,8 @@ describe('a merge', () => {
         { out: 'https://github.com/o/r/pull/1 OPEN CLEAN extra' },
         'printed "https',
       ],
-    ] as const)('refuses a merge now on %s', async (_, mergeTarget, why) => {
-      const r = await judge([merge(false)], world('release', { mergeTarget }), ready);
+    ] as const)('refuses a merge it cannot look up on %s', async (_, mergeTarget, why) => {
+      const r = await judge([merge(false)], world('release', { mergeTarget }), yesTo('Merge #1?'));
       expect(r).toMatchObject({ deny: expect.stringContaining(why) });
     });
 
@@ -1070,17 +706,6 @@ describe('a merge', () => {
       });
     });
 
-    test('a ready merge beside a merge now does not cover the version pull request', async () => {
-      const granted = asked('merge 46, and merge 62 once CI passes');
-      const action: GhAction = { kind: 'merge', admin: false, auto: false, lookup: ['62'] };
-      const w = world('push', {
-        mergeTarget: pull(62, 'CLEAN'),
-        pullRequest: { out: VERSION_PR },
-      });
-      const r = await judge([action], w, granted);
-      expect(r).toMatchObject({ deny: expect.stringContaining("doesn't ask for a release") });
-    });
-
     describe('in a repository the user named', () => {
       const HOME = { repoUrl: { out: 'https://github.com/oakoss/claude-plugins' } };
       const linesmith = (mergeState = 'CLEAN') =>
@@ -1114,58 +739,6 @@ describe('a merge', () => {
           deny: expect.stringContaining('give the user the command to run themselves'),
         });
         expect(r).not.toMatchObject({ deny: expect.stringContaining('github.com/org/.github') });
-      });
-
-      test('a standing ask for one covers it once ready, and ends', async () => {
-        const auto = { ...there(53, 'oakoss/linesmith'), auto: true };
-        const ask = standing({ ready: ['linesmith#53'] });
-        const r = await judgeGh(
-          'the call',
-          [auto],
-          consent(NO_GRANT, null, [], ask),
-          linesmith().lookups,
-        );
-        expect(r).toMatchObject({ ran: [], used: { ready: ['linesmith#53'] } });
-      });
-
-      test('a standing ask for one never covers a merge of it now', async () => {
-        const ask = standing({ ready: ['linesmith#53'] });
-        const w = linesmith('BLOCKED');
-        const r = await judgeGh(
-          'the call',
-          [there(53, 'oakoss/linesmith')],
-          consent(asked('merge it'), null, ['53'], ask),
-          w.lookups,
-        );
-        expect(r).toMatchObject({
-          deny: expect.stringContaining('only once the pull request is ready'),
-        });
-      });
-
-      test("a wait on main for linesmith#53 holds its merge while main's checks fail", async () => {
-        const w = world('release', {
-          ...HOME,
-          mergeTarget: pull(53, 'CLEAN', 'oakoss/linesmith'),
-          mainChecks: { out: 'main FAILURE' },
-        });
-        const auto = { ...there(53, 'oakoss/linesmith'), auto: true };
-        const ask = standing({ ready: ['linesmith#53'], main: ['linesmith#53'] });
-        const r = await judgeGh('the call', [auto], consent(NO_GRANT, null, [], ask), w.lookups);
-        expect(r).toMatchObject({
-          deny: expect.stringContaining('once the default branch is done'),
-        });
-      });
-
-      test("a wait on main for this repository's #53 is not linesmith's", async () => {
-        const w = world('release', {
-          ...HOME,
-          mergeTarget: pull(53, 'CLEAN', 'oakoss/linesmith'),
-          mainChecks: { out: 'main FAILURE' },
-        });
-        const auto = { ...there(53, 'oakoss/linesmith'), auto: true };
-        const ask = standing({ ready: ['linesmith#53'], main: ['53'] });
-        const r = await judgeGh('the call', [auto], consent(NO_GRANT, null, [], ask), w.lookups);
-        expect(r).toMatchObject({ ran: [] });
       });
 
       test('a bare number names only this repository', async () => {
@@ -1228,51 +801,13 @@ describe('a merge', () => {
       async (cannot, remedy) => {
         const action: GhAction = { kind: 'merge', admin: false, auto: false, lookup: { cannot } };
         const w = world('release', { mergeTarget: pull(1, 'CLEAN') });
-        for (const granted of [ready, yesTo('Merge #46?')]) {
-          const r = await judge([action], w, granted);
-          expect(r).toMatchObject({
-            deny: expect.stringContaining('cannot tell whether this is it'),
-          });
-          expect(r).toMatchObject({ deny: expect.stringContaining(remedy) });
-        }
+        const r = await judge([action], w, yesTo('Merge #46?'));
+        expect(r).toMatchObject({
+          deny: expect.stringContaining('cannot tell whether this is it'),
+        });
+        expect(r).toMatchObject({ deny: expect.stringContaining(remedy) });
       },
     );
-
-    test('a version pull request not ready yet asks for a release, not --auto', async () => {
-      const w = world('push', {
-        mergeTarget: pull(155, 'BLOCKED'),
-        pullRequest: { out: VERSION_PR },
-      });
-      const r = await judge([merge(false)], w, asked('merge 155 once CI passes'));
-      expect(r).toMatchObject({ deny: expect.stringContaining('"Release `v0.25.0`?"') });
-      expect(r).not.toMatchObject({ deny: expect.stringContaining('--auto') });
-    });
-
-    test('a ready version pull request merged now is still a release that asks', async () => {
-      const w = world('merge', {
-        mergeTarget: pull(1, 'CLEAN'),
-        pullRequest: { out: VERSION_PR },
-      });
-      const r = await judge([merge(false)], w, ready);
-      expect(r).toMatchObject({ deny: expect.stringContaining('"Release `v0.25.0`?"') });
-    });
-
-    test('with a merge asked for too, a merge now runs', async () => {
-      expect(
-        await judge([merge(false)], world('merge'), grant({ merge: true, autoMerge: true })),
-      ).toEqual({
-        ran: [],
-      });
-      // Named to merge now, a blocked #1 needs no readiness.
-      const named = grant({ merge: true, mergeNamed: ['1'], autoMerge: true });
-      expect(await judge([merge(false)], world('merge'), named)).toEqual({ ran: [] });
-    });
-
-    test("is no release: oakum's version pull request still asks", async () => {
-      const w = world('merge', { pullRequest: { out: VERSION_PR } });
-      const r = await judge([merge(true)], w, ready);
-      expect(r).toMatchObject({ deny: expect.stringContaining('"Release `v0.25.0`?"') });
-    });
 
     test('an --auto merge without one asks as any merge does', async () => {
       const r = await judge([merge(true)], world('merge'));
@@ -1292,16 +827,6 @@ describe('a merge', () => {
 test('one write that may not run refuses the whole call', async () => {
   const r = await judge([{ kind: 'pr' }, { kind: 'comment' }], world('release'));
   expect(r).toMatchObject({ deny: expect.stringContaining('a comment on GitHub') });
-});
-
-test('a held comment is named as the refusal names it', async () => {
-  const held = { step: 'comment', how: 'declined' } as const;
-  const r = await judge([{ kind: 'comment' }], world('release'), grant(), held);
-  expect(r).toMatchObject({
-    deny: expect.stringContaining(
-      "they put off a comment on GitHub) and hasn't asked for a comment on GitHub",
-    ),
-  });
 });
 
 const stack = (step: 'push' | 'sync' | 'submit' | 'link'): GhAction => ({
@@ -1386,12 +911,6 @@ describe('gh stack', () => {
       });
     },
   );
-
-  test('submit under a held pull request checks the lease the setting would push on', async () => {
-    const w = world('release', {}, undefined, undefined, { ok: true });
-    await judge([stack('submit')], w, grant(), { step: 'pr', how: 'mentioned' });
-    expect(w.calls).toContain('stackLease submit -');
-  });
 
   test('a push request does not cover a lease that could overwrite another push', async () => {
     const w = world('push', {}, undefined, undefined, {
@@ -1568,11 +1087,11 @@ const m = (target: number | null): GhAction => ({
 describe('gh stack merge', () => {
   test('a merge of one layer is judged as that pull request', async () => {
     const w = world('push', {}, undefined, STACKS);
-    expect(await judge([m(2)], w, grant({ merge: true }), null, ['2'])).toEqual({ ran: [] });
+    expect(await judge([m(2)], w, grant({ merge: true }))).toEqual({ ran: [] });
     // An unnamed merge of a layer nothing pointed at asks, as `gh pr merge 2` does.
     const away = world('push', { branch: { out: 'main' } }, undefined, STACKS);
     expect(await judge([m(2)], away, grant({ merge: true }))).toMatchObject({
-      deny: expect.stringContaining('the answer they replied to named #2'),
+      deny: expect.stringContaining("#2 is neither this branch's nor the version pull request"),
     });
     // Named, it is looked up and bound by number, as `gh pr merge 2` is.
     expect(await judge([m(2)], w, grant({ merge: true, mergeNamed: ['2'] }))).toEqual({
@@ -1622,21 +1141,6 @@ describe('gh stack merge', () => {
   test('a setting that merges unasked covers several layers', async () => {
     const r = await judge([m(4)], world('release', {}, undefined, STACKS));
     expect(r).toMatchObject({ ran: [{ step: 'merge' }, { step: 'merge' }] });
-  });
-
-  test('a release held still lets the setting merge several layers', async () => {
-    const held = { step: 'release', how: 'mentioned' } as const;
-    const r = await judge([m(4)], world('release', {}, undefined, STACKS), grant(), held);
-    expect(r).toMatchObject({ ran: [{ step: 'merge' }, { step: 'merge' }] });
-  });
-
-  test('a layer named for once ready counts as named, and is judged on readiness', async () => {
-    const named = grant({ merge: true, mergeNamed: ['2'], autoMerge: true, readyNamed: ['3'] });
-    expect(await judge([m(3)], world('push', {}, undefined, STACKS), named)).toMatchObject({
-      deny: expect.stringContaining('only once the pull request is ready'),
-    });
-    const ready = world('push', { mergeTarget: { out: 'OPEN CLEAN' } }, undefined, STACKS);
-    expect(await judge([m(3)], ready, named)).toMatchObject({ ran: [{ step: 'merge' }] });
   });
 
   test('a request to merge the stack, or up to a layer, names each layer it merges', async () => {
@@ -1709,30 +1213,6 @@ describe('gh stack merge', () => {
     });
   });
 });
-
-function standing(s: Partial<Standing>): Standing {
-  return { ...NO_STANDING, ...s };
-}
-
-async function judged(w: ReturnType<typeof world>, g: Grant, s: Standing, auto = false) {
-  return judgeGh('the call', [merge(auto)], consent(g, null, [], s), w.lookups);
-}
-
-// oakum's version pull request as #`pr`, ready to merge.
-function versionAt(pr: string) {
-  return {
-    pullRequest: { out: VERSION_PR.replace('/62 ', `/${pr} `) },
-    mergeTarget: { out: `https://github.com/o/r/pull/${pr} OPEN CLEAN` },
-  };
-}
-
-// oakum's version pull request as #1, in the merge state GitHub reports.
-function version(state: string) {
-  return {
-    pullRequest: { out: VERSION_PR },
-    mergeTarget: { out: `https://github.com/o/r/pull/1 OPEN ${state}` },
-  };
-}
 
 function merged(stop: StopBefore) {
   return { ran: [{ step: 'merge', ladder: { stopBefore: stop, source: 'local' } }] };

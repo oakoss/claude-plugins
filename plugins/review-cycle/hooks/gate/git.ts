@@ -11,7 +11,6 @@ import {
   type Row,
 } from '../review/witness';
 import type { Classification } from '../shell/command';
-import { parseReflog, REFLOG_FORMAT, type Entry } from './attribution';
 
 export type Run = { exitCode: number; stdout: string; stderr: string };
 export type Git = (
@@ -445,62 +444,6 @@ export async function pushedRefs(
     if (push) pushed.push({ name: ref.slice('refs/remotes/'.length), id: push.id });
   }
   return pushed;
-}
-
-// HEAD's newest `n` reflog entries, newest first. git cannot read it while
-// HEAD is unborn, so callers skip it then.
-export async function headLog(git: Git, root: string, n: number): Promise<Entry[]> {
-  const r = await git(
-    ['git', 'log', '-g', '-n', String(n), '--date=raw', `--format=${REFLOG_FORMAT}`, 'HEAD', '--'],
-    { cwd: root },
-  );
-  if (r.exitCode !== 0) {
-    throw new Error(`git log -g HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
-  }
-  return parseReflog(r.stdout);
-}
-
-// How many entries HEAD's reflog holds. While HEAD is unborn git will not
-// read it, so the log file's entries are counted instead, skipping the ones
-// that record a deletion (a null new id), as `rev-list -g` does. A reftable
-// repository keeps no such file, so an unborn HEAD there cannot be counted.
-export async function headLogCount(git: Git, root: string, unborn: boolean): Promise<number> {
-  if (!unborn) {
-    const r = await git(['git', 'rev-list', '-g', '--count', 'HEAD'], { cwd: root });
-    const n = Number(r.stdout.trim());
-    if (r.exitCode !== 0 || !Number.isInteger(n)) {
-      throw new Error(`git rev-list -g failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
-    }
-    return n;
-  }
-  const p = await git(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD'], {
-    cwd: root,
-  });
-  const path = p.stdout.trim();
-  if (p.exitCode !== 0 || !path) {
-    throw new Error(`git rev-parse failed: ${firstLine(p.stderr) || `exit ${p.exitCode}`}`);
-  }
-  const count = await git([
-    'sh',
-    '-c',
-    // awk counts, so a file it cannot read fails the call rather than counting 0.
-    'if [ -f "$1" ]; then awk \'$2 ~ /^[0-9a-f]+$/ && $2 !~ /^0+$/ { n++ } END { print n + 0 }\' "$1"; else echo none; fi',
-    'sh',
-    path,
-  ]);
-  const out = count.stdout.trim();
-  if (out === 'none') {
-    const exists = await git(['git', 'reflog', 'exists', 'HEAD'], { cwd: root });
-    if (exists.exitCode === 0) throw new Error("HEAD's reflog cannot be read while HEAD is unborn");
-    return 0;
-  }
-  const n = Number(out);
-  if (count.exitCode !== 0 || !Number.isInteger(n)) {
-    throw new Error(
-      `counting ${path} failed: ${firstLine(count.stderr) || `exit ${count.exitCode}`}`,
-    );
-  }
-  return n;
 }
 
 // A digest of HEAD and every reviewable change against it, blob ids included:

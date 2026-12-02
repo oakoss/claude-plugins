@@ -3,7 +3,6 @@
 // which bash.ts passes in.
 
 import { covers, type Grant, type UnreadOffer } from '../consent/consent';
-import { holds, type Hold } from '../consent/hold';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from '../consent/pr-updates';
 import type { PushSpec } from '../shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../shell/stack';
@@ -49,10 +48,10 @@ export type PrUpdating = { setting: () => Promise<PrUpdatesInForce>; reads: PrRe
 
 export const LEASE = '`--force-with-lease --force-if-includes`';
 
-// The user's hold, the offer their reply did not read, and the command as the
-// refusal quotes it; read again at each use, since a message can arrive while
-// git answers.
-export type PushConsent = () => Readonly<{ held: Hold; unread: UnreadOffer | null; shown: string }>;
+// The offer the user's reply did not read, and the command as the refusal
+// quotes it; read again at each use, since a message can arrive while git
+// answers.
+export type PushConsent = () => Readonly<{ unread: UnreadOffer | null; shown: string }>;
 
 // Git's own credential prompt fails instead of waiting, so the push asks.
 const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0' };
@@ -175,7 +174,7 @@ async function pushNeeds(
   };
 }
 
-export type PushVerdict = { deny: string; step?: 'push' } | { ran: Unasked | null; note?: string };
+export type PushVerdict = { deny: string } | { ran: Unasked | null; note?: string };
 
 // What the push may run, or why not: a grant covers it, or a plain push the
 // ladder or a requested pull request lets through, unless it always asks.
@@ -196,12 +195,9 @@ export async function judgePush(
     return { deny: coveredRefusal(c, consent().shown) };
   }
   const ladder = await ladderOf();
-  const forPr = granted.pr && !holds(consent().held, 'push');
-  const bySetting = forPr || permitted(granted, ladder, consent().held).push;
-  const update =
-    missing === 'push' && !bySetting && !holds(consent().held, 'push')
-      ? await prUpdateFor(git, top, spec, prs)
-      : null;
+  const forPr = granted.pr;
+  const bySetting = forPr || permitted(granted, ladder).push;
+  const update = missing === 'push' && !bySetting ? await prUpdateFor(git, top, spec, prs) : null;
   const byUpdate = update !== null && 'pull' in update;
   const outcome = await pushOutcome(missing, bySetting || byUpdate, () =>
     alwaysAsks(git, top, spec),
@@ -229,7 +225,6 @@ export async function judgePush(
         after,
         unchecked,
       ),
-      step: 'push',
     };
   }
   if (byUpdate && !bySetting) {
@@ -292,7 +287,7 @@ function pushRefusal(
   needs: Blocker | null = null,
   unchecked: string | null = null,
 ): string {
-  const { held, unread, shown } = consent();
+  const { unread, shown } = consent();
   const blind =
     unchecked === null
       ? ''
@@ -318,7 +313,7 @@ function pushRefusal(
     }
     case 'push': {
       const asksAnyway = always === null ? '' : ` This push asks whatever the setting: ${always}.`;
-      const refused = `${notAsked('push', ladder, held, unread)}, so nothing ran.${asksAnyway}`;
+      const refused = `${notAsked('push', ladder, unread)}, so nothing ran.${asksAnyway}`;
       // No answer covers it, so no question is asked, a delete's included.
       if (needs !== null && ('change' in needs || needs.unnamed.offer === null)) {
         return `${refused} ${refusedTail(needs, shown, always)}`;

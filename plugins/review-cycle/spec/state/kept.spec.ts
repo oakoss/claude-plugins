@@ -36,29 +36,16 @@ function source(): KeptSource & { message: { unread: null; said: string } } {
       tree: 't1',
       nudged: true,
       prWindow: false,
-      grant: { ...NO_GRANT, commit: true, pushNamed: ['main'] },
-      pointed: { named: ['12'], answer: [], unplaced: false },
+      grant: { ...NO_GRANT, pr: true, pushNamed: ['main'] },
       unread: null,
       said: 'push it',
     },
     messages: 3,
     lastAnswer: 'Pushed.',
-    misses: [
-      {
-        message: 'ship',
-        offer: 'Ship?',
-        steps: ['push', 'pr'],
-        refusal: 'no',
-        kind: 'refused',
-        saved: false,
-        key: null,
-      },
-    ],
     dropped: [{ agentId: 'x', text: 'no receipt', old: false }],
     capped: ['y'],
     scratch: ['/tmp/s'],
     reviewerChanges: ['git add'],
-    hold: { floor: { step: 'push', how: 'mentioned' }, declined: null },
     mandate: { epic: 'cpl-7ktn' },
     roundsFrom: 1,
     pushed: [['/repo/.git\torigin/main', SHA]],
@@ -77,7 +64,7 @@ describe('keptOf', () => {
       ['finished', leg(true)],
     ]);
     expect(Object.keys(k.message).toSorted()).toEqual(
-      ['grant', 'nudged', 'pointed', 'prWindow', 'tree'].toSorted(),
+      ['grant', 'nudged', 'prWindow', 'tree'].toSorted(),
     );
   });
 
@@ -85,14 +72,12 @@ describe('keptOf', () => {
     const s = source();
     expect(keptOf(s)).toMatchObject({
       reviews: s.reviews,
-      misses: s.misses,
       dropped: s.dropped,
       capped: ['y'],
       scratch: ['/tmp/s'],
       reviewerChanges: ['git add'],
       messages: 3,
       lastAnswer: 'Pushed.',
-      hold: s.hold,
       mandate: s.mandate,
       roundsFrom: 1,
       pushed: s.pushed,
@@ -150,24 +135,11 @@ describe('isKept', () => {
     ['a leg spend missing a count', (k) => delete k.legs[0][1].spend.steps],
     ['a message tree that is a number', (k) => (k.message.tree = 1)],
     ['a message flag that is missing', (k) => delete k.message.prWindow],
-    ['a grant missing a field', (k) => delete k.message.grant.commit],
+    ['a grant missing a field', (k) => delete k.message.grant.pr],
     ['a grant with an unknown push', (k) => (k.message.grant.push = 'force')],
-    ['pointed numbers that are not strings', (k) => (k.message.pointed.named = [12])],
-    ['pointed without unplaced', (k) => delete k.message.pointed.unplaced],
     ['a message count that is a string', (k) => (k.messages = '3')],
-    ['a miss naming an unknown step', (k) => (k.misses[0].steps = ['deploy'])],
     ['a dropped review without its text', (k) => delete k.dropped[0].text],
     ['a capped leg that is not a string', (k) => (k.capped = [1])],
-    ['a hold of an unknown kind', (k) => (k.hold.floor = { step: 'push', how: 'asked' })],
-    ['a hold without its floor', (k) => delete k.hold.floor],
-    ['a hold of an unknown step', (k) => (k.hold.floor = { step: 'deploy', how: 'mentioned' })],
-    ['a hold of a prototype name', (k) => (k.hold.floor = { step: 'toString', how: 'mentioned' })],
-    ['a hold without its declines', (k) => delete k.hold.declined],
-    [
-      'a kept decline that was a mention',
-      (k) => (k.hold.declined = { step: 'push', how: 'mentioned' }),
-    ],
-    ['a miss naming a prototype name', (k) => (k.misses[0].steps = ['constructor'])],
     ['a mandate that is not an epic id', (k) => (k.mandate = { epic: 'not an id' })],
     ['rounds counted past the reviews', (k) => (k.roundsFrom = 2)],
     ['negative rounds', (k) => (k.roundsFrom = -1)],
@@ -190,14 +162,6 @@ describe('isKept', () => {
     ]),
     ['a nudged flag that is a string', (k) => (k.message.nudged = 'no')],
     ['a last answer that is a number', (k) => (k.lastAnswer = 1)],
-    ...(['message', 'offer', 'refusal'] as const).map((field): [string, Mutate] => [
-      `a miss whose ${field} is a number`,
-      (k) => (k.misses[0][field] = 1),
-    ]),
-    ['a miss of an unknown kind', (k) => (k.misses[0].kind = 'other')],
-    ['a miss whose saved flag is a string', (k) => (k.misses[0].saved = 'no')],
-    ['a miss whose key is a number', (k) => (k.misses[0].key = 1)],
-    ['miss steps that are not a list', (k) => (k.misses[0].steps = 'push')],
     ['a dropped review whose agent is a number', (k) => (k.dropped[0].agentId = 1)],
     ['a dropped review whose age is a string', (k) => (k.dropped[0].old = 'no')],
     ['a scratch directory that is a number', (k) => (k.scratch = [1])],
@@ -213,12 +177,10 @@ describe('isKept', () => {
     ['a push entry with three parts', (k) => k.pushed[0].push(SHA)],
     ['review trees that are null', (k) => (k.reviews[0].trees = null)],
     // A record whose lists are missing or hold null is refused, not thrown on.
-    ...(['reviews', 'legs', 'misses', 'dropped', 'pushed'] as const).flatMap(
-      (list): [string, Mutate][] => [
-        [`a record without ${list}`, (k) => delete k[list]],
-        [`${list} holding null`, (k) => (k[list] = [null])],
-      ],
-    ),
+    ...(['reviews', 'legs', 'dropped', 'pushed'] as const).flatMap((list): [string, Mutate][] => [
+      [`a record without ${list}`, (k) => delete k[list]],
+      [`${list} holding null`, (k) => (k[list] = [null])],
+    ]),
   ];
 
   test.each(broken)('refuses %s', (_, mutate) => {
@@ -227,17 +189,9 @@ describe('isKept', () => {
     expect(isKept(k)).toBe(false);
   });
 
-  test('takes a record with nothing held, no mandate and no review running', () => {
+  test('takes a record with no mandate and no review running', () => {
     const k = roundTrip(keptOf(source())) as Record<string, any>;
-    Object.assign(k, { hold: null, mandate: null, reviewing: null, legs: [], roundsFrom: 0 });
-    expect(isKept(k)).toBe(true);
-  });
-
-  const STEPS = ['push', 'pr', 'merge', 'approve', 'release', 'comment'] as const;
-  test.each(STEPS)('takes a miss and a declined hold of %s', (step) => {
-    const k = roundTrip(keptOf(source())) as Record<string, any>;
-    k.misses[0].steps = [step];
-    k.hold = { floor: { step, how: 'declined' }, declined: { step, how: 'declined' } };
+    Object.assign(k, { mandate: null, reviewing: null, legs: [], roundsFrom: 0 });
     expect(isKept(k)).toBe(true);
   });
 
@@ -259,7 +213,7 @@ describe('offKept', () => {
     expect(off.legs.map(([id]) => id)).toEqual(['finished']);
     expect(off.reviews).toHaveLength(1);
     expect(off.message).toEqual({ tree: null, nudged: false, prWindow: false, ...UNGRANTED });
-    expect(off).toMatchObject({ lastAnswer: '', hold: null, mandate: null, reviewing: null });
+    expect(off).toMatchObject({ lastAnswer: '', mandate: null, reviewing: null });
     expect(isKept(roundTrip(off))).toBe(true);
   });
 

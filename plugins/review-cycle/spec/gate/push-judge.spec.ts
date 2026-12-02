@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
 import { NO_GRANT, type Grant } from '../../hooks/consent/consent';
-import type { Hold } from '../../hooks/consent/hold';
 import type { StopBefore } from '../../hooks/consent/ladder';
 import type { InForce } from '../../hooks/gate/gh-verdict';
 import type { Git, Run } from '../../hooks/gate/git';
@@ -46,13 +45,7 @@ function world(dry: readonly string[] | 'fail' = [NEW_BRANCH], head: string | nu
   return { git, calls, envs };
 }
 
-const consent =
-  (held: Hold = null): PushConsent =>
-  () => ({
-    held,
-    unread: null,
-    shown: 'the push',
-  });
+const consent = (): PushConsent => () => ({ unread: null, shown: 'the push' });
 
 function judge(
   command: string,
@@ -66,7 +59,7 @@ function judge(
 }
 
 describe('a push the user did not ask for', () => {
-  test('runs unasked below its rung, and is refused at it as a push to decide', async () => {
+  test('runs unasked below its rung, and is refused at it', async () => {
     const below = await judge('git push origin fix/x', world(), grant(), 'open PR');
     expect(below).toEqual({
       ran: { step: 'push', ladder: { stopBefore: 'open PR', source: 'local' } },
@@ -76,7 +69,6 @@ describe('a push the user did not ask for', () => {
       deny: expect.stringContaining(
         'To push, stop and end your reply with the question mcp__review-cycle__offer gives for step push,',
       ),
-      step: 'push',
     });
   });
 
@@ -167,12 +159,6 @@ describe('a push the user did not ask for', () => {
       ran: { step: 'push', ladder: { stopBefore: 'push', source: 'local' }, forPr: true },
     });
   });
-
-  test('a hold on the push keeps a requested pull request from carrying it', async () => {
-    const held = consent({ step: 'push', how: 'mentioned' });
-    const r = await judge('git push origin fix/x', world(), grant({ pr: true }), 'push', held);
-    expect(r).toMatchObject({ deny: expect.stringContaining('held off') });
-  });
 });
 
 describe('a push the user asked for', () => {
@@ -238,7 +224,7 @@ test('one dry run serves every check on the same push', async () => {
 test('the refusal quotes the command as it stands when refusing', async () => {
   const w = world([TO_MAIN]);
   let shown = 'before git';
-  const late: PushConsent = () => ({ held: null, unread: null, shown });
+  const late: PushConsent = () => ({ unread: null, shown });
   const git: Git = (argv, opts) => {
     shown = 'after git';
     return w.git(argv, opts);

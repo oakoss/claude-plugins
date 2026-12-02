@@ -1013,11 +1013,6 @@ describe('readCommand reads every answer through the shell aliases', () => {
     expect(readCommand('cpu review-cycle@oakoss', cpu, 'oakoss').touchesGate).toBe(true);
     expect(readCommand('cpu pr-kit@oakoss', cpu, 'oakoss').touchesGate).toBe(false);
   });
-  test('a filter behind an alias still ends the command', () => {
-    expect(readCommand('gh pr merge 1 | tail -4').endsInFilter).toBe(true);
-    expect(readCommand('gh pr merge 1').endsInFilter).toBe(false);
-    expect(readCommand('gh pr merge 1 | t', new Map([['t', 'tail -4']])).endsInFilter).toBe(true);
-  });
   test('a stack rebase behind an alias rewrites the stack', () => {
     expect(readCommand('gsr', new Map([['gsr', 'gh stack rebase']])).stackRewrite).toBe('alone');
   });

@@ -4,7 +4,6 @@ import {
   ASK,
   asked,
   bash,
-  denied,
   endTurn,
   fakeStore,
   fakeWorld,
@@ -12,7 +11,6 @@ import {
   keptRecord,
   NO_GRANT_KEPT,
   NOW,
-  onMain,
   pending,
   pushing,
   ran,
@@ -24,7 +22,6 @@ import {
   skill,
   startSession,
   statusOf,
-  stops,
   treeId,
   type World,
 } from '../fixtures';
@@ -41,7 +38,7 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-15');
+    expect(kept?.shape).toBe('gate-17');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.message).toMatchObject({
@@ -118,21 +115,6 @@ describe('a reload of the module', () => {
     expect(status.roundsSinceCommit).toBe(2);
   });
 
-  test('takes back a hold, so a push the user put off still waits', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git: remoteSide({}) }));
-    reloadInto(
-      on,
-      keptRecord({
-        hold: {
-          floor: { step: 'push', how: 'declined' },
-          declined: { step: 'push', how: 'declined' },
-        },
-      }),
-    );
-    await startSession($);
-    expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
-  });
-
   test('a yes inside a pasted block is not the user answering', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
     const paste = '<pasted_content id="c986">\n❯ yes\n</pasted_content id="c986">';
@@ -150,7 +132,6 @@ describe('a reload of the module', () => {
       nudged: true,
       prWindow: false,
       grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-      pointed: { named: [], answer: [], unplaced: false },
     };
     reloadInto(on, keptRecord({ message }));
     await startSession($);
@@ -164,25 +145,10 @@ describe('a reload of the module', () => {
       nudged: true,
       prWindow: false,
       grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-      pointed: { named: [], answer: [], unplaced: false },
     };
     reloadInto(on, keptRecord({ message }));
     await startSession($);
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
-  });
-
-  test('takes back what the message pointed at, so an unnamed merge still runs', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    const message = {
-      tree: null,
-      nudged: true,
-      prWindow: false,
-      grant: { ...NO_GRANT_KEPT, merge: true },
-      pointed: { named: [], answer: ['40'], unplaced: false },
-    };
-    reloadInto(on, keptRecord({ message }));
-    await startSession($);
-    expect(ran(await bash($, 'gh pr merge 40 --squash'))).toBe(true);
   });
 
   test('a message heard before the take-back applies on top of the record', async ($, on) => {
@@ -192,7 +158,6 @@ describe('a reload of the module', () => {
       nudged: true,
       prWindow: false,
       grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-      pointed: { named: [], answer: [], unplaced: false },
     };
     const tree = treeId(w, w.work);
     const review = {
@@ -242,7 +207,6 @@ describe('a reload of the module', () => {
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await settle();
     expect(kept?.value.message.grant).toEqual(NO_GRANT_KEPT);
-    expect(kept?.value.message.pointed).toEqual({ named: [], answer: [], unplaced: false });
   });
 
   test('takes back an epic mandate, so the job keeps pushing', async ($, on) => {
@@ -317,7 +281,6 @@ describe('a reload of the module', () => {
 
   for (const [name, fields] of [
     ['a review without its paths', { reviews: [{ type: 'code-reviewer', trees: ['a', 'b'] }] }],
-    ['a hold on no step', { hold: { floor: { step: 'tag', how: 'declined' } } }],
     ['a mandate on no epic', { mandate: { epic: '' } }],
     ['a mandate that is not one', { mandate: 'cpl-czgp' }],
     ['a message without its flags', { message: {} }],
@@ -329,26 +292,9 @@ describe('a reload of the module', () => {
           nudged: true,
           prWindow: false,
           grant: { ...NO_GRANT_KEPT, push: 'everything' },
-          pointed: { named: [], answer: [], unplaced: false },
         },
       },
     ],
-    ...(
-      [
-        ['no pointed', null],
-        ['a pointed name that is a number', { named: [1], answer: [], unplaced: false }],
-        ['a pointed without unplaced', { named: [], answer: [] }],
-      ] as const
-    ).map(
-      ([name, pointed]) =>
-        [
-          name,
-          {
-            message: { tree: null, nudged: true, prWindow: false, grant: NO_GRANT_KEPT, pointed },
-          },
-        ] as const,
-    ),
-    ['a miss that is not one', { misses: [null] }],
     ['a rounds index past its reviews', { roundsFrom: 2 }],
     ['a rounds index below zero', { roundsFrom: -1 }],
     ['no rounds index', { roundsFrom: undefined }],
@@ -379,6 +325,17 @@ describe('a reload of the module', () => {
       expect(status.reviews).toBe(0);
     });
   }
+
+  test('removes the consent misses an earlier version kept in the store', async ($, on) => {
+    const store = fakeStore(on);
+    fakeWorld(on);
+    store.set('misses@1-old', { message: 'ship it' });
+    store.set('misses@2-old', { message: 'merge it' });
+    store.set('rounds@/repo/.git@1-a', { rounds: 1 });
+    await startSession($);
+    await settle();
+    expect([...store.keys()]).toEqual(['rounds@/repo/.git@1-a']);
+  });
 
   test('a take-back that fails starts fresh, says so once, and keeps from then on', async ($, on) => {
     fakeWorld(on, { kept: 'unreadable' });
@@ -485,15 +442,6 @@ describe('a reload of the module', () => {
       };
       const done = { ...runningLeg(w, NOW), done: true, counted: true };
       const capped = { ...runningLeg(w, NOW), capped: true };
-      const miss = {
-        message: 'ship it',
-        offer: '',
-        steps: ['push'],
-        refusal: 'r',
-        kind: 'refused',
-        saved: true,
-        key: '1-a',
-      };
       reloadInto(
         on,
         keptRecord({
@@ -508,15 +456,9 @@ describe('a reload of the module', () => {
             nudged: true,
             prWindow: true,
             grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-            pointed: { named: ['12'], answer: [], unplaced: false },
           },
           messages: 4,
           lastAnswer: 'Push it?',
-          misses: [miss],
-          hold: {
-            floor: { step: 'push', how: 'declined' },
-            declined: { step: 'push', how: 'declined' },
-          },
           mandate: { epic: 'cpl-czgp' },
           roundsFrom: 1,
         }),
@@ -539,12 +481,9 @@ describe('a reload of the module', () => {
             nudged: false,
             prWindow: false,
             grant: NO_GRANT_KEPT,
-            pointed: { named: [], answer: [], unplaced: false },
           },
           messages: 4,
           lastAnswer: '',
-          misses: [miss],
-          hold: null,
           roundsFrom: 1,
         }),
       );
@@ -585,7 +524,6 @@ describe('a reload of the module', () => {
           nudged: false,
           prWindow: false,
           grant: NO_GRANT_KEPT,
-          pointed: { named: [], answer: [], unplaced: false },
         },
       }),
     );

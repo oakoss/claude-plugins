@@ -729,15 +729,6 @@ function beforeFilters(all: readonly { st: Statement; k: Kind }[]): number {
   return end;
 }
 
-// A pipeline reports its last command's exit status, so a step that ends in
-// filters reads as succeeded whether or not it did.
-function endsInFilter(command: string, aliases: ShellAliases = new Map()): boolean {
-  const parsed = parse(command, aliases);
-  if ('error' in parsed) return false;
-  const all = parsed.statements.map((st) => ({ st, k: kindOf(st) }));
-  return beforeFilters(all) < all.length;
-}
-
 function judge(command: string, aliases: ShellAliases): Classification {
   const parsed = parse(command, aliases);
   if ('error' in parsed) {
@@ -1599,7 +1590,6 @@ export type CommandReading = Readonly<{
   gh: readonly GhAction[];
   aliasCalls: readonly AliasCall[];
   stackRewrite: 'alone' | 'joined' | null;
-  endsInFilter: boolean;
   touchesGate: boolean;
 }>;
 
@@ -1620,7 +1610,6 @@ export function readCommand(
   const gh = once(() => ghActions(command, aliases));
   const calls = once(() => possibleAliases(command, aliases));
   const rewrite = once(() => stackRewrite(command, aliases));
-  const filtered = once(() => endsInFilter(command, aliases));
   const touches = once(() => bashTouchesGate(command, marketplace, aliases));
   return {
     get classification() {
@@ -1634,9 +1623,6 @@ export function readCommand(
     },
     get stackRewrite() {
       return rewrite();
-    },
-    get endsInFilter() {
-      return filtered();
     },
     get touchesGate() {
       return touches();

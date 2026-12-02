@@ -33,7 +33,6 @@ export type ReplyItem = Readonly<{
 export type ReplyContext = Readonly<{
   // The user's latest message, or the offer it answered, asked for a reply.
   asked: boolean;
-  held: boolean;
   setting: PrUpdates;
   viewer: string;
   repo: string;
@@ -78,9 +77,9 @@ export function planReply(item: ReplyItem, f: ThreadFacts, c: ReplyContext): Rep
   }
   if (item.resolve === true && commit === '')
     return fix('resolving needs the commit that fixed it');
-  const block = c.held ? 'the user held off replying' : unaskedBlock(f, c);
-  // A request outranks a hold for the reply, as "push it" does. Resolving
-  // follows the setting alone, asked or not: a person resolves their own thread.
+  const block = unaskedBlock(f, c);
+  // Resolving follows the setting alone, asked or not: a person resolves their
+  // own thread.
   if (!c.asked && block !== null) return { refuse: block, ask: true };
   const resolve =
     item.resolve === true &&

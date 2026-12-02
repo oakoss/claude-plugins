@@ -24,17 +24,10 @@ import {
   type NextOf,
   type Output,
 } from '../state/engine';
-import { held, runningLeg, state } from '../state/gate-state';
+import { runningLeg, state } from '../state/gate-state';
 import { keep } from '../state/keep';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
-import {
-  ASKED_FOR,
-  judgeGh,
-  permitted,
-  type GhConsent,
-  type Used,
-  RELEASE_ASK,
-} from './gh-verdict';
+import { ASKED_FOR, judgeGh, permitted, type GhConsent } from './gh-verdict';
 import { firstLine, messageOf, pushedRefs, remoteRefs, repoAt, type Refs, type Repo } from './git';
 import { mcpAction, shownCall } from './github';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, prUpdatesInForce, SUBAGENT } from './judge';
@@ -49,22 +42,6 @@ import {
 
 type GithubHook = MatchedHook<'tool.call', { tool: RegExp }>;
 
-// What a merge that ran under a standing ask fulfils ends that ask.
-function spend(used: Used | undefined): void {
-  if (used === undefined) return;
-  const done = new Set([...used.ready, ...(used.release ? [RELEASE_ASK] : [])]);
-  state.standing = {
-    ready: state.standing.ready.filter((n) => !done.has(n)),
-    release: used.release ? null : state.standing.release,
-    main: state.standing.main.filter((n) => !done.has(n)),
-  };
-}
-
-function pointedNow(): readonly string[] {
-  const { named, answer, unplaced } = state.message.pointed;
-  return unplaced ? named : [...new Set([...named, ...answer])];
-}
-
 // A GitHub MCP tool is judged as the gh command it stands for would be.
 export async function onGithubTool(
   $: $,
@@ -77,13 +54,11 @@ export async function onGithubTool(
   const message = state.messages;
   const shown = shownCall(e.tool, e);
   const gh = await judgeGh(shown, [action], ghConsent(state.message.grant), ghLookups($));
-  if ('deny' in gh) return deny(gh.deny, gh.step);
+  if ('deny' in gh) return deny(gh.deny);
   const stale = overtaken(message, next.signal, 'call');
   if (stale !== null) return stale;
   const r = await next(e);
   if (r.deny !== undefined) return r;
-  // A merge that failed fulfilled nothing, so its ask stands.
-  if (r.isError !== true) spend(gh.used);
   const notes = [...unaskedNotes($, gh.ran), ...(gh.notes ?? [])];
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
@@ -169,17 +144,11 @@ export async function onBash(
 
 // The consent a GitHub call is judged against.
 function ghConsent(grant: Grant): GhConsent {
-  return {
-    grant,
-    held: held(),
-    unread: state.message.unread,
-    pointed: pointedNow(),
-    standing: state.standing,
-  };
+  return { grant, unread: state.message.unread };
 }
 
 function pushConsent(command: string): PushConsent {
-  return () => ({ held: held(), unread: state.message.unread, shown: quote(command) });
+  return () => ({ unread: state.message.unread, shown: quote(command) });
 }
 
 async function judgeBash(
@@ -210,14 +179,7 @@ async function judgeBash(
       );
     }
     const gh = await judgeGh(quote(e.command), actions, ghConsent(granted), ghLookups($));
-    if ('deny' in gh) return deny(gh.deny, gh.step);
-    // Only a merge that succeeded ends a standing ask, and a filter's status hides that.
-    const standing = gh.used !== undefined && (gh.used.ready.length > 0 || gh.used.release);
-    if (standing && reading.endsInFilter) {
-      return deny(
-        `this merge would end the user's standing ask to merge once ready, which only a merge that succeeded ends, and the pipe at its end reports the filter's exit status, not gh's, so nothing ran. Run it without the pipe. The command: ${quote(e.command)}`,
-      );
-    }
+    if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
     if (reading.aliasCalls.length > 0) {
@@ -234,7 +196,6 @@ async function judgeBash(
     const stackPush = actions.some((a) => a.kind === 'stack');
     const checked = rewrite === 'alone' ? 'history' : stackPush ? 'push' : 'unchecked';
     const ran = await watch($, await ensureRoot($), e, next, checked, granted, since, gh.ran);
-    if (ran.deny === undefined && ran.isError !== true) spend(gh.used);
     const notes = gh.notes ?? [];
     const r =
       notes.length === 0 || ran.deny !== undefined
@@ -284,7 +245,7 @@ async function judgeBash(
       granted,
       prUpdating($),
     );
-    if ('deny' in verdict) return deny(verdict.deny, verdict.step);
+    if ('deny' in verdict) return deny(verdict.deny);
     const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
     if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
@@ -338,16 +299,14 @@ function prUpdating($: $): PrUpdating {
 
 // Told to the agent, so the step is never silent. Worded as having run, not
 // succeeded: the command may still fail.
-function ranUnasked($: $, { step, ladder, ready, prUpdate }: Unasked): string {
+function ranUnasked($: $, { step, ladder, prUpdate }: Unasked): string {
   const line =
     prUpdate !== undefined
       ? `review-cycle: ran a push of ${prUpdate.branches.map((b) => `\`${b}\``).join(', ')} to #${prUpdate.pull} without asking, since the prUpdates setting is ${prUpdate.setting} (${where(prUpdate.source)}) and #${prUpdate.pull} is the user's own open pull request. If git rejects it, stop and tell the user rather than force it.`
-      : ready === undefined
-        ? `review-cycle: ran ${ASKED_FOR[step]} without asking, since the stop-before setting is ${ladder.stopBefore} (${where(ladder.source)}).`
-        : `review-cycle: ran ${ASKED_FOR[step]} now, though the user asked for it once the pull request is ready: ${ready}.`;
+      : `review-cycle: ran ${ASKED_FOR[step]} without asking, since the stop-before setting is ${ladder.stopBefore} (${where(ladder.source)}).`;
   // A step the setting lets through repeats a choice the user made once; a
   // push to a pull request already open is shown whatever the notice says.
-  if (ready !== undefined || prUpdate !== undefined || state.unaskedNotice) $.ui.log(line);
+  if (prUpdate !== undefined || state.unaskedNotice) $.ui.log(line);
   return line;
 }
 
@@ -412,7 +371,7 @@ async function watch(
       if (pushed.length > 0 && !covers(granted, 'push') && !judged) {
         const ladder = await ladderOf($);
         notes.push(
-          permitted(granted, ladder, held()).push
+          permitted(granted, ladder).push
             ? ranUnasked($, { step: 'push', ladder })
             : `review-cycle: this command pushed to ${pushed.map((p) => p.name).join(', ')} without the user asking for a push. Tell the user.`,
         );
