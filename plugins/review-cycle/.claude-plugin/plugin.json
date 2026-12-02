@@ -22,7 +22,7 @@
     "publish": {
       "type": "string",
       "title": "Publish gate",
-      "description": "on: stop at the step set in Stop before, and ask before a push to the default branch, a tag push and a comment on GitHub. off: only a release, a force push, a remote delete and a merge with --admin still need you. follow: take Review gate's value. Only you can change this, here in /config.",
+      "description": "follow: take Review gate's value. on: stop at the step set in Stop before, and ask before a push to the default branch, a tag push and a comment on GitHub. off: only a release, a force push, a remote delete and a merge with --admin still need you. Only you can change this, here in /config.",
       "options": ["follow", "on", "off"],
       "default": "follow"
     },
