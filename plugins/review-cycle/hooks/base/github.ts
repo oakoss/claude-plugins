@@ -50,7 +50,8 @@ export type GhAction =
   | { kind: 'release'; tag: string | null }
   | { kind: 'push'; ref: PushRef }
   // Content written on GitHub itself, past every review: always refused.
-  | { kind: 'unreviewed'; why: string }
+  // `ref`: the branch it commits to, judged as a push with the Review gate off.
+  | { kind: 'unreviewed'; why: string; ref: PushRef }
   // github/gh-stack: `push`, `sync` and `submit` push every active branch of
   // the stack with a per-branch lease; `submit` and `link` also open pull
   // requests; `merge` merges every unmerged layer of stack `target`, or pull
@@ -219,8 +220,12 @@ function pushRef(
   return { branch, repo };
 }
 
-// A file committed on GitHub, which no reviewer sees.
-const FILE_WRITE: GhAction = { kind: 'unreviewed', why: 'it commits files on GitHub directly' };
+// A file committed on GitHub, which no reviewer sees, to the branch `ref` names.
+const FILES_WHY = 'it commits files on GitHub directly';
+const fileWrite = (ref: PushRef): GhAction => ({ kind: 'unreviewed', why: FILES_WHY, ref });
+const UNNAMED_BRANCH = asking('the branch it commits to is not written out', false, {
+  unknown: true,
+});
 
 // What a REST write to `repos/<owner>/<repo>/<path>` is on the ladder.
 function restAction(
@@ -283,7 +288,12 @@ function restAction(
   if (/^(pulls|issues)\/[^/]+\/comments(\/|$)|^(pulls|issues)\/comments(\/|$)/.test(path)) {
     return { kind: 'comment' };
   }
-  if (path.startsWith('contents/')) return FILE_WRITE;
+  // With no branch named, the contents API commits to the default branch.
+  if (path.startsWith('contents/')) {
+    return fileWrite(
+      pushRef(field('branch'), 'it commits to the default branch', repo, where, true),
+    );
+  }
   if (path === 'merges') return push(field('base'), 'its base branch is not written out');
   if (path === 'merge-upstream') {
     return push(field('branch'), 'the branch it updates is not written out');
@@ -366,7 +376,7 @@ const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
   ),
   addPullRequestReviewThreadReply: { kind: 'comment', thread: 'reply' },
   resolveReviewThread: { kind: 'comment', thread: 'resolve' },
-  createCommitOnBranch: FILE_WRITE,
+  createCommitOnBranch: fileWrite(UNNAMED_BRANCH),
   ...Object.fromEntries(
     ['createLinkedBranch', 'createRef', 'updateRef', 'updateRefs', 'deleteRef', 'mergeBranch'].map(
       (name) => [name, 'ref' as const],
@@ -601,7 +611,11 @@ export function mcpAction(tool: string, input: Record<string, unknown>): GhActio
     }
     return { kind: 'push', ref: { head: [number, '--repo', repo] } };
   }
-  if (name !== 'create_branch' && MCP_PUSH.has(name)) return FILE_WRITE;
+  if (name !== 'create_branch' && MCP_PUSH.has(name)) {
+    const branch = text(input.branch);
+    const named = branch !== null && branch !== '' && repo !== null;
+    return fileWrite(named ? { branch, repo } : UNNAMED_BRANCH);
+  }
   // Marking a draft ready for review is the pull request step; other edits are not.
   if (name === 'update_pull_request') {
     return input.draft === false || input.draft === 'false' ? { kind: 'pr' } : null;

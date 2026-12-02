@@ -206,10 +206,14 @@ describe('with the Review gate off and the Publish gate on', () => {
       expect(kept?.value.reviews).toHaveLength(1);
     },
   );
-  test('a contents-API write the user asked for runs', opts, async ($, on) => {
+  test('a contents-API write is a push: refused unasked, run once asked', opts, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    await asked($, ASK.push);
     const write = 'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x -f message=m';
+    await say($, 'fix the parser');
+    const r = await bash($, write);
+    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'no reviewer sees')).toBe(false);
+    await asked($, ASK.push);
     expect(ran(await bash($, write))).toBe(true);
   });
   test('gh stack sync is not refused for review', opts, async ($, on) => {

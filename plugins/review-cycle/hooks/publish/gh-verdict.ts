@@ -507,7 +507,11 @@ export async function judgeGh(
   // under the grant that covered the stack.
   const queue: { action: GhAction; granted?: Grant }[] = actions.map((action) => ({ action }));
   for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-    const { action } = item;
+    // With the Review gate off, a file committed on GitHub is a push to its branch.
+    const action: GhAction =
+      item.action.kind === 'unreviewed' && !lookups.reviewOn
+        ? { kind: 'push', ref: item.action.ref }
+        : item.action;
     const granted = item.granted ?? asked;
     const may = permitted(granted, ladder);
     switch (action.kind) {
@@ -517,7 +521,6 @@ export async function judgeGh(
         break;
       }
       case 'unreviewed': {
-        if (!lookups.reviewOn) break;
         return {
           deny: `${action.why}, so no reviewer sees what it publishes, and nothing ran. Make the change here, run \`/review-cycle:review\`, and push it with git. The command: ${shown}`,
         };
