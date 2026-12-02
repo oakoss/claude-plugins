@@ -6,14 +6,8 @@
 // loosens it without passing through `config.set`. Any JSON file counts,
 // because a settings file can be passed with `--settings` under any name.
 
-import { programName, runsLanguage, SHELL_RUNNERS, SHELLS } from '../shell/programs';
-import {
-  assignmentName,
-  parse,
-  type ShellAliases,
-  type Statement,
-  type Word,
-} from '../shell/shell';
+import { programName, runsLanguage, SHELL_RUNNERS, SHELLS } from './shell/programs';
+import { assignmentName, parse, type ShellAliases, type Statement, type Word } from './shell/shell';
 
 const PLUGIN = /^review-cycle(@|$)/;
 const SWITCHES = ['enabledPlugins', 'pluginConfigs'] as const;

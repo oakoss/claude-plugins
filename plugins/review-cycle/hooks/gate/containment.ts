@@ -1,8 +1,8 @@
 // What a running reviewer is to leave as it found it, and what the gate tells
 // it and the status tool when something moved. The reads take a `Git` the hook
-// supplies, as git.ts does; the rest is pure.
+// supplies, as base/git.ts does; the rest is pure.
 
-import { firstLine, sha, worktreeTree, type Git } from './git';
+import { firstLine, sha, worktreeTree, type Git } from '../base/git';
 
 // HEAD's commit and branch, the staged entries, the working tree and the local
 // and worktree config. null marks a part git could not read.

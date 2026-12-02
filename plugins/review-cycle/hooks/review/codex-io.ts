@@ -1,7 +1,7 @@
 import type { MatchedHook } from 'claude-code';
 
-import { messageOf } from '../gate/git';
-import type { $, Input, NextOf, Output } from '../state/engine';
+import type { $, Input, NextOf, Output } from '../base/engine';
+import { messageOf } from '../base/git';
 import { state } from '../state/gate-state';
 import { codexCommand, configuredEffort, EFFORTS, isEffort } from './codex-command';
 import { type CodexTokens, codexTokens, readCodexLog } from './codex-log';

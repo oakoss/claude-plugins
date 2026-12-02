@@ -2,11 +2,12 @@
 // the refusals when they may not. Pure: what it needs from gh or the settings
 // comes through `GhLookups`, which judge.ts builds.
 
+import type { Lookup } from '../base/engine';
+import type { GhAction, PushRef, Unlookable } from '../base/github';
+import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep, type UnreadOffer } from '../consent/consent';
 import { asks, type Ladder, type Step } from '../consent/ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
-import { type MergeSet, mergeSet, type readStack } from '../shell/stack';
-import type { GhAction, PushRef, Unlookable } from './github';
 import type { Coverage } from './push-coverage';
 import {
   askingReason,
@@ -28,12 +29,6 @@ import {
 export type InForce = Ladder & { unreadable?: string; retired?: string };
 // A step that runs without the user asking for it directly, by the ladder.
 export type Unasked = { step: Step; ladder: Ladder };
-
-// What a gh read printed, or why the step asks instead; `slow` when gh never
-// answered, so running the step again may get through.
-export type Lookup =
-  | { out: string; asks?: never; slow?: never }
-  | { asks: string; out?: never; slow?: true };
 
 export type PullRequest = { cross: boolean; repo: string; branch: string };
 

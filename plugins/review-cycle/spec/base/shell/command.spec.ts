@@ -5,7 +5,7 @@ import {
   committingAlias,
   readCommand,
   shownCommand,
-} from '../../hooks/shell/command';
+} from '../../../hooks/base/shell/command';
 import {
   aliasScript,
   aliasShell,
@@ -13,7 +13,7 @@ import {
   parseShellAliases,
   readAliases,
   type ShellAliases,
-} from '../../hooks/shell/shell';
+} from '../../../hooks/base/shell/shell';
 
 const classify = (c: string, a?: ShellAliases) => readCommand(c, a).classification;
 const ghActions = (c: string, a?: ShellAliases) => readCommand(c, a).gh;

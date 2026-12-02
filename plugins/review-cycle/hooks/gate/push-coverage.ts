@@ -2,9 +2,6 @@
 // when the branch changed it since it left the default branch, and is covered
 // when a review saw that content or the destination already holds it.
 
-import { describeUncovered, EMPTY_TREE, uncoveredOf, type Review } from '../review/witness';
-import type { PushSpec } from '../shell/git-args';
-import { remoteTips, stackPushed, type LeaseIo } from '../shell/stack';
 import {
   basesWith,
   coverageAt,
@@ -13,7 +10,10 @@ import {
   reviewablePaths,
   sha,
   type Git,
-} from './git';
+} from '../base/git';
+import type { PushSpec } from '../base/shell/git-args';
+import { remoteTips, stackPushed, type LeaseIo } from '../base/shell/stack';
+import { describeUncovered, EMPTY_TREE, uncoveredOf, type Review } from '../review/witness';
 import { NO_DEFAULT_BRANCH, pushTargets } from './push-judge';
 
 export const REVIEW_FIRST =

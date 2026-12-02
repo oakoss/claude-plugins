@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
+import type { Lookup } from '../../hooks/base/engine';
+import type { GhAction } from '../../hooks/base/github';
+import type { StackRead } from '../../hooks/base/shell/stack';
 import { NO_GRANT, type Grant } from '../../hooks/consent/consent';
 import { grantOf } from '../../hooks/consent/exact';
 import type { StopBefore } from '../../hooks/consent/ladder';
@@ -10,10 +13,7 @@ import {
   parsePullRequest,
   type GhLookups,
   type InForce,
-  type Lookup,
 } from '../../hooks/gate/gh-verdict';
-import type { GhAction } from '../../hooks/gate/github';
-import type { StackRead } from '../../hooks/shell/stack';
 
 type StackLookup = (n: number) => StackRead | { asks: string; slow?: true };
 

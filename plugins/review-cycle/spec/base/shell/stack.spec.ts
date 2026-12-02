@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Lookup } from '../../hooks/gate/gh-verdict';
+import type { Lookup } from '../../../hooks/base/engine';
 import {
   anonymized,
   type LeaseIo,
@@ -12,7 +12,7 @@ import {
   stackHeads,
   stackLease,
   stackOf,
-} from '../../hooks/shell/stack';
+} from '../../../hooks/base/shell/stack';
 
 // Stack #4 as `GET repos/{o}/{r}/stacks/4` answered in the 2026-10-18 spike
 // (oakoss/stack-spike-2), trimmed: #1 merged, then #2 and #3.

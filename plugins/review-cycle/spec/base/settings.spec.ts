@@ -6,7 +6,7 @@ import {
   marketplaceOf,
   namesSwitch,
   touchesGate,
-} from '../../hooks/consent/settings';
+} from '../../hooks/base/settings';
 
 const on = JSON.stringify({ enabledPlugins: { 'review-cycle@oakoss': true, 'x@y': true } });
 

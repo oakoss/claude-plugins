@@ -2,7 +2,7 @@
 // already open, apart from how far `stopBefore` lets new work go. Pure, but for
 // the GitHub reads a caller passes in.
 
-import type { Lookup } from '../gate/gh-verdict';
+import type { Lookup } from '../base/engine';
 import type { DryRunRef } from '../gate/push-verdict';
 
 // Ordered: each value allows what the ones before it do.

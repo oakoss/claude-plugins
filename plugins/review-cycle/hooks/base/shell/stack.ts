@@ -1,7 +1,7 @@
 // github/gh-stack: what `gh stack merge <n>` merges, and when its own leased
 // pushes may run. gate/judge.ts passes in the reads.
 
-import type { Lookup } from '../gate/gh-verdict';
+import type { Lookup } from '../engine';
 
 // `stack`: `GET repos/{o}/{r}/stacks/<n>`, one stack. `pr`: `GET
 // repos/{o}/{r}/stacks?pull_request=<n>`, the stacks holding that pull request.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { readCommand } from '../../hooks/shell/command';
+import { readCommand } from '../../../hooks/base/shell/command';
 
 const kinds = (command: string) => readCommand(command).gh.map((a) => a.kind);
 

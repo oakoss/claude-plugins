@@ -1,7 +1,7 @@
 import type { HookFor } from 'claude-code';
 
-import { reviewablePaths, reviewBase, worktreeTree } from '../gate/git';
-import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
+import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
+import { reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { drop, LEG_BUDGET_MS, state, type Leg } from '../state/gate-state';
 import { nudgeReview } from './nudge-io';
 import { storeReview } from './stored-reviews-io';

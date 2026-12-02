@@ -1,18 +1,7 @@
 import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
-import { deny } from '../consent/refusal';
-import {
-  applyEdit,
-  isJsonPath,
-  isStorePath,
-  marketplaceOf,
-  namesSwitch,
-  touchesGate,
-} from '../consent/settings';
-import { insideRepo } from '../gate/containment';
-import { messageOf, reviewablePaths, worktreeTree, type Repo } from '../gate/git';
-import { loadShellAliases } from '../shell/aliases-io';
-import { readCommand } from '../shell/command';
+import { insideRepo } from '../../gate/containment';
+import { runningLeg, state } from '../../state/gate-state';
 import {
   currentText,
   ensureRoot,
@@ -21,8 +10,19 @@ import {
   type Input,
   type NextOf,
   type Output,
-} from '../state/engine';
-import { runningLeg, state } from '../state/gate-state';
+} from '../engine';
+import { messageOf, reviewablePaths, worktreeTree, type Repo } from '../git';
+import { deny } from '../refusal';
+import {
+  applyEdit,
+  isJsonPath,
+  isStorePath,
+  marketplaceOf,
+  namesSwitch,
+  touchesGate,
+} from '../settings';
+import { loadShellAliases } from '../shell/aliases-io';
+import { readCommand } from '../shell/command';
 import { editsSkipped, mayWrite, measureEdits } from './edits';
 
 export type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;

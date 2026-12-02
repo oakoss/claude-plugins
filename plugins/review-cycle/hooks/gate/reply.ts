@@ -1,9 +1,9 @@
 import type { MatchedHook } from 'claude-code';
 
+import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../base/engine';
+import { firstLine, messageOf } from '../base/git';
 import { offerQuestion, UNLED } from '../consent/offers';
-import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../state/engine';
 import { state } from '../state/gate-state';
-import { firstLine, messageOf } from './git';
 import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
 import {
   MAX_REPLIES,

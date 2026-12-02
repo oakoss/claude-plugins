@@ -1,8 +1,9 @@
 // Reading and recording the findings ledger against the plugin's store. The
 // store and the working tree come in as parameters, so this runs under plain
-// tests; `storeOf` in state/engine.ts binds the store to `$`.
+// tests; `storeOf` in base/engine.ts binds the store to `$`.
 
-import { firstLine, worktreeTree, type Git } from '../gate/git';
+import { firstLine, worktreeTree, type Git } from '../base/git';
+import type { Store } from '../base/store';
 import {
   blobsOf,
   classesOf,
@@ -20,13 +21,6 @@ import {
   updatedOf,
   type Recording,
 } from './ledger';
-
-export type Store = {
-  get: (key: string) => Promise<unknown>;
-  set: (key: string, value: unknown) => Promise<void>;
-  keys: () => Promise<string[]>;
-  delete: (key: string) => Promise<void>;
-};
 
 // Each path's blob in the working tree as it stands, keyed by path.
 export type Blobs = (paths: string[]) => Promise<Map<string, string>>;

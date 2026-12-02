@@ -12,7 +12,7 @@ import {
   reviewerChanges,
   say,
   type World,
-} from '../fixtures';
+} from '../../fixtures';
 
 describe('the switch in settings files', () => {
   const SETTINGS = '/Users/tester/.claude/settings.json';

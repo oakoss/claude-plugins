@@ -1,10 +1,5 @@
 import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 
-import { covers, UNGRANTED } from './consent/consent';
-import { retiredOf, stopBeforeOf, where } from './consent/ladder';
-import { OFFER_STEPS } from './consent/offers';
-import { prUpdatesOf } from './consent/pr-updates';
-import { onOffer, onPromptSubmit } from './consent/prompt';
 import {
   onBashEdits,
   onEdit,
@@ -16,9 +11,17 @@ import {
   onWrite,
   onWriteContained,
   onWriteError,
-} from './edits/hooks';
-import { onBash, onBashError, onGithubTool, onGithubToolError } from './gate/bash';
-import { permitted } from './gate/gh-verdict';
+} from './base/edits/hooks';
+import {
+  ensureRoot,
+  gitOf,
+  storeOf,
+  within,
+  type $,
+  type Input,
+  type NextOf,
+  type Output,
+} from './base/engine';
 import {
   coverageOf,
   headOf,
@@ -26,8 +29,16 @@ import {
   reviewBaseRead,
   snapshotOf,
   worktreeTree,
-} from './gate/git';
-import { MCP_GITHUB } from './gate/github';
+} from './base/git';
+import { MCP_GITHUB } from './base/github';
+import { readOwnAliases } from './base/shell/aliases-io';
+import { covers, UNGRANTED } from './consent/consent';
+import { retiredOf, stopBeforeOf, where } from './consent/ladder';
+import { OFFER_STEPS } from './consent/offers';
+import { prUpdatesOf } from './consent/pr-updates';
+import { onOffer, onPromptSubmit } from './consent/prompt';
+import { onBash, onBashError, onGithubTool, onGithubToolError } from './gate/bash';
+import { permitted } from './gate/gh-verdict';
 import { ladderOf, prUpdatesInForce } from './gate/judge';
 import { onReply, onThreads, registerReply } from './gate/reply';
 import { onLedger, onLedgerRecord, registerLedger } from './ledger/tools';
@@ -43,17 +54,6 @@ import { isSpend, NO_SPEND, spentWith } from './review/spend';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { uncoveredOf } from './review/witness';
-import { readOwnAliases } from './shell/aliases-io';
-import {
-  ensureRoot,
-  gitOf,
-  storeOf,
-  within,
-  type $,
-  type Input,
-  type NextOf,
-  type Output,
-} from './state/engine';
 import { state } from './state/gate-state';
 import { clearOffGate, keep, recallOnce } from './state/keep';
 

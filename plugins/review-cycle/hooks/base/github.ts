@@ -1,7 +1,7 @@
 // What a GitHub write is on the stop-before ladder, read from a `gh api` call
 // or a GitHub MCP tool call. Pure: no `$`, no I/O.
 
-import type { Word } from '../shell/shell';
+import type { Word } from './shell/shell';
 
 // Where a gh write runs: `elsewhere` when something outside its words picks
 // the repository, `beside` when another step in the command may.

@@ -1,8 +1,8 @@
 import type { HookFor, MatchedHook } from 'claude-code';
 
-import { worktreeTree } from '../gate/git';
+import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
+import { worktreeTree } from '../base/git';
 import { reminderFor } from '../review/nudge-io';
-import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
 import { HUMAN, state } from '../state/gate-state';
 import { recallOnce } from '../state/keep';
 import { mandateAfter } from './exact';

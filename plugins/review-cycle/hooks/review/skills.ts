@@ -1,6 +1,6 @@
 import type { HookFor, MatchedHook } from 'claude-code';
 
-import type { $, Input, NextOf, Output } from '../state/engine';
+import type { $, Input, NextOf, Output } from '../base/engine';
 import { state } from '../state/gate-state';
 import { keep } from '../state/keep';
 import { isReviewSkill, resumed } from '../state/resume';

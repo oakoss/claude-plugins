@@ -1,15 +1,6 @@
 import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
-import { covers, type Grant } from '../consent/consent';
-import { where } from '../consent/ladder';
-import { OPEN_PULL_FIELDS } from '../consent/pr-updates';
-import { deny } from '../consent/refusal';
-import { marketplaceOf } from '../consent/settings';
-import { SWITCHED_BY_USER, withNote, type BashHook } from '../edits/hooks';
-import { recordRounds, roundsOf } from '../review/rounds';
-import { loadShellAliases } from '../shell/aliases-io';
-import { committingAlias, readCommand, shownCommand } from '../shell/command';
-import type { Finishes } from '../shell/git-args';
+import { SWITCHED_BY_USER, withNote, type BashHook } from '../base/edits/hooks';
 import {
   ensureRoot,
   ghRead,
@@ -23,13 +14,30 @@ import {
   type Input,
   type NextOf,
   type Output,
-} from '../state/engine';
+} from '../base/engine';
+import {
+  firstLine,
+  messageOf,
+  pushedRefs,
+  remoteRefs,
+  repoAt,
+  type Refs,
+  type Repo,
+} from '../base/git';
+import { mcpAction, shownCall } from '../base/github';
+import { deny } from '../base/refusal';
+import { marketplaceOf } from '../base/settings';
+import { loadShellAliases } from '../base/shell/aliases-io';
+import { committingAlias, readCommand, shownCommand } from '../base/shell/command';
+import type { Finishes } from '../base/shell/git-args';
+import { covers, type Grant } from '../consent/consent';
+import { where } from '../consent/ladder';
+import { OPEN_PULL_FIELDS } from '../consent/pr-updates';
+import { recordRounds, roundsOf } from '../review/rounds';
 import { runningLeg, state } from '../state/gate-state';
 import { keep } from '../state/keep';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
 import { ASKED_FOR, judgeGh, permitted, type GhConsent } from './gh-verdict';
-import { firstLine, messageOf, pushedRefs, remoteRefs, repoAt, type Refs, type Repo } from './git';
-import { mcpAction, shownCall } from './github';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, prUpdatesInForce, SUBAGENT } from './judge';
 import { gitPushUnreviewed, pushedUnreviewed } from './push-coverage';
 import {

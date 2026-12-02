@@ -1,7 +1,7 @@
-import { heldTrees, messageOf, type Repo } from '../gate/git';
-import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../state/engine';
+import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
+import { heldTrees, messageOf, type Repo } from '../base/git';
+import { entryName } from '../base/journal';
 import { state } from '../state/gate-state';
-import { entryName } from '../state/journal';
 import { readReviews, recordReview } from './stored-reviews';
 import type { Review } from './witness';
 

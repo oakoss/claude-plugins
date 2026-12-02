@@ -5,7 +5,7 @@
 // The working tree is compared around the command; `mayWrite` only picks the
 // commands worth measuring, so a false yes costs time, not accuracy.
 
-import { messageOf } from '../gate/git';
+import { messageOf } from '../git';
 import { basename, BUILTIN_RUNNERS, every, interprets, KEYWORDS } from '../shell/command';
 import { programName } from '../shell/programs';
 import {

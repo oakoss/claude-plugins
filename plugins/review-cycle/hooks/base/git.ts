@@ -1,5 +1,5 @@
 // Git reads the gate makes, through a `Git` the hook supplies (`gitOf` in
-// state/engine.ts), so they run under plain tests.
+// engine.ts), so they run under plain tests.
 
 import {
   CONFIG_PATH,

@@ -13,7 +13,7 @@ import {
   snapshotOf,
   worktreeTree,
   type Git,
-} from '../../hooks/gate/git';
+} from '../../hooks/base/git';
 import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/review/witness';
 
 // Real git in a scratch repository, so the trees and paths the gate compares

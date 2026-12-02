@@ -1,4 +1,17 @@
 import {
+  currentText,
+  ensureRoot,
+  ghRead,
+  gitOf,
+  MERGE_LOOKUP_MS,
+  run,
+  within,
+  type $,
+} from '../base/engine';
+import { firstLine, messageOf, type Repo } from '../base/git';
+import { deny } from '../base/refusal';
+import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
+import {
   configured,
   STRICTEST,
   effective,
@@ -14,21 +27,8 @@ import {
   type PrUpdates,
   type PrUpdatesInForce,
 } from '../consent/pr-updates';
-import { deny } from '../consent/refusal';
-import { type LeaseIo, readStack, stackLease } from '../shell/stack';
-import {
-  currentText,
-  ensureRoot,
-  ghRead,
-  gitOf,
-  MERGE_LOOKUP_MS,
-  run,
-  within,
-  type $,
-} from '../state/engine';
 import { state } from '../state/gate-state';
 import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
-import { firstLine, messageOf, type Repo } from './git';
 import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
 
 // Why a judged call does not run after all: a newer message than the one its

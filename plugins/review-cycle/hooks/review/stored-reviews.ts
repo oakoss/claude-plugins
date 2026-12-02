@@ -1,9 +1,9 @@
 // Counted reviews, kept per worktree so a later session's commit can rest on a
-// review an earlier session ran. Pure; `storeOf` in state/engine.ts binds the store.
+// review an earlier session ran. Pure; `storeOf` in base/engine.ts binds the store.
 
+import { prune, readJournal, writeEntry } from '../base/journal';
+import type { Store } from '../base/store';
 import { hashOf } from '../ledger/ledger';
-import type { Store } from '../ledger/ledger-store';
-import { prune, readJournal, writeEntry } from '../state/journal';
 import type { Review } from './witness';
 
 export const KEPT = 100;

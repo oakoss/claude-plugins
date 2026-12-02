@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { MCP_GITHUB, mcpAction, shownCall, type GhAction } from '../../hooks/gate/github';
-import { readCommand } from '../../hooks/shell/command';
+import { MCP_GITHUB, mcpAction, shownCall, type GhAction } from '../../hooks/base/github';
+import { readCommand } from '../../hooks/base/shell/command';
 
 const ghActions = (command: string) => readCommand(command).gh;
 const kinds = (command: string) => ghActions(command).map((a) => a.kind);

@@ -1,6 +1,6 @@
-import { firstLine } from '../gate/git';
-import type { $ } from '../state/engine';
-import { state } from '../state/gate-state';
+import { state } from '../../state/gate-state';
+import type { $ } from '../engine';
+import { firstLine } from '../git';
 import { aliasScript, aliasShell, parseShellAliases, readAliases } from './shell';
 
 // Claude Code writes its shell snapshot only once the session's first Bash

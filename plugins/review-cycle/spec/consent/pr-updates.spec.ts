@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import type { Lookup } from '../../hooks/base/engine';
 import {
   configuredPrUpdates,
   effectivePrUpdates,
@@ -7,7 +8,6 @@ import {
   prUpdatesOf,
   type PrReads,
 } from '../../hooks/consent/pr-updates';
-import type { Lookup } from '../../hooks/gate/gh-verdict';
 import type { DryRunRef } from '../../hooks/gate/push-verdict';
 
 const URL = 'git@github.com:oakoss/oakterm.git';

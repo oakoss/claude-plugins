@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { bash, denied, fakeWorld, ran, say } from '../fixtures';
+import { bash, denied, fakeWorld, ran, say } from '../../fixtures';
 
 describe('aliases', () => {
   test('an alias that commits is refused', async ($, on) => {

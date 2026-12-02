@@ -2,7 +2,7 @@
 // no `$`, no I/O. A package script (`pnpm release`, `npm run publish`) runs
 // whatever it holds, so it is not read.
 
-import type { GhAction } from '../gate/github';
+import type { GhAction } from '../github';
 import { programName } from './programs';
 import type { Word } from './shell';
 

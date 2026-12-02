@@ -1,8 +1,8 @@
 // Whether the user's request covers a push the gate is judging. Pure.
 
+import type { PushSpec } from '../base/shell/git-args';
 import { covers, type Grant, type PushLevel } from '../consent/consent';
 import { pushQuestion, UNLED, type PushTarget } from '../consent/offers';
-import type { PushSpec } from '../shell/git-args';
 
 export type Needed = Exclude<PushLevel, 'none'>;
 

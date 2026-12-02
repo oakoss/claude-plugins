@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { pushedRefs, remoteRefs, type Git } from '../../hooks/gate/git';
+import { pushedRefs, remoteRefs, type Git } from '../../hooks/base/git';
 
 // Real git in scratch repositories, so the reflog messages the gate reads are
 // git's own rather than a fake's. The user's config is kept out, and identity

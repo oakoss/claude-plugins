@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
+import { readCommand } from '../../hooks/base/shell/command';
+import type { PushSpec } from '../../hooks/base/shell/git-args';
 import { NO_GRANT, type PushLevel } from '../../hooks/consent/consent';
 import {
   askingReason,
@@ -13,8 +15,6 @@ import {
   unnamedTarget,
   type DefaultBranch,
 } from '../../hooks/gate/push-verdict';
-import { readCommand } from '../../hooks/shell/command';
-import type { PushSpec } from '../../hooks/shell/git-args';
 
 function specOf(command: string): PushSpec {
   const c = readCommand(command).classification;

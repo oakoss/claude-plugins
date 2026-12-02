@@ -1,11 +1,16 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import type { Lookup } from '../gate/gh-verdict';
-import { firstLine, messageOf, repoAt, type Git, type Repo, type Run } from '../gate/git';
-import type { Store } from '../ledger/ledger-store';
-import { state } from './gate-state';
+import { state } from '../state/gate-state';
+import { firstLine, messageOf, repoAt, type Git, type Repo, type Run } from './git';
+import type { Store } from './store';
 
 export type $ = EngineInterface;
+
+// What a gh read printed, or why the step asks instead; `slow` when gh never
+// answered, so running the step again may get through.
+export type Lookup =
+  | { out: string; asks?: never; slow?: never }
+  | { asks: string; out?: never; slow?: true };
 export type Input<H> = H extends ($: never, e: infer E, next: never) => unknown ? E : never;
 export type NextOf<H> = H extends ($: never, e: never, next: infer N) => unknown ? N : never;
 export type Output<H> = H extends (...args: never[]) => infer R ? Awaited<R> : never;

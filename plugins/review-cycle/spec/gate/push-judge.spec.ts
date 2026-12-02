@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
+import type { Git, Run } from '../../hooks/base/git';
+import { readCommand } from '../../hooks/base/shell/command';
+import type { PushSpec } from '../../hooks/base/shell/git-args';
 import { NO_GRANT, type Grant } from '../../hooks/consent/consent';
 import type { StopBefore } from '../../hooks/consent/ladder';
 import type { InForce } from '../../hooks/gate/gh-verdict';
-import type { Git, Run } from '../../hooks/gate/git';
 import { judgePush, LEASE, stackLayerPushed, type PushConsent } from '../../hooks/gate/push-judge';
-import { readCommand } from '../../hooks/shell/command';
-import type { PushSpec } from '../../hooks/shell/git-args';
 
 function specOf(command: string): PushSpec {
   const c = readCommand(command).classification;

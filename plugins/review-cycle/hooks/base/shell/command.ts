@@ -10,8 +10,8 @@
 // a quoted heredoc into `cat`. Handed to anything that runs code — a shell,
 // an interpreter, `xargs`, `find -exec` — it is refused.
 
-import { bashTouchesGate } from '../consent/settings';
-import { apiActions, asking, type GhAction, type GhContext, type Unlookable } from '../gate/github';
+import { apiActions, asking, type GhAction, type GhContext, type Unlookable } from '../github';
+import { bashTouchesGate } from '../settings';
 import {
   addRefusal,
   commitSpec,

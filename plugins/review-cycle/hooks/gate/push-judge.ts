@@ -2,11 +2,12 @@
 // from git comes through a `Git` runner and the setting through `ladderOf`,
 // which bash.ts passes in.
 
+import { firstLine, messageOf, type Git } from '../base/git';
+import type { PushSpec } from '../base/shell/git-args';
+import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
 import { covers, type Grant, type UnreadOffer } from '../consent/consent';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from '../consent/pr-updates';
 import { CONFIG_PATH, pushesToDefaultOf } from '../review/witness';
-import type { PushSpec } from '../shell/git-args';
-import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../shell/stack';
 import {
   askThem,
   notAsked,
@@ -14,7 +15,6 @@ import {
   type InForce,
   type Unasked as GhUnasked,
 } from './gh-verdict';
-import { firstLine, messageOf, type Git } from './git';
 import {
   askingReason,
   coveredRefusal,

@@ -1,5 +1,5 @@
-import { headOf, messageOf } from '../gate/git';
-import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../state/engine';
+import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
+import { headOf, messageOf } from '../base/git';
 import { state } from '../state/gate-state';
 import { keep } from '../state/keep';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';

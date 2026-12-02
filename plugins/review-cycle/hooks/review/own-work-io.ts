@@ -2,7 +2,7 @@
 // cycle's first round reviewed, which the skill passes, to the tree the latest
 // review was given, which the gate keeps across a reload.
 
-import { ensureRoot, gitOf, type $ } from '../state/engine';
+import { ensureRoot, gitOf, type $ } from '../base/engine';
 import { state } from '../state/gate-state';
 import { citedOf, ownWorkOf, parseRanges, type OwnWork } from './own-work';
 

@@ -1,7 +1,7 @@
 import type { MatchedHook } from 'claude-code';
 
-import { firstLine, messageOf } from '../gate/git';
-import { run, type $, type Input, type NextOf, type Output } from '../state/engine';
+import { run, type $, type Input, type NextOf, type Output } from '../base/engine';
+import { firstLine, messageOf } from '../base/git';
 import { state } from '../state/gate-state';
 import { madeByAnother, ownerOf, scratchNamed, sweep } from './sweep';
 

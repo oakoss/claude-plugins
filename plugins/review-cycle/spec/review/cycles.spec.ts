@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Store } from '../../hooks/ledger/ledger-store';
+import type { Store } from '../../hooks/base/store';
 import {
   cycleOf,
   isIncomplete,

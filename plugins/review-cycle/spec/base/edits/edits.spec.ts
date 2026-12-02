@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { editNote, editsSkipped, mayWrite, measureEdits } from '../../hooks/edits/edits';
+import { editNote, editsSkipped, mayWrite, measureEdits } from '../../../hooks/base/edits/edits';
 
 describe('mayWrite', () => {
   const yes: [string, string][] = [
