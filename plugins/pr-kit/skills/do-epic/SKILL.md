@@ -87,9 +87,9 @@ Then, for each item in the branch:
 
 1. **Claim it:** `bd update <id> --claim`, or `tm start <id>`.
 2. **Implement it** to its description's "Done when", test first where the project has tests, following the project's `AGENTS.md` or `CLAUDE.md`.
-3. **Review and commit:** invoke `/review-cycle:review` via the Skill tool. Under the job it never stops to ask: it commits a clean result, or ends with `Final state: shelved (<why>)`. The commit message ends with `Closes <id>`. Note the commit's entry in the status tool's `rounds` for the report, since the tool keeps only the last ten.
+3. **Review and commit:** invoke `/review-cycle:review` via the Skill tool. Under the job it never stops to ask: it commits a clean result, or ends with `Final state: shelved (<why>)`. The commit message ends with `Closes <id>`. Note the status tool's `roundsSinceCommit` after the commit, less the value last noted on the branch (at its previous commit or shelve, else at the status call before the branch), as the item's review rounds for the report: `rounds` records one entry per push, and a push resets the count.
 
-**Shelve** an item the review shelved, and one whose implementation cannot meet its "Done when" without a decision from the user. The tree is set aside, not lost:
+**Shelve** an item the review shelved, and one whose implementation cannot meet its "Done when" without a decision from the user, noting `roundsSinceCommit` as at a commit. The tree is set aside, not lost:
 
 ```bash
 git stash push --include-untracked -m "do-epic <id>: <why>"
@@ -150,13 +150,13 @@ Epic <id>: <N> pull requests, <M> items finished, <K> shelved
 <Each lane:>
 #<n> <title> — CI <green | failing: <check> | handed back: <why>>
   Closes: <ids>
-  Review rounds: <per commit, as noted at each commit>
+  Review rounds: <per item, as noted at each commit>
 
 <Each stack, its layers bottom up, the order they merge in:>
 Stack <number>:
   1. #<n> <title> — CI <…>
      Closes: <ids>
-     Review rounds: <per commit>
+     Review rounds: <per item>
 
 Not shipped:
   - <branch> (<ids>) — <why ship stopped>
