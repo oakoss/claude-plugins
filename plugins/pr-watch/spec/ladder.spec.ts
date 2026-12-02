@@ -14,10 +14,18 @@ describe('configured', () => {
   });
 
   test('takes a value outside the options as the earliest rung, and other plugins as none', () => {
-    expect(configured({ 'review-cycle': { options: { stopBefore: 'releases' } } })).toBe('commit');
+    expect(configured({ 'review-cycle': { options: { stopBefore: 'releases' } } })).toBe('push');
     expect(configured({ 'review-cycles': { options: { stopBefore: 'release' } } })).toBeNull();
     expect(configured({ 'review-cycle': { options: {} } })).toBeNull();
     expect(configured(null)).toBeNull();
+  });
+
+  test('reads a retired rung as review-cycle does', () => {
+    expect(configured({ 'review-cycle': { options: { stopBefore: 'never stop' } } })).toBe(
+      'release',
+    );
+    expect(configured({ 'review-cycle': { options: { stopBefore: 'commit' } } })).toBe('push');
+    expect(configured({ 'review-cycle': { options: { stopBefore: 'toString' } } })).toBe('push');
   });
 });
 
@@ -32,6 +40,8 @@ describe('loadedRung', () => {
     expect(loadedRung(rows(true, 'release'))).toBe('release');
     expect(loadedRung(rows(true))).toBe('push');
     expect(loadedRung(rows(true, 'releases'))).toBe('push');
+    expect(loadedRung(rows(true, 'never stop'))).toBe('release');
+    expect(loadedRung(rows(true, 'commit'))).toBe('push');
   });
 
   test('is null when review-cycle is not loaded or its gate is off', () => {
@@ -50,12 +60,11 @@ describe('mergesUnasked', () => {
     expect(mergesUnasked(none)).toBe(false);
     expect(mergesUnasked({ ...none, user: 'merge' })).toBe(false);
     expect(mergesUnasked({ ...none, user: 'release' })).toBe(true);
-    expect(mergesUnasked({ ...none, user: 'never stop' })).toBe(true);
   });
 
   test('the project file only stops earlier; the local file decides alone', () => {
     expect(mergesUnasked({ ...none, user: 'release', project: 'merge' })).toBe(false);
-    expect(mergesUnasked({ ...none, user: 'push', project: 'never stop' })).toBe(false);
+    expect(mergesUnasked({ ...none, user: 'push', project: 'release' })).toBe(false);
     expect(mergesUnasked({ user: 'push', project: 'merge', local: 'release' })).toBe(true);
     expect(mergesUnasked({ ...none, user: 'release', local: 'push' })).toBe(false);
   });

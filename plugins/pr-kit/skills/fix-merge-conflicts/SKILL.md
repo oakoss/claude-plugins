@@ -6,7 +6,7 @@ argument-hint: "[against <ref>]"
 
 # Fix merge conflicts
 
-Get a conflicted tree back to a buildable, staged state. This skill **stages** the resolution; it never commits, pushes, or tags — you (and your review/commit gate) own that step.
+Get a conflicted tree back to a buildable, staged state. This skill **stages** the resolution; it never commits, pushes, or tags — you (and your review gate) own that step.
 
 ## Find the conflicts
 

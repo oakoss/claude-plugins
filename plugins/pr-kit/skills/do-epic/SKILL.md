@@ -1,11 +1,11 @@
 ---
 name: do-epic
-description: Run a beads or tm epic from one message to reviewable pull requests. Plans the epic's items into branches, implements and reviews each, ships them as separate pull requests or a github/gh-stack stack, gets CI green, and ends with one report. Use when the user says "do epic <id>" or "run the epic <id>", optionally "as drafts".
+description: Run a beads or tm epic from one message to reviewable pull requests. Plans the epic's items into branches, implements and reviews each, ships them as separate pull requests or a github/gh-stack stack, gets CI green, and ends with one report. Use when the user types `/pr-kit:do-epic <id>`, optionally "as drafts"; asked in words ("do epic <id>"), tell them to type the command.
 ---
 
 # Do epic
 
-Take an epic from the user's one message to open pull requests, without asking anything until the report. The message is the consent: review-cycle's commit gate reads "do epic <id>" as a job on that epic, which lets commits, pushes and pull requests run until the user's next message holds or retracts. A merge, a release, a push to the default branch or of a tag, and a bare force push still stop at the gate, and this skill never attempts them: merging is the user's, after the report.
+Take an epic from the user's one message to open pull requests, without asking anything until the report. The typed command is the consent: review-cycle's gate starts a job on that epic only from `/pr-kit:do-epic <id>`, never from the same words typed as prose, and the job lets pushes and pull requests run until the user's next message that starts a turn. A merge, a release, a push to the default branch or of a tag, and a bare force push still stop at the gate, and this skill never attempts them: merging is the user's, after the report.
 
 Nobody answers mid-run. Every question, refusal and judgment call the job meets goes into the report, and the job moves on to the next branch it can still build.
 
@@ -13,7 +13,7 @@ Nobody answers mid-run. Every question, refusal and judgment call the job meets 
 
 Call the `mcp__review-cycle__status` tool. `stopBefore.mandate.epic` must name the epic the user asked for.
 
-- **No mandate, or another epic:** the gate did not start this job, as when the message also held a step ("do epic cpl-x, but hold off on pushing"). Stop, and ask the user to type `do epic <id>` on its own, with `as drafts` when their message asked for drafts.
+- **No mandate, or another epic:** the gate did not start this job, as when the user asked in words rather than typing the command. Stop, and ask the user to type `/pr-kit:do-epic <id>`, with `as drafts` when their message asked for drafts.
 - **No status tool:** review-cycle is not loaded, so nothing reviews or gates the job. Stop and say so.
 
 Read two choices from the user's message: the epic id, and whether pull requests open as drafts ("as drafts", "as a draft", "as draft PRs").
@@ -142,7 +142,7 @@ Done when every pull request's checks are green, or fix-ci handed it back and th
 
 ## 6. Report
 
-End with the report, then stop. The job is still running; it ends at the user's next message that holds or retracts.
+End with the report, then stop. The job is still running; it ends at the user's next message that starts a turn.
 
 ```text
 Epic <id>: <N> pull requests, <M> items finished, <K> shelved

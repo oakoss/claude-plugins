@@ -129,7 +129,7 @@ describe('fix-ci: the push question', () => {
   });
   test('a job that may push does not stop to ask', () => {
     expect(skillText('pr-kit', 'fix-ci')).toContain(
-      'Skip the question when the `mcp__review-cycle__status` tool reports `mayPush` true, as under a job started with "do epic <id>"',
+      'Skip the question when the `mcp__review-cycle__status` tool reports `mayPush` true, as under the setting or a job started with `/pr-kit:do-epic <id>`',
     );
   });
 });
@@ -142,8 +142,13 @@ describe('do-epic: a job runs to its report', () => {
   test('it starts only on the job the gate started', () => {
     expectAnchors(section(text, '1. Confirm the job', 'do-epic'), 'do-epic confirm', [
       ['`stopBefore.mandate.epic` must name the epic the user asked for.', 'the mandate check'],
-      ['Stop, and ask the user to type `do epic <id>` on its own', 'no job stops'],
+      ['Stop, and ask the user to type `/pr-kit:do-epic <id>`', 'no job stops'],
+      ['as when the user asked in words rather than typing the command', 'prose starts no job'],
       ['nothing reviews or gates the job. Stop and say so.', 'no gate stops'],
+    ]);
+    expectAnchors(text, 'do-epic trigger', [
+      ['Use when the user types `/pr-kit:do-epic <id>`', 'the description names the typed command'],
+      ['only from `/pr-kit:do-epic <id>`, never from the same words typed as prose', 'intro'],
     ]);
   });
   test('it acts on the tracker the repository shows', () => {
@@ -373,6 +378,14 @@ describe('ship: what it may do unasked', () => {
       ['a refusal is never retried in another shape: report it and stop.', 'refusals not reshaped'],
     ]);
   });
+  test('the setting or a yes to the gate question publishes, not the request', () => {
+    expectAnchors(text, 'ship consent', [
+      [
+        "review-cycle's gate reads no request from the user's words: a push or pull request runs when their stop-before setting allows it, and otherwise the gate refuses and names its question.",
+        'setting or question',
+      ],
+    ]);
+  });
 
   test('the report asks nothing where pr-watch will ask once the pull request is clean', () => {
     expectAnchors(section(text, '7. Report', 'ship'), 'ship report', [
@@ -398,10 +411,7 @@ describe('ship: what it may do unasked', () => {
         'end the report with its merge question, word for word on a line of its own',
         'merge question',
       ],
-      [
-        'review-cycle grants a merge that names no pull request only against a merge question',
-        'why',
-      ],
+      ['review-cycle grants a merge only against its question', 'why'],
       [
         'Ask one question for every pull request the report names as opened or updated that is not a draft',
         'every pull request, no drafts',
@@ -764,6 +774,10 @@ describe('merge: the question comes from the offer tool', () => {
       [
         'get the question for the merge, release or stack merge from it, passing the pull requests as `pulls`, a list',
         'the key',
+      ],
+      [
+        "review-cycle's gate reads no request from the user's words: a merge runs when their stop-before setting is `release`, and otherwise needs their yes to the gate's merge question. Merging the version pull request is a release, which always asks its own question, whatever the setting.",
+        'setting or question',
       ],
     ]);
   });

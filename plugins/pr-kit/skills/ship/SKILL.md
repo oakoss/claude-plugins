@@ -5,9 +5,9 @@ description: Publish the current branch as a pull request, or update its open pu
 
 # Ship
 
-Take the current branch to a pull request in one pass. The user's request is the consent: "ship it" publishes, "push it" updates an open pull request. Nothing here merges, arms auto-merge, or marks a draft ready unless the user asked for that in so many words.
+Take the current branch to a pull request in one pass. "ship it" publishes, "push it" updates an open pull request. Nothing here merges, arms auto-merge, or marks a draft ready unless the user asked for that in so many words.
 
-Run every command that writes, pushes, or closes as its own Bash call. A commit gate such as review-cycle's refuses a push or commit joined to other commands, and a refusal is never retried in another shape: report it and stop. When the gate refuses a push the user asked for in other words, ask them to say "ship it" or "push it". When review-cycle's `mcp__review-cycle__offer` tool exists and you ask whether to publish, get the question from it (`push-pr`), and end your reply with that question, word for word, on a line of its own.
+Run every command that writes, pushes, or closes as its own Bash call. A gate such as review-cycle's refuses a push joined to other commands, and a refusal is never retried in another shape: report it and stop. review-cycle's gate reads no request from the user's words: a push or pull request runs when their stop-before setting allows it, and otherwise the gate refuses and names its question. Then end your reply with that question, from review-cycle's `mcp__review-cycle__offer` tool (`push-pr`, or the step the refusal names) when it exists, word for word on a line of its own; the user's yes to it runs the step.
 
 ## 1. Orient
 
@@ -146,7 +146,7 @@ The pull request URL, the items step 5 updated and how, and anything the checks 
 
 When pr-watch's `mcp__pr-watch__watches` tool exists, call it. When its answer says of every pull request the report names that pr-watch wakes you to ask about its merge, and none is a draft or a stack layer, ask nothing now: pr-watch wakes you once each is ready to merge with nothing still running or failed, and a yes given now could merge it before a reviewer the merge does not wait on has finished. End the report by saying you will ask about merging once it is clean.
 
-Otherwise, when review-cycle's `mcp__review-cycle__offer` tool exists, end the report with its merge question, word for word on a line of its own, so a "yes" answers it: review-cycle grants a merge that names no pull request only against a merge question. Ask one question for every pull request the report names as opened or updated that is not a draft, and none when every one is a draft. Pass them as `pulls`, a list, each as `<nameWithOwner>#<n>`, since the report's URLs make a bare number read as another repository's, and `method` when the repository allows only one merge method; for a stack, ask `stack` for its top layer.
+Otherwise, when review-cycle's `mcp__review-cycle__offer` tool exists, end the report with its merge question, word for word on a line of its own, so a "yes" answers it: review-cycle grants a merge only against its question. Ask one question for every pull request the report names as opened or updated that is not a draft, and none when every one is a draft. Pass them as `pulls`, a list, each as `<nameWithOwner>#<n>`, since the report's URLs make a bare number read as another repository's, and `method` when the repository allows only one merge method; for a stack, ask `stack` for its top layer.
 
 ## Stack path
 
@@ -170,7 +170,7 @@ gh stack submit --auto --open
 - **No editor:** `gh stack submit --auto` keeps `submit` from opening its editor when a terminal is attached.
 - **Alone:** run `gh stack submit` as its own Bash call with nothing before it, not even a `cd`: the gate can refuse a stack push that runs beside other commands.
 - **Its output:** `submit` prints `Created PR #<n> (<url>) for <branch>` for each pull request it opens, and exits 0 even after printing `⚠ failed to create PR for <branch>`. A failure line, or any non-zero exit, ends the ship there. Say which layers it pushed, since those stay pushed.
-- **A gate refusal:** `submit` forces every layer it pushes with a lease. When the commit gate refuses it, pass the gate's question to the user as written rather than asking them to say "ship it".
+- **A gate refusal:** `submit` forces every layer it pushes with a lease. When the gate refuses it, pass the gate's question to the user as written.
 
 **Tracker items and pull requests.** Open none: `submit` did. The layers to write are each one a `Created PR #<n>` line names, and on the update path the current layer too. For each, over that layer's range alone:
 

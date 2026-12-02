@@ -81,7 +81,7 @@ export type Gh = {
   wakeRejects?: boolean;
   // review-cycle's stop-before, by settings source; unset, none is.
   stopBefore?: Partial<Record<'policy' | 'user' | 'project' | 'local', string>>;
-  // review-cycle is not loaded, or its commit gate is switched off.
+  // review-cycle is not loaded, or its gate is switched off.
   reviewCycle?: 'absent' | 'off';
   settingsFail?: boolean;
   configFails?: boolean;
