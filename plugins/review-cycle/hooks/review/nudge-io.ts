@@ -1,12 +1,47 @@
 import type { HookFor } from 'claude-code';
 
-import { gitOf, type $, type Input } from '../base/engine';
+import { ensureRoot, gitOf, type $, type Input } from '../base/engine';
 import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { coverageOf, type Coverage } from './coverage-git';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
 import { explain, reviewState } from './state';
 import { uncoveredOf } from './witness';
+
+// A queued prompt keeps its turn, updated in place: nudgeReview tells a new
+// turn from this one by identity. An owed reminder already covers its changes.
+export function queuedTurn(): void {
+  reviewState.turn.nudged = reviewState.owed !== null;
+}
+
+// No starting tree means no nudge this message; the commit gate still holds.
+export async function turnTree($: $): Promise<string | null> {
+  try {
+    const root = await ensureRoot($);
+    if (root !== null) return await worktreeTree(gitOf($), root.top);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// A slash command may never reach the agent, so the reminder waits for the
+// next message; typing the review skill is the review itself.
+export function freshTurn(
+  tree: string | null,
+  command: string | undefined,
+): { owed: { since: string } | null; waits: boolean; reviews: boolean } {
+  const owed = reviewState.owed;
+  const reviews = command === 'review-cycle:review';
+  const waits = owed !== null && command !== undefined && !reviews;
+  reviewState.turn = { tree, nudged: waits || reviews, prWindow: false };
+  return { owed, waits, reviews };
+}
+
+// A refused or failed prompt leaves it owed, as does one a newer reminder replaced.
+export function settleOwed(owed: { since: string }, accepted: boolean): void {
+  if (accepted && reviewState.owed === owed) reviewState.owed = null;
+}
 
 // What changed between two trees that no reviewer has seen, or null when
 // nothing did. Throws when git cannot say, so a failure never reads as clean.

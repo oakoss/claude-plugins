@@ -22,7 +22,7 @@ import {
 import { headOf, messageOf, reviewBaseRead, snapshotOf, worktreeTree } from './base/git';
 import { MCP_GITHUB } from './base/github';
 import { readOwnAliases } from './base/shell/aliases-io';
-import { baseState } from './base/state';
+import { baseState, HUMAN } from './base/state';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './bash';
 import { covers, UNGRANTED } from './publish/consent';
 import { permitted } from './publish/gh-verdict';
@@ -31,7 +31,7 @@ import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf, where } from './publish/ladder';
 import { OFFER_STEPS } from './publish/offers';
 import { prUpdatesOf } from './publish/pr-updates';
-import { onOffer, onPromptSubmit } from './publish/prompt';
+import { answeredTurn, answerPrompt, heardPrompt, onOffer } from './publish/prompt';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
@@ -41,7 +41,14 @@ import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit
 import { clearReview, keepReview, recallReview } from './review/keep';
 import { onLedger, onLedgerRecord, registerLedger } from './review/ledger/tools';
 import { onAgentSpawn, onTurnComplete } from './review/legs';
-import { nudgeWanted } from './review/nudge-io';
+import {
+  freshTurn,
+  nudgeWanted,
+  queuedTurn,
+  reminderFor,
+  settleOwed,
+  turnTree,
+} from './review/nudge-io';
 import { ownWorkFor } from './review/own-work-io';
 import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
@@ -119,6 +126,31 @@ async function keptPromptSubmit(
   }
 }
 
+// A message the user typed: the publish gate reads what it grants, the review
+// gate what tree it starts from and whether it carries an owed reminder.
+async function onPromptSubmit(
+  $: $,
+  typedEvent: Input<HookFor<'prompt.submit'>>,
+  next: NextOf<HookFor<'prompt.submit'>>,
+): Promise<Output<HookFor<'prompt.submit'>>> {
+  await recallOnce($);
+  if (!HUMAN.has(typedEvent.origin.kind)) return next(typedEvent);
+  const { e, typed, before } = heardPrompt(typedEvent);
+  if (e.turnId !== undefined) {
+    queuedTurn();
+    return next(e);
+  }
+  const tree = await turnTree($);
+  // Both after the await, so a reminder armed meanwhile rides on this prompt.
+  answerPrompt(typed, before);
+  const { owed, waits, reviews } = freshTurn(tree, e.command?.name);
+  if (owed === null || waits) return next(e);
+  const reminder = reviews ? null : await reminderFor($, owed.since, tree);
+  const r = await next(reminder === null ? e : { ...e, context: [...(e.context ?? []), reminder] });
+  settleOwed(owed, !('drop' in r && r.drop !== undefined));
+  return r;
+}
+
 async function keptAgentSpawn(
   $: $,
   e: Args<typeof onAgentSpawn>[1],
@@ -136,7 +168,8 @@ async function keptTurnComplete(
   e: Args<typeof onTurnComplete>[1],
   next: Args<typeof onTurnComplete>[2],
 ) {
-  if (!e.agentId) publishState.lastAnswer = e.answer;
+  // One turn.complete hook per module: the engine refuses a second without a matcher.
+  answeredTurn(e);
   try {
     return await onTurnComplete($, e, next);
   } finally {

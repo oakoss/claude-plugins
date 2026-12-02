@@ -3,13 +3,8 @@ import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 import { SWITCHED_BY_USER, withNote, type BashHook } from './base/edits/hooks';
 import {
   ensureRoot,
-  ghRead,
   gitOf,
-  MERGE_LOOKUP_MS,
   run,
-  STORE_TAG,
-  storeOf,
-  within,
   type $,
   type Input,
   type NextOf,
@@ -32,31 +27,22 @@ import { committingAlias, readCommand, shownCommand } from './base/shell/command
 import type { Finishes } from './base/shell/git-args';
 import { baseState } from './base/state';
 import { covers, type Grant } from './publish/consent';
-import { ASKED_FOR, judgeGh, permitted, type GhConsent } from './publish/gh-verdict';
-import {
-  ghLookups,
-  ladderOf,
-  leaseIoOf,
-  overtaken,
-  prUpdatesInForce,
-  SUBAGENT,
-} from './publish/judge';
+import { judgeGh, permitted, type GhLookups } from './publish/gh-verdict';
+import { ghLookups, ladderOf, leaseIoOf, overtaken, SUBAGENT } from './publish/judge';
 import { keepPublish } from './publish/keep';
-import { where } from './publish/ladder';
-import { OPEN_PULL_FIELDS } from './publish/pr-updates';
 import {
-  judgePush,
-  stackLayerPushed,
-  type PrUpdating,
-  type PushConsent,
-  type Unasked,
-} from './publish/push-judge';
+  ghConsent,
+  notePushed,
+  prUpdating,
+  pushConsent,
+  ranUnasked,
+  unaskedNotes,
+} from './publish/push-check';
+import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
 import { publishState } from './publish/state';
-import { containmentReport, repoStateOf, UNREAD, type Capture } from './review/containment';
-import { keepReview } from './review/keep';
+import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
-import { recordRounds, roundsOf } from './review/rounds';
-import { reviewState, runningLeg } from './review/state';
+import { reviewState } from './review/state';
 
 type GithubHook = MatchedHook<'tool.call', { tool: RegExp }>;
 
@@ -71,7 +57,7 @@ export async function onGithubTool(
   if (e.agentId) return deny(SUBAGENT);
   const message = publishState.messages;
   const shown = shownCall(e.tool, e);
-  const gh = await judgeGh(shown, [action], ghConsent(publishState.answer.grant), ghLookups($));
+  const gh = await judgeGh(shown, [action], ghConsent(publishState.answer.grant), lookupsOf($));
   if ('deny' in gh) return deny(gh.deny);
   const stale = overtaken(message, next.signal, 'call');
   if (stale !== null) return stale;
@@ -81,10 +67,12 @@ export async function onGithubTool(
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
 
-// The notes for the steps a call ran unasked; a push a requested pull request
-// needs is not noted.
-function unaskedNotes($: $, ran: readonly Unasked[]): string[] {
-  return ran.filter((step) => !step.forPr).map((step) => ranUnasked($, step));
+// The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
+function lookupsOf($: $): GhLookups {
+  return ghLookups(
+    $,
+    coverageLookups($, (root) => leaseIoOf($, root)),
+  );
 }
 
 export function onGithubToolError(
@@ -106,45 +94,13 @@ function gateFailed(what: string, why: string, elsewhere: string): string {
   return `the gate ${what} (${why}), so it is refused. Tell the user what failed and stop; suggest ${elsewhere} only if they ask.`;
 }
 
-// A reviewer's Bash is not refused, since it cannot be read for where it
-// writes; the repository is compared around it instead, and what changed is
-// put to the reviewer and kept for the status tool.
 export async function onBash(
   $: $,
   e: Input<BashHook>,
   next: NextOf<BashHook>,
 ): Promise<Output<BashHook>> {
-  const leg = runningLeg(e.agentId);
-  if (!leg) return judgeBash($, e, next);
-  let root: Repo | null = null;
-  let lookup: string | null = null;
-  try {
-    root = await ensureRoot($);
-  } catch (error) {
-    lookup = error instanceof Error ? error.message : String(error);
-  }
-  if (root === null && lookup === null) return judgeBash($, e, next);
-  const capture = async (): Promise<Capture> => {
-    if (root === null) return { state: UNREAD, why: lookup };
-    try {
-      return await repoStateOf(gitOf($), root.top);
-    } catch (error) {
-      return { state: UNREAD, why: error instanceof Error ? error.message : String(error) };
-    }
-  };
-  const before = await capture();
-  const report = async (): Promise<string[]> => {
-    const { notes, records } = containmentReport({
-      type: leg.type,
-      command: e.command,
-      before,
-      after: await capture(),
-      background: e.run_in_background === true,
-      capped: leg.capped,
-    });
-    reviewState.reviewerChanges.push(...records);
-    return notes;
-  };
+  const reviewer = await reviewerCapture($, e);
+  if (reviewer === null) return judgeBash($, e, next);
   let r: Output<BashHook>;
   try {
     r = await judgeBash($, e, next);
@@ -152,21 +108,12 @@ export async function onBash(
     // The gate's failure handler answers a call that threw, so no note can
     // ride along; the record still reaches the status tool. A separate hook
     // would never see this case, which is why the comparison wraps the gate.
-    await report();
+    await reviewer.report();
     throw error;
   }
   if (r.deny !== undefined) return r;
-  const notes = await report();
+  const notes = await reviewer.report();
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
-}
-
-// The consent a GitHub call is judged against.
-function ghConsent(grant: Grant): GhConsent {
-  return { grant, unread: publishState.answer.unread };
-}
-
-function pushConsent(command: string): PushConsent {
-  return () => ({ unread: publishState.answer.unread, shown: quote(command) });
 }
 
 async function judgeBash(
@@ -196,7 +143,7 @@ async function judgeBash(
         '`gh stack rebase` and `gh stack sync` rewrite commits, so the gate checks them only as their own command. Run it alone.',
       );
     }
-    const gh = await judgeGh(quote(e.command), actions, ghConsent(granted), ghLookups($));
+    const gh = await judgeGh(quote(e.command), actions, ghConsent(granted), lookupsOf($));
     if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
@@ -259,7 +206,7 @@ async function judgeBash(
       gitOf($),
       () => ladderOf($),
       root.top,
-      pushConsent(e.command),
+      pushConsent(quote(e.command)),
       cls.push,
       granted,
       prUpdating($),
@@ -293,41 +240,6 @@ async function judgeBash(
 
 // Longer than this, the refusal quotes only the start of the command.
 const MAX_SHOWN = 300;
-
-function prUpdating($: $): PrUpdating {
-  return {
-    setting: () => prUpdatesInForce($),
-    reads: {
-      openPulls: (branch) =>
-        ghRead(
-          $,
-          ['pr', 'list', '--head', branch, '--state', 'open', '--json', OPEN_PULL_FIELDS],
-          `the open pull request for \`${branch}\``,
-          MERGE_LOOKUP_MS,
-        ),
-      viewer: (host) =>
-        ghRead(
-          $,
-          ['api', '--hostname', host, 'user', '--jq', '.login'],
-          `your GitHub login on ${host}`,
-          MERGE_LOOKUP_MS,
-        ),
-    },
-  };
-}
-
-// Told to the agent, so the step is never silent. Worded as having run, not
-// succeeded: the command may still fail.
-function ranUnasked($: $, { step, ladder, prUpdate }: Unasked): string {
-  const line =
-    prUpdate !== undefined
-      ? `review-cycle: ran a push of ${prUpdate.branches.map((b) => `\`${b}\``).join(', ')} to #${prUpdate.pull} without asking, since the prUpdates setting is ${prUpdate.setting} (${where(prUpdate.source)}) and #${prUpdate.pull} is the user's own open pull request. If git rejects it, stop and tell the user rather than force it.`
-      : `review-cycle: ran ${ASKED_FOR[step]} without asking, since the stop-before setting is ${ladder.stopBefore} (${where(ladder.source)}).`;
-  // A step the setting lets through repeats a choice the user made once; a
-  // push to a pull request already open is shown whatever the notice says.
-  if (prUpdate !== undefined || publishState.unaskedNotice) $.ui.log(line);
-  return line;
-}
 
 function quote(command: string): string {
   const shown = shownCommand(command, baseState.shellAliases);
@@ -396,6 +308,8 @@ async function watch(
         );
       }
       if (pushed.length > 0 && checked === 'push') {
+        // Kept with the rounds' reset, not only once the call ends.
+        void keepPublish($);
         try {
           await recordPushRounds($, root, pushed);
         } catch (error) {
@@ -424,63 +338,6 @@ async function watch(
   if (notes.length === 0 || r.deny !== undefined) return r;
   return { ...r, context: [...(r.context ?? []), ...notes] };
 }
-
-// The most pushed branches the gate remembers, across repositories.
-const PUSHED_MAX = 200;
-
-function notePushed(root: Repo, pushed: readonly { name: string; id: string }[]): void {
-  for (const { name, id } of pushed) {
-    const key = `${root.common}\t${name}`;
-    publishState.pushed = [...publishState.pushed.filter(([k]) => k !== key), [key, id]];
-  }
-  publishState.pushed = publishState.pushed.slice(-PUSHED_MAX);
-}
-
-// Records the rounds reviewed since the last entry, once a push lands; a count
-// the store does not take is named in the error.
-async function recordPushRounds(
-  $: $,
-  root: Repo,
-  pushed: readonly { name: string; id: string }[],
-): Promise<void> {
-  const after = pushed.at(-1)?.id;
-  if (after === undefined) return;
-  const from = reviewState.roundsFrom;
-  const rounds = roundsOf(reviewState.reviews.slice(from));
-  reviewState.roundsFrom = reviewState.reviews.length;
-  reviewState.reviewing = null;
-  // What the legs dropped or changed describes the cycle this push ends,
-  // unless a counted leg still runs: the review skill reads its entries once it
-  // finishes. A review-pr leg counts toward nothing, and nothing prunes it.
-  if (![...reviewState.legs.values()].some((l) => l.counts && !l.done)) {
-    reviewState.dropped = [];
-    reviewState.reviewerChanges = [];
-  }
-  void keepReview($);
-  // notePushed ran first; its record is kept now too, not only once the call ends.
-  void keepPublish($);
-  const now = await $.clock.now();
-  roundsAt = Math.max(now, roundsAt + 1);
-  const entry = {
-    commit: after.slice(0, 12),
-    rounds,
-    date: new Date(now).toISOString().slice(0, 10),
-  };
-  try {
-    await within(
-      $,
-      recordRounds(storeOf($), root.common, entry, roundsAt, STORE_TAG),
-      'recording review rounds',
-    );
-  } catch (error) {
-    throw new Error(`${rounds} round${rounds === 1 ? '' : 's'}: ${messageOf(error)}`, {
-      cause: error,
-    });
-  }
-}
-
-// Orders this session's entries even when the clock does not move between them.
-let roundsAt = 0;
 
 // A throw is skipped by the engine and the call proceeds, so a failure while
 // judging any step readCommand finds is caught here and refused.

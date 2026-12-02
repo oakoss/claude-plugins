@@ -6,7 +6,6 @@ import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
-import type { Coverage } from '../review/push-coverage';
 import { covers, type Grant, type NamedStep, type UnreadOffer } from './consent';
 import { asks, type Ladder, type Step } from './ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from './offers';
@@ -41,6 +40,12 @@ export function parsePullRequest(out: string, what: string): PullRequest | { ask
   // The repository from the pull request's URL, so an Enterprise host survives.
   return { cross: cross === 'true', repo, branch };
 }
+
+// What the review gate says of a push: refuse it, or let it run with a note.
+export type Coverage = { deny: string } | { note: string | null };
+
+// The review gate's checks of gh-stack's pushes, which the root supplies.
+export type CoverageLookups = Pick<GhLookups, 'stackUnreviewed' | 'branchesUnreviewed'>;
 
 export type GhLookups = {
   ladder: () => Promise<InForce>;

@@ -1,0 +1,138 @@
+// The review gate's half of the Bash and GitHub checks: a reviewer's own
+// commands, the coverage of gh-stack's pushes, and the rounds a push ends.
+// bash.ts composes it with the publish half.
+
+import type { MatchedHook } from 'claude-code';
+
+import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $, type Input } from '../base/engine';
+import { messageOf, type Repo } from '../base/git';
+import type { LeaseIo } from '../base/shell/stack';
+import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
+import { keepReview } from './keep';
+import { branchesUnreviewed, stackUnreviewed, type Coverage } from './push-coverage';
+import { recordRounds, roundsOf } from './rounds';
+import { reviewState, runningLeg } from './state';
+
+type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;
+
+// A reviewer's Bash is not refused, since it cannot be read for where it
+// writes; the repository is compared around it instead, and what changed is
+// put to the reviewer and kept for the status tool. Taken before the gate
+// judges the command; null when it is not a reviewer's, or outside a
+// repository. `report` compares after it, whether it ran or threw.
+export async function reviewerCapture(
+  $: $,
+  e: Input<BashHook>,
+): Promise<{ report: () => Promise<string[]> } | null> {
+  const leg = runningLeg(e.agentId);
+  if (!leg) return null;
+  let root: Repo | null = null;
+  let lookup: string | null = null;
+  try {
+    root = await ensureRoot($);
+  } catch (error) {
+    lookup = error instanceof Error ? error.message : String(error);
+  }
+  if (root === null && lookup === null) return null;
+  const capture = async (): Promise<Capture> => {
+    if (root === null) return { state: UNREAD, why: lookup };
+    try {
+      return await repoStateOf(gitOf($), root.top);
+    } catch (error) {
+      return { state: UNREAD, why: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  const before = await capture();
+  const report = async (): Promise<string[]> => {
+    const { notes, records } = containmentReport({
+      type: leg.type,
+      command: e.command,
+      before,
+      after: await capture(),
+      background: e.run_in_background === true,
+      capped: leg.capped,
+    });
+    reviewState.reviewerChanges.push(...records);
+    return notes;
+  };
+  return { report };
+}
+
+// Whether gh-stack's pushes publish content no reviewer saw. The stack's
+// lease reads come from the publish half, through `leaseIo`.
+export function coverageLookups(
+  $: $,
+  leaseIo: (root: Repo) => LeaseIo,
+): {
+  stackUnreviewed: (remote: string | null) => Promise<Coverage>;
+  branchesUnreviewed: (
+    remote: string | null,
+    branches: readonly string[],
+    defaultBranch: string | null,
+  ) => Promise<Coverage>;
+} {
+  return {
+    stackUnreviewed: async (remote) => {
+      const root = await ensureRoot($);
+      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
+      return stackUnreviewed(gitOf($), root.top, leaseIo(root), remote, reviewState.reviews);
+    },
+    branchesUnreviewed: async (remote, branches, defaultBranch) => {
+      const root = await ensureRoot($);
+      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
+      return branchesUnreviewed(
+        gitOf($),
+        root.top,
+        leaseIo(root),
+        remote,
+        branches,
+        defaultBranch,
+        reviewState.reviews,
+      );
+    },
+  };
+}
+
+// Records the rounds reviewed since the last entry, once a push lands; a count
+// the store does not take is named in the error.
+export async function recordPushRounds(
+  $: $,
+  root: Repo,
+  pushed: readonly { name: string; id: string }[],
+): Promise<void> {
+  const after = pushed.at(-1)?.id;
+  if (after === undefined) return;
+  const from = reviewState.roundsFrom;
+  const rounds = roundsOf(reviewState.reviews.slice(from));
+  reviewState.roundsFrom = reviewState.reviews.length;
+  reviewState.reviewing = null;
+  // What the legs dropped or changed describes the cycle this push ends,
+  // unless a counted leg still runs: the review skill reads its entries once it
+  // finishes. A review-pr leg counts toward nothing, and nothing prunes it.
+  if (![...reviewState.legs.values()].some((l) => l.counts && !l.done)) {
+    reviewState.dropped = [];
+    reviewState.reviewerChanges = [];
+  }
+  void keepReview($);
+  const now = await $.clock.now();
+  roundsAt = Math.max(now, roundsAt + 1);
+  const entry = {
+    commit: after.slice(0, 12),
+    rounds,
+    date: new Date(now).toISOString().slice(0, 10),
+  };
+  try {
+    await within(
+      $,
+      recordRounds(storeOf($), root.common, entry, roundsAt, STORE_TAG),
+      'recording review rounds',
+    );
+  } catch (error) {
+    throw new Error(`${rounds} round${rounds === 1 ? '' : 's'}: ${messageOf(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+// Orders this session's entries even when the clock does not move between them.
+let roundsAt = 0;

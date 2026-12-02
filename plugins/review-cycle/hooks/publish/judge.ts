@@ -2,7 +2,6 @@ import {
   currentText,
   ensureRoot,
   ghRead,
-  gitOf,
   MERGE_LOOKUP_MS,
   run,
   within,
@@ -11,9 +10,14 @@ import {
 import { firstLine, messageOf, type Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
-import { branchesUnreviewed, stackUnreviewed } from '../review/push-coverage';
-import { reviewState } from '../review/state';
-import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
+import {
+  parsePullRequest,
+  PR_FIELDS,
+  PR_JQ,
+  type CoverageLookups,
+  type GhLookups,
+  type InForce,
+} from './gh-verdict';
 import {
   configured,
   STRICTEST,
@@ -100,9 +104,11 @@ export async function prUpdatesInForce($: $): Promise<PrUpdatesInForce & { unrea
     : set;
 }
 
-// The gh reads GitHub judging needs, each failing into a reason to ask.
-export function ghLookups($: $): GhLookups {
+// The gh reads GitHub judging needs, each failing into a reason to ask, and
+// the review gate's checks of the pushes it judges.
+export function ghLookups($: $, coverage: CoverageLookups): GhLookups {
   return {
+    ...coverage,
     ladder: () => ladderOf($),
     mergeTarget: (lookup) =>
       ghRead(
@@ -162,24 +168,6 @@ export function ghLookups($: $): GhLookups {
       ),
     stack: (n) => readStack(n, (args, what) => ghRead($, ['api', ...args], what, MERGE_LOOKUP_MS)),
     stackLease: (step, remote) => stackLeaseOf($, step, remote),
-    stackUnreviewed: async (remote) => {
-      const root = await ensureRoot($);
-      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
-      return stackUnreviewed(gitOf($), root.top, leaseIoOf($, root), remote, reviewState.reviews);
-    },
-    branchesUnreviewed: async (remote, branches, defaultBranch) => {
-      const root = await ensureRoot($);
-      if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
-      return branchesUnreviewed(
-        gitOf($),
-        root.top,
-        leaseIoOf($, root),
-        remote,
-        branches,
-        defaultBranch,
-        reviewState.reviews,
-      );
-    },
   };
 }
 
