@@ -137,6 +137,15 @@ const offeredVersions = (before: string): string[] => {
   const m = new RegExp(String.raw`^Release (${TICKS})\?$`).exec(standalone(before) ?? '');
   return m === null ? [] : ticked(m[1] ?? '');
 };
+// The refs a push refusal's question lists (offers.ts pushQuestion): a branch
+// as `name`, a tag as the `name` tag.
+const PUSH_REF = String.raw`(?:the \`[^\`\s]+\` tag|\`${BRANCH}\`)`;
+const PUSH_REFS = String.raw`${PUSH_REF}(?:(?:, | and )${PUSH_REF})*`;
+const refsIn = (list: string): string[] =>
+  [...list.matchAll(/(the )?`([^`\s]+)`( tag)?/g)].map((m) =>
+    m[1] && m[3] ? `tag:${m[2]}` : (m[2] ?? '').toLowerCase(),
+  );
+
 // The one tag a push question named, for "push the tag".
 const offeredTag = (before: string): string | null =>
   /^Push the `([^`\s]+)` tag\?$/.exec(standalone(before) ?? '')?.[1] ?? null;
@@ -353,10 +362,6 @@ const QUESTIONS = whole([
     (m) => ({ push: 'bare', pushNamed: [(m[1] ?? '').toLowerCase()] }),
   ],
   [
-    String.raw`Force-push the \`([^\`\s]+)\` tag without a lease\?`,
-    (m) => ({ push: 'bare', pushNamed: [`tag:${m[1]}`] }),
-  ],
-  [
     String.raw`Push ${PUSHED} and open a pull request\?`,
     (m) => ({ push: 'push', pushNamed: [(m[1] ?? '').toLowerCase()], pr: true }),
   ],
@@ -365,9 +370,14 @@ const QUESTIONS = whole([
     String.raw`Push to \`(${BRANCH})\`\?`,
     (m) => ({ push: 'push', pushNamed: [(m[1] ?? '').toLowerCase()] }),
   ],
+  [String.raw`Push (${PUSH_REFS})\?`, (m) => ({ push: 'push', pushNamed: refsIn(m[1] ?? '') })],
   [
-    String.raw`Push the \`([^\`\s]+)\` tag\?`,
-    (m) => ({ push: 'push', pushNamed: [`tag:${m[1]}`] }),
+    String.raw`Force-push (${PUSH_REFS}) with a lease\?`,
+    (m) => ({ push: 'lease', pushNamed: refsIn(m[1] ?? '') }),
+  ],
+  [
+    String.raw`Force-push (${PUSH_REFS}) without a lease\?`,
+    (m) => ({ push: 'bare', pushNamed: refsIn(m[1] ?? '') }),
   ],
   [String.raw`Open a pull request\?`, () => ({ pr: true })],
   [String.raw`Commit the changes to ${TICKED}\?`, () => ({ commit: true })],

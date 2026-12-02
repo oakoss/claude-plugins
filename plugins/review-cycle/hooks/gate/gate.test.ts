@@ -1396,25 +1396,34 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
   // Asked for the force and the target apart, each yes would drop the other's grant.
-  const forced: [string, string, string, string][] = [
+  const forced: [string, string, string][] = [
     [
       'git push --force origin main',
       '+\trefs/heads/main:refs/heads/main\tabc...def (forced update)',
-      'such as "Force-push `fix/x` to `origin` without a lease?", then end your turn',
-      'Force-push `main` to `origin` without a lease?',
+      'Force-push `main` without a lease?',
     ],
     [
       'git push --force origin v1',
       '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
-      'such as "Force-push the `v1` tag without a lease?", then end your turn',
       'Force-push the `v1` tag without a lease?',
     ],
+    [
+      'git push --force-with-lease origin v1',
+      '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
+      'Force-push the `v1` tag with a lease?',
+    ],
+    [
+      'git push origin main v1',
+      ' \trefs/heads/main:refs/heads/main\tabc..def\n*\trefs/tags/v1:refs/tags/v1\t[new tag]',
+      'Push `main` and the `v1` tag?',
+    ],
   ];
-  for (const [command, line, hint, question] of forced) {
+  for (const [command, line, question] of forced) {
     test(`${command}: one yes to "${question}" runs it`, async ($, on) => {
-      const git = remoteSide({ [command.replace(/^git push /, '')]: [line] });
+      const git = remoteSide({ [command.replace(/^git push /, '')]: line.split('\n') });
       fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
       await say($, 'fix the parser');
+      const hint = `The question: ${question} The command:`;
       expect(denied(await bash($, command), hint)).toBe(true);
       await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
       await say($, 'yes');

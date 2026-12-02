@@ -1,7 +1,7 @@
 // Whether the user's request covers a push the gate is judging. Pure.
 
 import { covers, type Grant, type PushLevel } from '../consent/consent';
-import { pushTagQuestion, pushToQuestion, UNLED } from '../consent/offers';
+import { pushQuestion, UNLED, type PushTarget } from '../consent/offers';
 import type { PushSpec } from '../shell/git-args';
 
 export type Needed = Exclude<PushLevel, 'none'>;
@@ -85,28 +85,32 @@ export function namesTag(named: readonly string[], tag: string): boolean {
 export type Unnamed = { why: string; offer: string | null; tag?: string };
 
 // A rejected or up-to-date ref lands nothing. An unreadable default branch is
-// taken to be `main` or `master`.
+// taken to be `main` or `master`. The offer names every ref that asks, named
+// or not, at the push's force level, so one yes covers the push.
 export function unnamedTarget(
   refs: readonly DryRunRef[],
   defaults: ReadonlyMap<string, DefaultBranch>,
   named: readonly string[],
+  level: Needed = 'push',
 ): Unnamed | null {
+  const asking: PushTarget[] = [];
+  const whys: string[] = [];
+  let tag: string | undefined;
   for (const { flag, to, url } of refs) {
     if (flag === '!' || flag === '=') continue;
     if (to.startsWith('refs/tags/')) {
-      const tag = to.slice('refs/tags/'.length);
+      const name = to.slice('refs/tags/'.length);
       // Naming a tag asks for it to be pushed, never deleted.
-      if (flag === '-') return { why: `it deletes the tag \`${tag}\``, offer: null };
-      if (namesTag(named, tag)) continue;
+      if (flag === '-') return { why: `it deletes the tag \`${name}\``, offer: null };
+      asking.push({ tag: name });
+      if (namesTag(named, name)) continue;
       // With push.followTags set, git sends an annotated tag along with what was named.
       const along = named.some((n) => n.startsWith('tag:'))
         ? ' (git may be sending it along with the one named: --no-follow-tags pushes only what the command names)'
         : '';
-      return {
-        why: `it pushes the tag \`${tag}\`, which the request did not name${along}`,
-        offer: pushTagQuestion(tag),
-        tag,
-      };
+      whys.push(`it pushes the tag \`${name}\`, which the request did not name${along}`);
+      tag ??= name;
+      continue;
     }
     const branch = to.replace(/^refs\/heads\//, '');
     const head = defaults.get(url);
@@ -114,17 +118,20 @@ export function unnamedTarget(
       head === undefined || 'unreadable' in head
         ? /^(?:main|master)$/.test(branch)
         : branch === head.branch;
-    if (isDefault && flag === '-') {
-      return { why: `it deletes \`${branch}\`, the default branch`, offer: null };
-    }
-    if (isDefault && !named.includes(branch.toLowerCase())) {
-      return {
-        why: `it pushes to \`${branch}\`, the default branch, which the request did not name`,
-        offer: pushToQuestion(branch),
-      };
+    if (!isDefault) continue;
+    if (flag === '-') return { why: `it deletes \`${branch}\`, the default branch`, offer: null };
+    asking.push({ branch });
+    if (!named.includes(branch.toLowerCase())) {
+      whys.push(`it pushes to \`${branch}\`, the default branch, which the request did not name`);
     }
   }
-  return null;
+  const [first, ...rest] = asking;
+  if (whys.length === 0 || first === undefined) return null;
+  return {
+    why: whys.join(', and '),
+    offer: pushQuestion([first, ...rest], level),
+    ...(tag !== undefined && { tag }),
+  };
 }
 
 // exact.ts `offered` reads a question only as the answer's whole last

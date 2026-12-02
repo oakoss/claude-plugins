@@ -124,13 +124,28 @@ export function phraseOffer(o: Offer): string {
   }
 }
 
-// The two a push refusal asks, which name where the push goes (push-verdict.ts).
-export const pushToQuestion = (branch: string): string => `Push to \`${branch}\`?`;
-export const pushTagQuestion = (tag: string): string => `Push the \`${tag}\` tag?`;
-// One question for a forced tag push: the force and the tag asked apart each
-// drop the other's grant, so neither yes alone would run it.
-export const forceTagQuestion = (tag: string): string =>
-  `Force-push the \`${tag}\` tag without a lease?`;
+// A ref a push refusal names: a branch, or a tag.
+export type PushTarget = { branch: string } | { tag: string };
+
+// The one question a push refusal asks, naming every ref of the push that asks
+// and the force it needs (push-verdict.ts): a yes replaces the last one's
+// grant, so asking for them apart would never cover the push.
+export function pushQuestion(
+  targets: readonly [PushTarget, ...PushTarget[]],
+  level: 'push' | 'lease' | 'bare',
+): string {
+  const [only] = targets;
+  if (level === 'push' && targets.length === 1 && 'branch' in only) {
+    return `Push to \`${only.branch}\`?`;
+  }
+  const names = listed(
+    targets.map((t) => ('tag' in t ? `the \`${t.tag}\` tag` : `\`${t.branch}\``)),
+  );
+  if (level === 'push') return `Push ${names}?`;
+  return `Force-push ${names} ${level === 'lease' ? 'with' : 'without'} a lease?`;
+}
+export const pushTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'push');
+export const forceTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'bare');
 
 type Checked = { offer: Offer } | { error: string };
 

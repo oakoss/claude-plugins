@@ -13,7 +13,12 @@ import {
   stepsNamed,
   unreadOffer,
 } from '../../hooks/consent/exact';
-import { OFFER_STEPS, offerQuestion, type OfferStep } from '../../hooks/consent/offers';
+import {
+  OFFER_STEPS,
+  offerQuestion,
+  pushQuestion,
+  type OfferStep,
+} from '../../hooks/consent/offers';
 
 const grant = (part: Partial<Grant>): Grant => ({ ...NO_GRANT, ...part });
 const SHIP = { commit: true, push: 'push', pr: true } as const;
@@ -359,11 +364,37 @@ describe("a yes to the offer tool's question", () => {
     );
   });
 
+  test('a yes to a push question naming several refs covers every one, at its force', () => {
+    for (const [level, targets, question] of [
+      ['push', [{ branch: 'Main' }, { tag: 'v1' }], 'Push `Main` and the `v1` tag?'],
+      ['lease', [{ tag: 'v1' }], 'Force-push the `v1` tag with a lease?'],
+      [
+        'bare',
+        [{ branch: 'main' }, { tag: 'v1' }, { tag: 'v2' }],
+        'Force-push `main`, the `v1` tag and the `v2` tag without a lease?',
+      ],
+    ] as const) {
+      expect(pushQuestion(targets, level)).toBe(question);
+      expect(grantOf('yes', `Done.\n\n${question}`)).toEqual(
+        grant({
+          push: level,
+          pushNamed: targets.map((t) => ('tag' in t ? `tag:${t.tag}` : t.branch.toLowerCase())),
+        }),
+      );
+    }
+    for (const near of [
+      'Push `main` and the `v1` tags?',
+      'Push `main` and `v1` tag?',
+      'Force-push the `v1` tag with lease?',
+      'Push the v1 tag?',
+    ]) {
+      expect(grantOf('yes', `Done.\n\n${near}`)).toEqual(NO_GRANT);
+    }
+  });
+
   test('a yes to any other question grants nothing, and says why', () => {
     const answer = 'All green.\n\nWant me to push and open the PR?';
     expect(grantOf('yes', answer)).toEqual(NO_GRANT);
-    // Only a forced tag push without a lease has a question of its own.
-    expect(grantOf('yes', 'Done.\n\nForce-push the `v1` tag with a lease?')).toEqual(NO_GRANT);
     expect(unreadOffer('yes', answer)).toEqual({
       why: expect.stringContaining('"Want me to push and open the PR?"') as string,
       steps: ['push', 'pr'],
