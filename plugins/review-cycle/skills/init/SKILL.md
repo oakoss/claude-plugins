@@ -44,8 +44,9 @@ command -v git >/dev/null && echo "✓ git" || echo "⚠ git missing"
 
 Then call the `mcp__review-cycle__status` tool. The gate registers it when it loads, so:
 
-- the tool answers → `✓ gate loaded`
-- the tool does not exist → `⚠ gate not loaded`. Either the gate is switched off (`review-cycle.enabled` in `/config`), or mods did not load: Claude Code is older than v2.1.287 (check `claude --version` and update), the session started with `--bare`, `disableAllHooks` is set in settings, or an organization policy stops user-installed mods. `/plugin` names the mods a session loaded. Setting `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` does nothing: Claude Code ignores it from v2.1.287.
+- the tool answers with `review.on` and `publish.on` → `✓ gate loaded`, naming a gate that is off: `Review gate off` or `Publish gate off`
+- the tool answers that both gates are switched off → `⚠ both gates off in /config`
+- the tool does not exist → `⚠ gate not loaded`. Either both gates are switched off (Review gate, `review-cycle.enabled`, and Publish gate, `review-cycle.publishGate`, in `/config`), or mods did not load: Claude Code is older than v2.1.287 (check `claude --version` and update), the session started with `--bare`, `disableAllHooks` is set in settings, or an organization policy stops user-installed mods. `/plugin` names the mods a session loaded. Setting `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` does nothing: Claude Code ignores it from v2.1.287.
 
 For a missing `git`, surface an install hint in the final summary:
 
