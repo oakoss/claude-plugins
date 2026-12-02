@@ -241,11 +241,30 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         const hits = (lsTree[2] ?? '').split(' ').filter((p) => files[p] !== undefined);
         return ok(hits.map((p) => `100644 blob ${blobOf(files[p] ?? '')}\t${p}\0`).join(''));
       }
+      const held = /^git cat-file -e (\S+)\^\{commit\}$/.exec(a)?.[1];
+      if (held !== undefined) {
+        return w.commits[held] === undefined
+          ? {
+              value: {
+                exitCode: 128,
+                stdout: '',
+                stderr: `fatal: Not a valid object name ${held}`,
+              },
+            }
+          : ok();
+      }
       const show = /^git show (\S+):(\S+)$/.exec(a);
       if (show) {
         const text = filesOf(show[1] ?? '')[show[2] ?? ''];
+        // git's own words for a path the commit lacks (measured on git 2.56.1).
         return text === undefined
-          ? { value: { exitCode: 128, stdout: '', stderr: 'no' } }
+          ? {
+              value: {
+                exitCode: 128,
+                stdout: '',
+                stderr: `fatal: path '${show[2]}' does not exist in '${show[1]}'`,
+              },
+            }
           : ok(text);
       }
       if (a.startsWith('git for-each-ref')) {
