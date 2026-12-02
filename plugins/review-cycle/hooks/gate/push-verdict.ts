@@ -43,7 +43,9 @@ export function parseDryRun(stdout: string): DryRunRef[] {
 }
 
 // A remote's default branch, or why it could not be read.
-export type DefaultBranch = { branch: string } | { unreadable: string };
+// `opened`: the remote's own copy of `.claude/review-cycle.json` sets
+// `pushToDefaultBranch`, so a plain push there follows the setting.
+export type DefaultBranch = { branch: string; opened?: boolean } | { unreadable: string };
 
 // Why a push asks whatever the setting, from the refs git says it updates and
 // each remote's default branch. An up-to-date ref still counts: a commit in
@@ -63,7 +65,7 @@ export function askingReason(
     if ('unreadable' in head) {
       return `the default branch of ${url} could not be read (${head.unreadable})`;
     }
-    if (to === `refs/heads/${head.branch}`) {
+    if (to === `refs/heads/${head.branch}` && head.opened !== true) {
       return `it pushes to \`${head.branch}\`, the default branch`;
     }
   }
@@ -120,6 +122,9 @@ export function unnamedTarget(
         : branch === head.branch;
     if (!isDefault) continue;
     if (flag === '-') return { why: `it deletes \`${branch}\`, the default branch`, offer: null };
+    // A force still asks, opted in or not.
+    const opened = head !== undefined && 'branch' in head && head.opened === true;
+    if (opened && level === 'push' && flag !== '+') continue;
     asking.push({ branch });
     if (!named.includes(branch.toLowerCase())) {
       whys.push(`it pushes to \`${branch}\`, the default branch, which the request did not name`);

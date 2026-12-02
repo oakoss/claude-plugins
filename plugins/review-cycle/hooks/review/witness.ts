@@ -46,6 +46,19 @@ export function ignoresOf(configText: string | null): string[] {
   }
 }
 
+// A repository whose own commits go to its default branch opts in with
+// `"pushToDefaultBranch": true`; anything else, or no file, is off.
+export function pushesToDefaultOf(configText: string | null): boolean {
+  if (!configText) return false;
+  try {
+    return (
+      (JSON.parse(configText) as { pushToDefaultBranch?: unknown }).pushToDefaultBranch === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 // cleanup edits the tree it is given; it is never a reviewer.
 export function isReviewerType(type?: string): boolean {
   return (
