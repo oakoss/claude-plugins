@@ -20,10 +20,12 @@ const rungOf = (value: unknown): Rung | null =>
     : (RUNGS.find((r) => r === value) ?? null);
 
 // The engine lists review-cycle's /config rows only while it is loaded; null
-// when it is not, or its gate is off, since nothing then lets a merge go unasked.
+// when it is not, or its Publish gate is off (unset, it follows `enabled`).
 export function loadedRung(rows: readonly { key: string; value: unknown }[]): Rung | null {
   const valueOf = (field: string) => rows.find((r) => r.key === `review-cycle.${field}`)?.value;
-  if (valueOf('enabled') !== true) return null;
+  const publish = valueOf('publishGate');
+  const on = publish === true || publish === false ? publish : valueOf('enabled');
+  if (on !== true) return null;
   return rungOf(valueOf('stopBefore')) ?? DEFAULT;
 }
 
