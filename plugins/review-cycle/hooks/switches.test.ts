@@ -52,6 +52,17 @@ function commit(w: World): void {
 
 const status = async ($: any) => statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
 
+describe('with both gates on', () => {
+  test('a push both unreviewed and unasked is refused for review, with no question', async ($, on) => {
+    commit(branch(on));
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'no reviewer saw')).toBe(true);
+    expect(denied(r, "doesn't ask for a push")).toBe(false);
+    expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
+  });
+});
+
 describe('with the Publish gate off', () => {
   const off = { options: { publishGate: false } };
 
@@ -177,7 +188,9 @@ describe('with the Publish gate on by name', () => {
     'it stands on its own, as it does unset',
     { options: { publishGate: true } },
     async ($, on) => {
-      commit(branch(on));
+      const w = branch(on);
+      await review($);
+      commit(w);
       await say($, 'fix the parser');
       expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
       const s = await status($);

@@ -863,6 +863,21 @@ describe('gh stack', () => {
     });
   });
 
+  test('content no reviewer saw is refused before any question, for submit and link', async () => {
+    const unseen = {
+      deny: 'it publishes content no reviewer saw (b: never reviewed: x.ts), so nothing ran.',
+    };
+    const w = world('push');
+    w.lookups.stackUnreviewed = () => Promise.resolve(unseen);
+    w.lookups.branchesUnreviewed = () => Promise.resolve(unseen);
+    expect(await judge([stack('submit')], w, grant())).toMatchObject({
+      deny: expect.stringContaining('`gh stack submit`: it publishes content no reviewer saw'),
+    });
+    expect(await judge([link({ remote: null }, 'main')], w, grant())).toMatchObject({
+      deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
+    });
+  });
+
   test("a stack push's size note reaches the agent", async () => {
     const w = world('push', {}, undefined, undefined, { ok: true });
     w.lookups.stackUnreviewed = () => Promise.resolve({ note: 'publishes 31 changed files' });

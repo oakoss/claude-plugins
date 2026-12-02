@@ -1422,7 +1422,12 @@ describe('the stop-before setting', () => {
       fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
       await say($, 'fix the parser');
       const r = await bash($, command);
-      expect(denied(r, `This push asks whatever the setting: ${reason}.`)).toBe(true);
+      // Where the push cannot be read, the review check refuses before the question.
+      const first =
+        then === 'unchecked' || then === 'refused'
+          ? 'so the gate cannot check that a reviewer saw what it publishes'
+          : `This push asks whatever the setting: ${reason}.`;
+      expect(denied(r, first)).toBe(true);
       await asked($, ASK.push);
       if (then === 'refused') {
         expect(denied(await bash($, command), 'Write the remote and branch out.')).toBe(true);
@@ -1588,23 +1593,28 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'Write the remote and branch out.')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
   });
-  test('a push the user asked for that git partly rejects is judged by the refs it lands', async ($, on) => {
-    const lines = [
-      `To ${REMOTE}`,
-      ' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349',
-      '!\trefs/heads/other:refs/heads/other\t[rejected] (non-fast-forward)',
-      'Done',
-    ];
-    const rest = remoteSide({});
-    const git = (a: string) =>
-      a.includes('push --dry-run') && a.includes(DRY_FLAGS)
-        ? { exitCode: 1, stdout: lines.join('\n'), stderr: 'error: failed to push some refs\n' }
-        : rest(a);
-    fakeWorld(on, pushing({ git }));
-    await asked($, ASK.push);
-    const r = await bash($, 'git push origin main other');
-    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
-  });
+  // The Review gate off, since a dry run that fails leaves coverage unchecked.
+  test(
+    'a push the user asked for that git partly rejects is judged by the refs it lands',
+    { options: { enabled: false, publishGate: true } },
+    async ($, on) => {
+      const lines = [
+        `To ${REMOTE}`,
+        ' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349',
+        '!\trefs/heads/other:refs/heads/other\t[rejected] (non-fast-forward)',
+        'Done',
+      ];
+      const rest = remoteSide({});
+      const git = (a: string) =>
+        a.includes('push --dry-run') && a.includes(DRY_FLAGS)
+          ? { exitCode: 1, stdout: lines.join('\n'), stderr: 'error: failed to push some refs\n' }
+          : rest(a);
+      fakeWorld(on, pushing({ git }));
+      await asked($, ASK.push);
+      const r = await bash($, 'git push origin main other');
+      expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
+    },
+  );
   test("a user's push never deletes the default branch, even named", async ($, on) => {
     const git = remoteSide({ 'origin :main': ['-\t:refs/heads/main\t[deleted]'] });
     fakeWorld(on, pushing({ git }));
@@ -2650,8 +2660,9 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const push = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc');
     expect(denied(push, 'The question: Push to `main`? The command:')).toBe(true);
+    // The review check reads the targets first, and its failure refuses the push.
     const git = await bash($, 'git push origin main');
-    expect(denied(git, 'such as "Push `fix/x` to `origin`?"')).toBe(true);
+    expect(denied(git, 'the gate failed while checking this command')).toBe(true);
   });
   test('a forced update of a tag through GitHub needs a bare force, not a tag push', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });

@@ -204,6 +204,12 @@ async function judgeBash(
   const ran: Unasked[] = [];
   let note: string | null = null;
   if (cls.push) {
+    // Review before consent, so the user is never asked to publish what a review
+    // would then refuse.
+    const coverage = review
+      ? await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews)
+      : { note: null };
+    if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     const verdict = await judgePush(
       gitOf($),
       () => ladderOf($),
@@ -214,10 +220,6 @@ async function judgeBash(
       prUpdating($),
     );
     if ('deny' in verdict) return deny(verdict.deny);
-    const coverage = review
-      ? await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews)
-      : { note: null };
-    if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
     const layer = publish
       ? await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root))
