@@ -1,10 +1,9 @@
 import type { PromptOrigin, Timer } from 'claude-code';
 
 import type { Kept, KeptSpend } from '../../types';
-import { NO_GRANT, type NamedStep } from '../consent/consent';
+import { NO_GRANT } from '../consent/consent';
 import type { Mandate } from '../consent/exact';
 import type { StopBefore } from '../consent/ladder';
-import type { MissKind } from '../consent/misses';
 import type { PrUpdates } from '../consent/pr-updates';
 import type { Consent } from '../consent/reading';
 import type { Coverage, Repo } from '../gate/git';
@@ -45,17 +44,6 @@ export type Message = Consent & {
   prWindow: boolean;
 };
 
-// `key` is its name in the store, once one is chosen.
-export type Miss = {
-  message: string;
-  offer: string;
-  steps: NamedStep[];
-  refusal: string;
-  kind: MissKind;
-  saved: boolean;
-  key: string | null;
-};
-
 export type GateState = {
   // undefined until resolved; null when the session is not in a repository.
   root: Repo | null | undefined;
@@ -70,9 +58,6 @@ export type GateState = {
   lastAnswer: string;
   // The user's latest message, the answer it replied to, and where it came from.
   said: { text: string; before: string; origin: PromptOrigin['kind'] | null };
-  // Refusals of a step the user's message or the offer it answered named:
-  // candidate consent misses, kept in this session only.
-  misses: Miss[];
   // The user's shell aliases, which the Bash tool expands.
   shellAliases: Map<string, string>;
   aliasError: string | null;
@@ -135,7 +120,6 @@ export const state: GateState = {
   messages: 0,
   lastAnswer: '',
   said: { text: '', before: '', origin: null },
-  misses: [],
   shellAliases: new Map(),
   aliasError: null,
   aliasErrorShown: false,
@@ -185,7 +169,6 @@ const _keptFields: Equal<Exclude<keyof GateState, Unkept>, keyof Kept> = true;
 const _keptLeg: Equal<Omit<Leg, 'timer'>, Kept['legs'][number][1]> = true;
 const _keptReview: Equal<Review, Kept['reviews'][number]> = true;
 const _keptMandate: Equal<Mandate | null, Kept['mandate']> = true;
-const _keptMiss: Equal<Miss, Kept['misses'][number]> = true;
 const _keptMessage: Equal<Omit<Message, 'unread' | 'said'>, Kept['message']> = true;
 const _keptDropped: Equal<GateState['dropped'][number], Kept['dropped'][number]> = true;
 // recall's Pick<GateState, keyof Restored> annotation is what type-checks the

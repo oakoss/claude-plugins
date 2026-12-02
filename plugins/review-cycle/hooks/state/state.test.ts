@@ -38,7 +38,7 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-16');
+    expect(kept?.shape).toBe('gate-17');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.message).toMatchObject({
@@ -295,7 +295,6 @@ describe('a reload of the module', () => {
         },
       },
     ],
-    ['a miss that is not one', { misses: [null] }],
     ['a rounds index past its reviews', { roundsFrom: 2 }],
     ['a rounds index below zero', { roundsFrom: -1 }],
     ['no rounds index', { roundsFrom: undefined }],
@@ -326,6 +325,17 @@ describe('a reload of the module', () => {
       expect(status.reviews).toBe(0);
     });
   }
+
+  test('removes the consent misses an earlier version kept in the store', async ($, on) => {
+    const store = fakeStore(on);
+    fakeWorld(on);
+    store.set('misses@1-old', { message: 'ship it' });
+    store.set('misses@2-old', { message: 'merge it' });
+    store.set('rounds@/repo/.git@1-a', { rounds: 1 });
+    await startSession($);
+    await settle();
+    expect([...store.keys()]).toEqual(['rounds@/repo/.git@1-a']);
+  });
 
   test('a take-back that fails starts fresh, says so once, and keeps from then on', async ($, on) => {
     fakeWorld(on, { kept: 'unreadable' });
@@ -432,15 +442,6 @@ describe('a reload of the module', () => {
       };
       const done = { ...runningLeg(w, NOW), done: true, counted: true };
       const capped = { ...runningLeg(w, NOW), capped: true };
-      const miss = {
-        message: 'ship it',
-        offer: '',
-        steps: ['push'],
-        refusal: 'r',
-        kind: 'refused',
-        saved: true,
-        key: '1-a',
-      };
       reloadInto(
         on,
         keptRecord({
@@ -458,7 +459,6 @@ describe('a reload of the module', () => {
           },
           messages: 4,
           lastAnswer: 'Push it?',
-          misses: [miss],
           mandate: { epic: 'cpl-czgp' },
           roundsFrom: 1,
         }),
@@ -484,7 +484,6 @@ describe('a reload of the module', () => {
           },
           messages: 4,
           lastAnswer: '',
-          misses: [miss],
           roundsFrom: 1,
         }),
       );

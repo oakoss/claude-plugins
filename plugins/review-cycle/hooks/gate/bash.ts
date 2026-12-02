@@ -54,7 +54,7 @@ export async function onGithubTool(
   const message = state.messages;
   const shown = shownCall(e.tool, e);
   const gh = await judgeGh(shown, [action], ghConsent(state.message.grant), ghLookups($));
-  if ('deny' in gh) return deny(gh.deny, gh.step);
+  if ('deny' in gh) return deny(gh.deny);
   const stale = overtaken(message, next.signal, 'call');
   if (stale !== null) return stale;
   const r = await next(e);
@@ -179,7 +179,7 @@ async function judgeBash(
       );
     }
     const gh = await judgeGh(quote(e.command), actions, ghConsent(granted), ghLookups($));
-    if ('deny' in gh) return deny(gh.deny, gh.step);
+    if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
     if (reading.aliasCalls.length > 0) {
@@ -245,7 +245,7 @@ async function judgeBash(
       granted,
       prUpdating($),
     );
-    if ('deny' in verdict) return deny(verdict.deny, verdict.step);
+    if ('deny' in verdict) return deny(verdict.deny);
     const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
     if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.

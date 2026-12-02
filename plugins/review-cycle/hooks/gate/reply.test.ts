@@ -178,25 +178,6 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(0);
   });
 
-  test('a refused reply the message named is kept as a miss', async ($, on) => {
-    fakeWorld(on, { git: github109() });
-    await say($, 'should we reply to them?');
-    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"refused"');
-    const r = (await $.tool.call({ tool: 'mcp__review-cycle__misses' })) as { result: string };
-    const { misses } = JSON.parse(r.result) as { misses: { message: string; steps: string[] }[] };
-    expect(misses).toContainEqual(
-      expect.objectContaining({ message: 'should we reply to them?', steps: ['comment'] }),
-    );
-  });
-
-  test('a refused preview keeps no miss', async ($, on) => {
-    fakeWorld(on, { git: github109() });
-    await say($, 'should we reply to them?');
-    expect(await replied($, { replies: [FIXED], preview: true })).toContain('"outcome":"refused"');
-    const r = (await $.tool.call({ tool: 'mcp__review-cycle__misses' })) as { result: string };
-    expect(JSON.parse(r.result).misses).toEqual([]);
-  });
-
   test('push and reply posts unasked on a bot thread of your own pull request, without resolving, and says so', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: updating('push and reply') }, git: github109() });
     await say($, 'fix the review findings');

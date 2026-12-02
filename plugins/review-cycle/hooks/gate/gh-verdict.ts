@@ -466,13 +466,8 @@ function askComment(shown: string): string {
   return `stop and end your reply with the question mcp__review-cycle__offer gives for step comment and the pull request, word for word and alone in its last paragraph, ${UNLED}, such as "${phraseOffer({ step: 'comment', pull: '116' })}", then end your turn; their answer decides. Put what the replies say above it, not in the question: a question that names the threads, how many, or resolving them is not read as asked. The command: ${shown}`;
 }
 
-// Commits and approvals are not kept as misses.
-export type MissStep = 'push' | 'pr' | 'merge' | 'release' | 'comment';
-
 // `notes` tell the agent what ran unchecked.
-export type GhVerdict =
-  | { deny: string; step?: MissStep }
-  | { ran: Unasked[]; notes?: readonly string[] };
+export type GhVerdict = { deny: string } | { ran: Unasked[]; notes?: readonly string[] };
 
 // What the GitHub writes in a call may run, or the refusal of the first one
 // that may not. A comment is off the ladder: it needs the user's request. A
@@ -495,10 +490,7 @@ export async function judgeGh(
     always: string | null,
     thread: Threads = null,
     then: string | null = null,
-  ) => ({
-    deny: ghRefusal(shown, kind, ladder, always, unread, thread, then),
-    ...(kind !== 'approve' && { step: kind }),
-  });
+  ) => ({ deny: ghRefusal(shown, kind, ladder, always, unread, thread, then) });
   // A stack merge is judged as the merges it expands to, in its place, each
   // under the grant that covered the stack.
   const queue: { action: GhAction; granted?: Grant }[] = actions.map((action) => ({ action }));
@@ -508,7 +500,7 @@ export async function judgeGh(
     const may = permitted(granted, ladder);
     switch (action.kind) {
       case 'pr': {
-        if (!may.pr) return { deny: prRefusal(shown, ladder, unread), step: 'pr' };
+        if (!may.pr) return { deny: prRefusal(shown, ladder, unread) };
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
       }
@@ -546,7 +538,6 @@ export async function judgeGh(
               : askFor({ step: 'release', versions: [tag] }, shown);
           return {
             deny: `the user asked to release ${asked}, and this releases ${which}, so nothing ran. To go ahead, ${ask}`,
-            step: 'release',
           };
         }
         if (!granted.release && may.release) ran.push({ step: 'release', ladder });
@@ -575,7 +566,6 @@ export async function judgeGh(
               : { step: 'force-push-tag', tag };
           return {
             deny: `a forced ref update overwrites whatever the ${tag === undefined ? 'branch' : 'tag'} holds, with no lease, and the user's latest message doesn't ask for a bare force, so nothing ran. If they want one, ${askThem(sample, shown)}`,
-            step: 'push',
           };
         }
         // Asked as the push asks once covered, so a yes is not refused again.
@@ -699,7 +689,6 @@ export async function judgeGh(
         if ('asks' in which && mayHere.merge) {
           return {
             deny: `the merge may be a release, which the user has not allowed: ${which.asks}. Nothing ran. To merge it, ${askThem({ step: 'merge-release', pull: '62' }, shown)}`,
-            step: 'release',
           };
         }
         if ('asks' in which) return refuse('merge', which.asks);
@@ -729,7 +718,6 @@ export async function judgeGh(
               : askFor({ step: 'release', pull }, shown);
           return {
             deny: `the user asked to release ${named}, and merging ${merging} releases what it carries, which the gate does not read, so nothing ran. To go ahead, ${ask}`,
-            step: 'release',
           };
         }
         if (!mayHere[step]) return refuse(step, null);
@@ -748,10 +736,10 @@ export async function judgeGh(
                 ? { asks: action.where.unread }
                 : await lookups.stackLease(action.step, action.where.remote);
             if (bound === null || 'asks' in bound) {
-              return { deny: submitRefusal(shown, ladder, unread), step: 'pr' };
+              return { deny: submitRefusal(shown, ladder, unread) };
             }
           }
-          if (!may.pr) return { deny: prRefusal(shown, ladder, unread), step: 'pr' };
+          if (!may.pr) return { deny: prRefusal(shown, ladder, unread) };
           if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         }
         // `link` pushes plainly, asking first for a branch the user must name;
@@ -778,7 +766,6 @@ export async function judgeGh(
             if (u !== null) {
               return {
                 deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${unnamedTail(u, shown)}`,
-                ...(!may.push && { step: 'push' as const }),
               };
             }
             if (!may.push) return refuse('push', null);
@@ -825,7 +812,6 @@ export async function judgeGh(
         if (!may.push) {
           return {
             deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease, and the user's latest message doesn't ask for a forced push, so nothing ran. If they want it, ${ask}`,
-            step: 'push',
           };
         }
         // A push request covers gh-stack's own leased push while it can only

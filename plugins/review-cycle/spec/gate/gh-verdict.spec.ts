@@ -9,7 +9,6 @@ import {
   judgeGh,
   parsePullRequest,
   type GhLookups,
-  type MissStep,
   type InForce,
   type Lookup,
 } from '../../hooks/gate/gh-verdict';
@@ -118,47 +117,6 @@ describe('GitHub writes on the ladder', () => {
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
       ran: [],
     });
-  });
-
-  test.each<[string, GhAction, () => ReturnType<typeof world>, Grant, MissStep | undefined]>([
-    ['a pull request', { kind: 'pr' }, () => world('open PR'), grant(), 'pr'],
-    ['a release', { kind: 'release', tag: 'v1' }, () => world('release'), grant(), 'release'],
-    ['a merge', merge(false), () => world('merge'), grant(), 'merge'],
-    ['a push', push({ branch: 'fix/x', repo: 'o/r' }), () => world('push'), grant(), 'push'],
-    [
-      'a bare force',
-      push({ asks: 'it force-updates `x`', force: true }),
-      () => world('release'),
-      grant({ push: 'lease' }),
-      'push',
-    ],
-    [
-      'a merge that may be a release',
-      { kind: 'merge', admin: false, auto: false, lookup: ['62'] },
-      () => world('release', { pullRequest: { asks: 'looking it up failed (x)' } }),
-      grant(),
-      'release',
-    ],
-    [
-      'a stack submit whose lease is unbound',
-      { kind: 'stack', step: 'submit', where: { remote: null } },
-      () => world('open PR', {}, undefined, undefined, { asks: 'a branch moved' }),
-      grant(),
-      'pr',
-    ],
-    [
-      'a stack submit whose pull requests are not asked for',
-      { kind: 'stack', step: 'submit', where: { remote: null } },
-      () => world('open PR', {}, undefined, undefined, { ok: true }),
-      grant(),
-      'pr',
-    ],
-    ['an approval', { kind: 'approve' }, () => world('push'), grant(), undefined],
-    ['a comment', { kind: 'comment' }, () => world('release'), grant(), 'comment'],
-  ])('a refused %s carries the step its miss is kept for', async (_name, action, w, g, step) => {
-    const r = await judge([action], w(), g);
-    expect(r).toHaveProperty('deny');
-    expect((r as { step?: MissStep }).step).toBe(step);
   });
 
   test('an unread write is refused with its remedy, or the default one', async () => {

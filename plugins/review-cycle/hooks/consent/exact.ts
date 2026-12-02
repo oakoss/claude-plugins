@@ -46,9 +46,6 @@ function pullsIn(text: string): { placed: string[]; bare: string[] } {
   return { placed: unique(placed), bare: unique(bare) };
 }
 
-// The answer's last three lines, which a miss is recorded with.
-export const closingOf = (answer: string): string => lines(answer).slice(-3).join('\n');
-
 const allIn = (text: string): string[] => {
   const { placed, bare } = pullsIn(text);
   return [...placed, ...bare];

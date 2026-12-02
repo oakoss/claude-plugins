@@ -59,7 +59,7 @@ function judge(
 }
 
 describe('a push the user did not ask for', () => {
-  test('runs unasked below its rung, and is refused at it as a push to decide', async () => {
+  test('runs unasked below its rung, and is refused at it', async () => {
     const below = await judge('git push origin fix/x', world(), grant(), 'open PR');
     expect(below).toEqual({
       ran: { step: 'push', ladder: { stopBefore: 'open PR', source: 'local' } },
@@ -69,7 +69,6 @@ describe('a push the user did not ask for', () => {
       deny: expect.stringContaining(
         'To push, stop and end your reply with the question mcp__review-cycle__offer gives for step push,',
       ),
-      step: 'push',
     });
   });
 

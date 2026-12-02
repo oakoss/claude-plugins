@@ -1,13 +1,9 @@
 import { atom, read, update } from 'claude-code';
 
-import { pruneMisses, readMisses, type RecordedMiss, saveMiss } from '../consent/misses';
-import { sameMiss } from '../consent/refusal';
-import { messageOf } from '../gate/git';
 import { overBudget } from '../review/legs';
 import { recallStoredReviews } from '../review/stored-reviews-io';
-import { STORE_TAG, storeOf, within, type $ } from './engine';
+import { storeOf, within, type $ } from './engine';
 import { LEG_BUDGET_MS, state, type GateState } from './gate-state';
-import { entryName } from './journal';
 import { isKept, keptOf, offKept, restoredOf, type Restored } from './kept';
 
 // The gate's memory as the host keeps it: module variables start over when the
@@ -17,7 +13,7 @@ import { isKept, keptOf, offKept, restoredOf, type Restored } from './kept';
 // Bump the shape whenever Kept or what a kept grant allows changes, so a
 // reload into new code starts fresh.
 const gate = atom({ plugin: 'review-cycle', key: 'gate' } as const, null, {
-  shape: 'gate-16',
+  shape: 'gate-17',
 });
 let keptText = '';
 let isKeepFailing = false;
@@ -39,11 +35,6 @@ let saves = 0;
 // copy never lands after a newer one. Never throws: the gate's decisions do not
 // wait on it.
 export function keep($: $): Promise<void> {
-  void flushMisses($);
-  return keepGate($);
-}
-
-export function keepGate($: $): Promise<void> {
   saving = saving.then(() => write($));
   return saving;
 }
@@ -120,6 +111,7 @@ export async function clearOffGate($: $): Promise<void> {
 // A take-back that fails is not tried again: by then the session may have moved
 // on, and an older record taken back late would undo it. It starts fresh.
 async function recallOrSay($: $): Promise<void> {
+  pruneRetiredMisses($).catch(() => null);
   try {
     await recall($);
   } catch (error) {
@@ -129,85 +121,12 @@ async function recallOrSay($: $): Promise<void> {
   }
 }
 
-let missesAt = 0;
-// The last write the store refused, while a miss it was for is still unsaved.
-let missesError: string | null = null;
-let missesSaving: Promise<void> = Promise.resolve();
+// Consent misses earlier versions recorded in the store, which nothing reads
+// now. Untimed and unawaited: a prune that fails is tried again next load.
+const RETIRED_MISSES = 'misses@';
 
-function flushMisses($: $): Promise<void> {
-  missesSaving = missesSaving.then(() => saveMisses($));
-  return missesSaving;
-}
-
-// Never throws: a miss the store does not take stays unsaved for the next
-// flush, and a reload keeps it with the gate. It is written only once the gate
-// has kept its key, so a late or repeated write, or one a reload repeats,
-// replaces the entry rather than adding one.
-async function saveMisses($: $): Promise<void> {
-  let wrote = false;
-  for (const miss of state.misses.filter((m) => !m.saved)) {
-    try {
-      const now = await $.clock.now();
-      let { key } = miss;
-      if (key === null) {
-        missesAt = Math.max(now, missesAt + 1);
-        const named = entryName(missesAt, STORE_TAG);
-        key = named;
-        state.misses = state.misses.map((m) => (sameMiss(m, miss) ? { ...m, key: named } : m));
-      }
-      if (!keptText.includes(JSON.stringify(key))) {
-        await within($, keepGate($), 'saving the gate');
-        if (!keptText.includes(JSON.stringify(key))) {
-          throw new Error('the gate could not keep its record, so the miss waits to be written');
-        }
-      }
-      const recorded: RecordedMiss = {
-        message: miss.message,
-        offer: miss.offer,
-        steps: miss.steps,
-        refusal: miss.refusal,
-        kind: miss.kind,
-        date: new Date(now).toISOString().slice(0, 10),
-        repo: state.root?.top ?? null,
-      };
-      await within($, saveMiss(storeOf($), key, recorded), 'recording a consent miss');
-      state.misses = state.misses.map((m) => (sameMiss(m, miss) ? { ...m, saved: true } : m));
-      wrote = true;
-    } catch (error) {
-      missesError = messageOf(error);
-    }
-  }
-  if (!state.misses.some((m) => !m.saved)) missesError = null;
-  if (wrote) {
-    void keep($);
-    // Untimed and apart from the writes: a prune that fails or stalls loses no miss.
-    pruneMisses(storeOf($)).catch(() => null);
-  }
-}
-
-// What the store holds once this session's unsaved misses are tried, waiting
-// at most one STATE_WAIT_MS on them; `unsaved` counts those it still lacks.
-export async function keptMisses($: $): Promise<{
-  recorded: RecordedMiss[] | null;
-  unsaved: number;
-  error: string | null;
-}> {
-  let flushError: string | null = null;
-  try {
-    await within(
-      $,
-      flushMisses($),
-      "saving consent misses (the gate's save comes first, then the store's)",
-    );
-  } catch (error) {
-    flushError = messageOf(error);
-  }
-  const unsaved = state.misses.filter((m) => !m.saved).length;
-  const error = unsaved > 0 ? (missesError ?? flushError) : null;
-  try {
-    const recorded = await within($, readMisses(storeOf($)), 'reading consent misses');
-    return { recorded, unsaved, error };
-  } catch (readError) {
-    return { recorded: null, unsaved, error: messageOf(readError) };
-  }
+async function pruneRetiredMisses($: $): Promise<void> {
+  const store = storeOf($);
+  const keys = await store.keys();
+  await Promise.all(keys.filter((k) => k.startsWith(RETIRED_MISSES)).map((k) => store.delete(k)));
 }

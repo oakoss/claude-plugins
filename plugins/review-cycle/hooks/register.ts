@@ -2,11 +2,9 @@ import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 
 import { covers, UNGRANTED } from './consent/consent';
 import { retiredOf, stopBeforeOf, where } from './consent/ladder';
-import { countsOf } from './consent/misses';
 import { OFFER_STEPS } from './consent/offers';
 import { prUpdatesOf } from './consent/pr-updates';
 import { onOffer, onPromptSubmit } from './consent/prompt';
-import { MAX_MISSES } from './consent/refusal';
 import {
   onBashEdits,
   onEdit,
@@ -57,7 +55,7 @@ import {
   type Output,
 } from './state/engine';
 import { state } from './state/gate-state';
-import { clearOffGate, keep, keepGate, keptMisses, recallOnce } from './state/keep';
+import { clearOffGate, keep, recallOnce } from './state/keep';
 
 // The gate watches Bash with a function hook, not the classic PreToolUse
 // bridge. While any `tool.call { tool: "Bash" }` hook is loaded, Bash inside an
@@ -65,7 +63,6 @@ import { clearOffGate, keep, keepGate, keptMisses, recallOnce } from './state/ke
 // the bridge avoids that at the cost of a stub script, should it matter.
 
 type StatusHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__status' }>;
-type MissesHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__misses' }>;
 type ConfigHook = MatchedHook<
   'config.set',
   {
@@ -228,16 +225,6 @@ async function onSessionStart(
   }
   try {
     await $.tool.register({
-      name: 'misses',
-      description:
-        "The gate's refusals of a push, pull request, merge or release that the user's latest message, or the offer it answered, named: candidate rows for the consent corpus. Each has the message, the offer (the answer's last lines, when the message replied to it), the steps named and the refusal. `misses` is this session's; `recorded` the newest 20 from every session and repository, each with its date and repository, and `counts` covers the 200 kept. Read-only; nothing leaves the machine.",
-      inputSchema: { type: 'object', properties: {} },
-    });
-  } catch {
-    // The misses skill says when the tool is missing.
-  }
-  try {
-    await $.tool.register({
       name: 'offer',
       description:
         "Returns the one question to ask for a step you are about to offer the user, or that the gate refused (a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': only the user's bare yes to that question grants the step, and nothing else they write does.",
@@ -316,9 +303,6 @@ async function onStatus(
   status.mayMerge = may.merge;
   status.mayRelease = may.release;
   status.commentRequested = state.message.grant.comment;
-  const kept = await keptMisses($);
-  status.misses = kept.recorded && { ...countsOf(kept.recorded), unsaved: kept.unsaved };
-  if (kept.error !== null) status.missesError = kept.error;
   try {
     const root = await ensureRoot($);
     if (!root) return { result: 'Not in a git repository; review-cycle gates nothing here.' };
@@ -369,26 +353,6 @@ async function onStatus(
     status.error = error instanceof Error ? error.message : String(error);
   }
   return { result: JSON.stringify(status, null, 2) };
-}
-
-// The recorded misses a draft can read whole; the counts cover every one kept.
-const RECORDED_SHOWN = MAX_MISSES;
-
-async function onMisses(
-  $: $,
-  _e: Input<MissesHook>,
-  _next: NextOf<MissesHook>,
-): Promise<Output<MissesHook>> {
-  const { recorded, unsaved, error } = await keptMisses($);
-  return {
-    result: JSON.stringify({
-      misses: state.misses,
-      recorded: recorded?.slice(-RECORDED_SHOWN) ?? null,
-      counts: recorded && countsOf(recorded),
-      unsaved,
-      ...(error === null ? {} : { recordedError: error }),
-    }),
-  };
 }
 
 function onStatusOff(
@@ -482,7 +446,7 @@ export const register: Register = (on, options) => {
     // A count off the API's shape would make the kept record one isKept refuses.
     if (leg && spent && isSpend(spent)) {
       leg.spend = spent;
-      void keepGate($);
+      void keep($);
     }
     return r;
   });
@@ -498,7 +462,6 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'NotebookEdit' }, onNotebookEdit);
   on('tool.call', { tool: 'Monitor' }, onMonitor).catch(onMonitorError);
   on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatus);
-  on('tool.call', { tool: 'mcp__review-cycle__misses' }, onMisses);
   on('tool.call', { tool: 'mcp__review-cycle__offer' }, onOffer);
   on('tool.call', { tool: 'mcp__review-cycle__threads' }, onThreads);
   on('tool.call', { tool: 'mcp__review-cycle__reply' }, onReply);

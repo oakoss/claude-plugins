@@ -174,7 +174,7 @@ async function pushNeeds(
   };
 }
 
-export type PushVerdict = { deny: string; step?: 'push' } | { ran: Unasked | null; note?: string };
+export type PushVerdict = { deny: string } | { ran: Unasked | null; note?: string };
 
 // What the push may run, or why not: a grant covers it, or a plain push the
 // ladder or a requested pull request lets through, unless it always asks.
@@ -225,7 +225,6 @@ export async function judgePush(
         after,
         unchecked,
       ),
-      step: 'push',
     };
   }
   if (byUpdate && !bySetting) {

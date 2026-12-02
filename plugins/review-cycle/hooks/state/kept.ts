@@ -1,5 +1,5 @@
 import type { Kept, KeptLeg } from '../../types';
-import { EPIC_ID, isGrant, isStrings, NAMED_STEPS, UNGRANTED } from '../consent/consent';
+import { EPIC_ID, isGrant, isStrings, UNGRANTED } from '../consent/consent';
 import { isSpend } from '../review/spend';
 
 // A SHA-1 or SHA-256 object name.
@@ -32,7 +32,6 @@ export function keptOf(s: KeptSource): Kept {
     message: { tree, nudged, prWindow, grant } satisfies Record<keyof Kept['message'], unknown>,
     messages: s.messages,
     lastAnswer: s.lastAnswer,
-    misses: s.misses,
     dropped: s.dropped,
     capped: s.capped,
     scratch: s.scratch,
@@ -61,7 +60,6 @@ export function restoredOf(k: Kept): Restored {
     message: { ...k.message, unread: null, said: null },
     messages: k.messages,
     lastAnswer: k.lastAnswer,
-    misses: k.misses,
     dropped: k.dropped,
     capped: k.capped,
     scratch: k.scratch,
@@ -77,7 +75,6 @@ const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
 const flags = (o: Record<string, unknown>, keys: readonly string[]) =>
   keys.every((key) => typeof o[key] === 'boolean');
-const isStep = (x: unknown) => NAMED_STEPS.some((step) => step === x);
 
 function isReview(r: unknown): boolean {
   return (
@@ -132,19 +129,6 @@ export function isKept(k: unknown): k is Kept {
     isGrant(m.grant) &&
     Number.isFinite(k.messages) &&
     typeof k.lastAnswer === 'string' &&
-    Array.isArray(k.misses) &&
-    k.misses.every(
-      (x) =>
-        isRecord(x) &&
-        typeof x.message === 'string' &&
-        typeof x.offer === 'string' &&
-        typeof x.refusal === 'string' &&
-        (x.kind === 'refused' || x.kind === 'model') &&
-        typeof x.saved === 'boolean' &&
-        (x.key === null || typeof x.key === 'string') &&
-        Array.isArray(x.steps) &&
-        x.steps.every(isStep),
-    ) &&
     Array.isArray(k.dropped) &&
     k.dropped.every(
       (x) =>

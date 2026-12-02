@@ -162,7 +162,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-16', value: w.kept.record }, version: 1 } };
+    return { value: { value: { shape: 'gate-17', value: w.kept.record }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -515,23 +515,18 @@ export function fakeStore(
   on: any,
   opts: {
     refuse?: string;
-    refuseFirst?: number;
-    refuseWhere?: (key: string, value: any) => boolean;
     readFails?: string;
     hangFirstGet?: boolean;
   } = {},
 ): Map<string, unknown> {
   const store = new Map<string, unknown>();
   let gets = 0;
-  let sets = 0;
   on('store.get', ($: unknown, e: { key: string }) => {
     if (opts.hangFirstGet && gets++ === 0) return pending();
     return opts.readFails ? { deny: opts.readFails } : { value: structuredClone(store.get(e.key)) };
   });
   on('store.set', ($: unknown, e: { key: string; value: unknown }) => {
     if (opts.refuse) return { deny: opts.refuse };
-    if (sets++ < (opts.refuseFirst ?? 0)) return { deny: 'disk full' };
-    if (opts.refuseWhere?.(e.key, e.value)) return { deny: 'disk full' };
     store.set(e.key, structuredClone(e.value));
     return { value: undefined };
   });
@@ -562,7 +557,6 @@ export function keptRecord(over: Record<string, unknown>) {
     },
     messages: 0,
     lastAnswer: '',
-    misses: [],
     dropped: [],
     capped: [],
     scratch: [],

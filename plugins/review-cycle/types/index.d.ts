@@ -3,8 +3,6 @@
 // shapes repeat the hooks' own types, since a contract imports nothing;
 // register.ts checks each against its own type for exact equality.
 
-export type KeptStep = 'push' | 'pr' | 'merge' | 'approve' | 'release' | 'comment';
-
 // A reviewer leg as kept across a reload: its budget timer is re-armed from
 // `spawnedAt`.
 export type KeptLeg = {
@@ -57,16 +55,6 @@ export type Kept = {
   };
   messages: number;
   lastAnswer: string;
-  // `Miss` in hooks/register.ts.
-  misses: {
-    message: string;
-    offer: string;
-    steps: KeptStep[];
-    refusal: string;
-    kind: 'refused' | 'model';
-    saved: boolean;
-    key: string | null;
-  }[];
   dropped: { agentId: string; text: string; old: boolean }[];
   capped: string[];
   scratch: string[];
