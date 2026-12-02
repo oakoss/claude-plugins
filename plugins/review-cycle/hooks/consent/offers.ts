@@ -111,7 +111,6 @@ export function phraseOffer(o: Offer): string {
   }
 }
 
-// A ref a push refusal names: a branch, or a tag.
 export type PushTarget = { branch: string } | { tag: string };
 
 // The one question a push refusal asks, naming every ref of the push that asks

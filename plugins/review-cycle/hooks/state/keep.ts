@@ -14,9 +14,10 @@ import { isKept, keptOf, offKept, restoredOf, type Restored } from './kept';
 // module reloads (a saved hooks file, a /config change), so what the gate
 // remembers is copied here after each change and read back at the start, the
 // latest message's grant included, so a reload mid-step does not ask twice.
-// Bump the shape whenever Kept changes, so a reload into new code starts fresh.
+// Bump the shape whenever Kept or what a kept grant allows changes, so a
+// reload into new code starts fresh.
 const gate = atom({ plugin: 'review-cycle', key: 'gate' } as const, null, {
-  shape: 'gate-14',
+  shape: 'gate-15',
 });
 let keptText = '';
 let isKeepFailing = false;

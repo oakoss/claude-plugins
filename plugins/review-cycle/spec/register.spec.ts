@@ -133,7 +133,7 @@ describe('with the gate on', () => {
     const e = { tool: 'Bash', command: 'gh pr create --fill' };
     const runs = Object.assign(() => edited(), { signal: { aborted: false } });
     const notice = { unaskedNotice: true };
-    // A retired rung reads as the nearest one kept.
+    // `never stop` is a retired rung (ladder.ts RETIRED).
     const [never] = load(true, 'never stop', notice).get('tool.call:Bash') ?? [];
     expect(await never?.($$, e, runs)).toMatchObject({ result: 'edited' });
     expect(logs).toEqual([

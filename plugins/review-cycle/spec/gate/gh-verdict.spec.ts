@@ -106,7 +106,6 @@ const pull = (n: number, mergeState: string, repo = 'o/r', state = 'OPEN') => ({
   out: `https://github.com/${repo}/pull/${n} ${state} ${mergeState}\n`,
 });
 const asked = (prompt: string, answer = '') => grantOf(prompt, answer);
-// The grant a yes to `question` gives, the question ending the agent's answer.
 const yesTo = (question: string) => grantOf('yes', `Done.\n\n${question}`);
 const push = (ref: Extract<GhAction, { kind: 'push' }>['ref']): GhAction => ({ kind: 'push', ref });
 const merge = (auto: boolean): GhAction => ({ kind: 'merge', admin: false, auto, lookup: ['1'] });

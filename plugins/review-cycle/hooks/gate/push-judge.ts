@@ -283,8 +283,7 @@ function pushRefusal(
       : ` The prUpdates setting lets a push to the user's own open pull request run, but not this one: ${unmet.why}.`;
   const ask = (step: 'force-push-bare' | 'force-push' | 'delete' | 'push') =>
     askThem({ step, branch: 'fix/x' }, shown);
-  // A force to a default branch or a tag is asked for in the one question that
-  // names them too: asked apart, each yes would drop the other's grant.
+  // A force to a default branch or a tag asks pushQuestion's one question.
   const forced = (step: 'force-push-bare' | 'force-push') =>
     needs !== null && 'unnamed' in needs && needs.unnamed.offer !== null
       ? offerThem(needs.unnamed.offer, shown)

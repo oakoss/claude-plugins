@@ -105,9 +105,8 @@ export type GateState = {
   // The user's /config value for showing a step the setting ran unasked.
   unaskedNotice: boolean;
   hold: HoldState;
-  // "do epic <id>" raises the ladder to merge until a hold or decline ends it.
+  // A typed /pr-kit:do-epic raises the ladder to merge until the next turn.
   mandate: Kept['mandate'];
-  // "merge 46 once CI passes" outlasts its message until used, held or retracted.
   standing: Standing;
   // Where in `reviews` the next push's rounds start counting.
   roundsFrom: number;

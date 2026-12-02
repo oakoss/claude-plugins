@@ -411,13 +411,11 @@ export function isReply(text: string): boolean {
 
 const unplaced = (n: string): string => n.replace(/^(upto:)?(\d+)$/, '$1?#$2');
 
-// A message grants only as a bare yes to the offered question it answers.
 export function grantOf(prompt: string, previousAnswer = ''): Grant {
   return isReply(prompt) ? (offered(previousAnswer) ?? NO_GRANT) : NO_GRANT;
 }
 
-// The request a message makes in the reader's vocabulary, which grants nothing
-// now; holdOf and besideOf still read it.
+// What a message asks for in the reader's vocabulary; only grantOf grants.
 function requestOf(prompt: string, previousAnswer = ''): Grant {
   const text = spoken(prompt);
   if (holds(text)) return NO_GRANT;

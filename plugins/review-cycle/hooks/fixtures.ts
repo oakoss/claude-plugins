@@ -173,7 +173,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-14', value: w.kept.record }, version: 1 } };
+    return { value: { value: { shape: 'gate-15', value: w.kept.record }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -648,7 +648,6 @@ export async function endTurn($: any, reason = 'answer', answer = 'done') {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-// Offer questions for the branch most tests push.
 export const ASK = {
   push: 'Push `fix/x` to `origin`?',
   ship: 'Push `fix/x` to `origin` and open a pull request?',
@@ -656,8 +655,6 @@ export const ASK = {
   stackLease: 'Force-push the stack with a lease?',
 };
 
-// The user's yes to `question`, ending the agent's answer as the offer tool
-// hands it out.
 export async function asked($: any, question: string) {
   await endTurn($, 'answer', `Done.\n\n${question}`);
   await say($, 'yes');

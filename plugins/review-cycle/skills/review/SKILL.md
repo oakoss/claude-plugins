@@ -398,7 +398,7 @@ Only after Phase 10 committed and the cycle deferred something. Never ask the us
 
 ## Things to NOT do
 
-- Do NOT push or open a pull request that no yes covers and neither their stop-before nor their prUpdates setting allows. The gate refuses it; ask them in your reply, naming what it pushes and where, and end your turn. Get the question from `mcp__review-cycle__offer` (`push`, `pr` or `push-pr`), and end the reply with it, on a line of its own.
+- Do NOT push or open a pull request that no yes from the user covers and neither their stop-before nor their prUpdates setting allows. The gate refuses it; ask them in your reply, naming what it pushes and where, and end your turn. Get the question from `mcp__review-cycle__offer` (`push`, `pr` or `push-pr`), and end the reply with it, on a line of its own.
 - Do NOT pass `name:` to Phase 7's spawns either (Phase 3 says why); Phase 7 has no watchdog to notice.
 - Do NOT auto-create tracker tickets for deferred findings: Phase 11 fixes the cheap ones and asks before filing any.
 - Do NOT try to turn the gate off. Only the user can, in `/config`.

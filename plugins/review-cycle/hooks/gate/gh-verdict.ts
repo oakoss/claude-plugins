@@ -862,7 +862,6 @@ export async function judgeGh(
           }
           ran.push({ step: 'merge', ladder, ready: now.ready });
         }
-        // "merge 46 and release it" still covers oakum's version pull request.
         let known: Awaited<ReturnType<typeof mergeStep>> | null = null;
         if (target !== null && !covers.now && !covers.ready && !unasked) {
           const named = [...nowNamed, ...readyNamed].map((n) => shownNamed(n)).join(', ');
@@ -892,9 +891,8 @@ export async function judgeGh(
           release: anyRelease || readyRelease,
         };
         const mayHere = permitted(asked, ladder, held);
-        // A release always asks its own question, so a merge yes covers the
-        // merge alone: one that may be oakum's version pull request is looked
-        // up below ("merge 131" never merges #130 either way).
+        // A release asks its own question, so only a covered merge with a
+        // release grant skips the lookup that tells a merge from a release.
         const covered =
           granted.mergeNamed.length === 0 ||
           (target !== null && namedIn(nowNamed, target) !== undefined);
