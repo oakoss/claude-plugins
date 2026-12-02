@@ -1802,7 +1802,7 @@ describe('the stop-before setting', () => {
       'git push',
       'fail',
       'a dry run of it, which shows what it would push, failed (fatal: Could not read from remote repository.)',
-      'runs',
+      'unchecked',
     ],
     ['git push --tags', null, 'it pushes tags', 'runs'],
     ['git push origin --delete old', null, 'it deletes a remote branch', 'runs'],
@@ -1820,6 +1820,11 @@ describe('the stop-before setting', () => {
       await say($, 'push it');
       if (then === 'refused') {
         expect(denied(await bash($, command), 'Write the remote and branch out.')).toBe(true);
+        return;
+      }
+      // With no dry run the gate cannot see what the push publishes.
+      if (then === 'unchecked') {
+        expect(denied(await bash($, command), 'cannot check that a reviewer saw')).toBe(true);
         return;
       }
       if (then !== 'runs') {
@@ -3689,11 +3694,24 @@ describe('the stop-before setting', () => {
       'gh api graphql -f query=\'mutation { updatePullRequestBranch(input: {pullRequestId: "X", updateMethod: REBASE}) { clientMutationId } }\'';
     expect(denied(await bash($, rebase), 'bare force')).toBe(true);
   });
-  test('a GitHub MCP commit is a push, and asks on the default branch', async ($, on) => {
+  test('a file committed on GitHub is refused at every setting and request', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    await say($, 'push it to main');
+    const files = { owner: 'o', repo: 'r', files: [], message: 'm', branch: 'main' };
+    for (const r of [
+      await mcp($, 'mcp__github__push_files', files),
+      await mcp($, 'mcp__github__create_or_update_file', files),
+      await bash($, 'gh api -X PUT repos/o/r/contents/a.md -f branch=main -f message=m'),
+    ]) {
+      expect(denied(r, 'it commits files on GitHub directly, so no reviewer sees')).toBe(true);
+      expect(denied(r, 'push it with git')).toBe(true);
+    }
+  });
+  test('a GitHub MCP branch is a push, and asks on the default branch', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
-    const files = { owner: 'o', repo: 'r', files: [], message: 'm' };
-    const r = await mcp($, 'mcp__github__push_files', { ...files, branch: 'fix/x' });
+    const at = { owner: 'o', repo: 'r' };
+    const r = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'fix/x' });
     expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh repo view');
     expect(view?.argv.slice(3)).toEqual([
@@ -3703,22 +3721,21 @@ describe('the stop-before setting', () => {
       '--jq',
       '.defaultBranchRef.name',
     ]);
-    const main = await mcp($, 'mcp__github__push_files', { ...files, branch: 'main' });
+    const main = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' });
     expect(denied(main, 'it pushes to `main`, the default branch')).toBe(true);
-    expect(denied(main, 'It writes to GitHub directly, so no review covers it.')).toBe(true);
     await say($, 'push it');
-    const unnamed = await mcp($, 'mcp__github__push_files', { ...files, branch: 'main' });
+    const unnamed = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' });
     expect(denied(unnamed, 'which the request did not name')).toBe(true);
     await say($, 'push it to main');
-    expect(ran(await mcp($, 'mcp__github__push_files', { ...files, branch: 'main' }))).toBe(true);
+    expect(ran(await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' }))).toBe(true);
   });
   for (const rung of ['push', 'open PR']) {
     test(`stopping before ${rung}, a GitHub push to the default branch or a tag first asks the question naming it`, async ($, on) => {
       fakeWorld(on, { settings: { local: stops(rung) }, git: github('fix/x') });
-      const files = { owner: 'o', repo: 'r', files: [], message: 'm', branch: 'main' };
+      const main = 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc';
       const tag = 'gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=abc';
       const pushes: [() => Promise<unknown>, string][] = [
-        [() => mcp($, 'mcp__github__push_files', files), 'Push to `main`?'],
+        [() => bash($, main), 'Push to `main`?'],
         [() => bash($, tag), 'Push the `v1` tag?'],
       ];
       for (const [push, question] of pushes) {
@@ -3753,8 +3770,7 @@ describe('the stop-before setting', () => {
       reject: (a) => a.startsWith('gh repo view') || a.includes('push --dry-run'),
     });
     await say($, 'fix the parser');
-    const files = { owner: 'o', repo: 'r', files: [], message: 'm', branch: 'main' };
-    const push = await mcp($, 'mcp__github__push_files', files);
+    const push = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc');
     expect(denied(push, 'The question: Push to `main`? The command:')).toBe(true);
     const git = await bash($, 'git push origin main');
     expect(denied(git, 'such as "Push `fix/x` to `origin`?"')).toBe(true);
@@ -3781,7 +3797,7 @@ describe('the stop-before setting', () => {
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'fix the parser');
-    const r = await bash($, 'gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=x');
+    const r = await bash($, 'gh api repos/{owner}/{repo}/merges -f head=x -f base="$B"');
     expect(denied(r, 'Write the branch and repository out in the call')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
   });
@@ -3793,8 +3809,7 @@ describe('the stop-before setting', () => {
   test('a requested pull request lets no GitHub API push through', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'open a PR');
-    const files = { owner: 'o', repo: 'r', files: [], message: 'm', branch: 'fix/x' };
-    const r = await mcp($, 'mcp__github__push_files', files);
+    const r = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/fix/x -f sha=abc');
     expect(denied(r, "doesn't ask for a push")).toBe(true);
     expect(denied(await bash($, 'gh pr update-branch 7 -R o/r'), "doesn't ask for a push")).toBe(
       true,
@@ -3803,7 +3818,7 @@ describe('the stop-before setting', () => {
   test('a GitHub MCP push asks at the default setting', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
-    const r = await mcp($, 'mcp__github__create_or_update_file', { branch: 'fix/x' });
+    const r = await mcp($, 'mcp__github__create_branch', { branch: 'fix/x' });
     expect(denied(r, "doesn't ask for a push")).toBe(true);
     expect(denied(r, '"Push `fix/x` to `origin`?"')).toBe(true);
   });
@@ -3877,7 +3892,7 @@ describe('the stop-before setting', () => {
       });
       await say($, 'fix the parser');
       const push = { owner: 'o', repo: 'r', branch: 'fix/x' };
-      expect(denied(await mcp($, 'mcp__github__push_files', push), why)).toBe(true);
+      expect(denied(await mcp($, 'mcp__github__create_branch', push), why)).toBe(true);
     });
   }
   test('a forced ref update needs a bare force, not a push request', async ($, on) => {
@@ -3927,7 +3942,7 @@ describe('the stop-before setting', () => {
   test('a gh api push to a feature branch runs below the rung, noted', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
-    const r = await bash($, 'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x -f message=m');
+    const r = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/fix/x -f sha=abc');
     expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
   });
   test('gh api writes are judged by endpoint', async ($, on) => {
@@ -3941,7 +3956,7 @@ describe('the stop-before setting', () => {
     ).toBe(true);
     expect(
       denied(
-        await bash($, 'gh api repos/{owner}/{repo}/contents/a.md -X PUT -f branch=main'),
+        await bash($, 'gh api -X PATCH repos/{owner}/{repo}/git/refs/heads/main -f sha=abc'),
         'it pushes to `main`, the default branch',
       ),
     ).toBe(true);

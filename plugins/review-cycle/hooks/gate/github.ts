@@ -49,6 +49,8 @@ export type GhAction =
   // the words cannot show it, or for a package publish, which names none.
   | { kind: 'release'; tag: string | null }
   | { kind: 'push'; ref: PushRef }
+  // Content written on GitHub itself, past every review: always refused.
+  | { kind: 'unreviewed'; why: string }
   // github/gh-stack: `push`, `sync` and `submit` push every active branch of
   // the stack with a per-branch lease; `submit` and `link` also open pull
   // requests; `merge` merges every unmerged layer of stack `target`, or pull
@@ -217,6 +219,9 @@ function pushRef(
   return { branch, repo };
 }
 
+// A file committed on GitHub, which no reviewer sees.
+const FILE_WRITE: GhAction = { kind: 'unreviewed', why: 'it commits files on GitHub directly' };
+
 // What a REST write to `repos/<owner>/<repo>/<path>` is on the ladder.
 function restAction(
   method: string,
@@ -278,9 +283,7 @@ function restAction(
   if (/^(pulls|issues)\/[^/]+\/comments(\/|$)|^(pulls|issues)\/comments(\/|$)/.test(path)) {
     return { kind: 'comment' };
   }
-  if (path.startsWith('contents/')) {
-    return push(field('branch'), 'it names no branch, so it commits to the default branch', true);
-  }
+  if (path.startsWith('contents/')) return FILE_WRITE;
   if (path === 'merges') return push(field('base'), 'its base branch is not written out');
   if (path === 'merge-upstream') {
     return push(field('branch'), 'the branch it updates is not written out');
@@ -363,16 +366,11 @@ const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
   ),
   addPullRequestReviewThreadReply: { kind: 'comment', thread: 'reply' },
   resolveReviewThread: { kind: 'comment', thread: 'resolve' },
+  createCommitOnBranch: FILE_WRITE,
   ...Object.fromEntries(
-    [
-      'createCommitOnBranch',
-      'createLinkedBranch',
-      'createRef',
-      'updateRef',
-      'updateRefs',
-      'deleteRef',
-      'mergeBranch',
-    ].map((name) => [name, 'ref' as const]),
+    ['createLinkedBranch', 'createRef', 'updateRef', 'updateRefs', 'deleteRef', 'mergeBranch'].map(
+      (name) => [name, 'ref' as const],
+    ),
   ),
 };
 
@@ -603,6 +601,7 @@ export function mcpAction(tool: string, input: Record<string, unknown>): GhActio
     }
     return { kind: 'push', ref: { head: [number, '--repo', repo] } };
   }
+  if (name !== 'create_branch' && MCP_PUSH.has(name)) return FILE_WRITE;
   // Marking a draft ready for review is the pull request step; other edits are not.
   if (name === 'update_pull_request') {
     return input.draft === false || input.draft === 'false' ? { kind: 'pr' } : null;

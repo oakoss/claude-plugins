@@ -90,6 +90,10 @@ function world(
         `stackLease ${step} ${remote ?? '-'}`,
         lease ?? { asks: 'this clone tracks no stack' },
       ),
+    // Every stack this file pushes holds only reviewed content.
+    stackUnreviewed: (remote) => answer(`stackUnreviewed ${remote ?? '-'}`, null),
+    branchesUnreviewed: (remote, branches, base) =>
+      answer(`branchesUnreviewed ${remote ?? '-'} ${branches.join(',')} ${base ?? '-'}`, null),
   };
   return { calls, lookups };
 }
@@ -1630,7 +1634,42 @@ const link = (
 ): GhAction => ({ kind: 'stack', step: 'link', where, branches });
 
 describe('gh stack', () => {
-  test.each(['push', 'sync', 'submit'] as const)(
+  test('sync is refused: its rebased trees do not exist when it is judged', async () => {
+    for (const g of [grant({ push: 'lease', pr: true }), grant()]) {
+      expect(await judge([stack('sync')], world('never stop'), g)).toMatchObject({
+        deny: expect.stringContaining(
+          'Run `gh stack rebase`, review the result, then `gh stack push`',
+        ),
+      });
+    }
+  });
+
+  test('a stack push of content no reviewer saw is refused, naming it', async () => {
+    const w = world('push', {}, undefined, undefined, { ok: true });
+    w.lookups.stackUnreviewed = () =>
+      Promise.resolve(
+        'it publishes content no reviewer saw (b: never reviewed: x.ts), so nothing ran.',
+      );
+    expect(await judge([stack('push')], w, grant({ push: 'lease' }))).toMatchObject({
+      deny: expect.stringContaining('`gh stack push`: it publishes content no reviewer saw'),
+    });
+  });
+
+  test('link checks the branches it pushes, measured from the default branch', async () => {
+    const w = world('push');
+    const asked = grant({ push: 'push', pr: true });
+    expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toEqual({ ran: [] });
+    expect(w.calls).toContain('branchesUnreviewed - feat/a main');
+    w.lookups.branchesUnreviewed = () =>
+      Promise.resolve(
+        'it publishes content no reviewer saw (feat/a: never reviewed: x.ts), so nothing ran.',
+      );
+    expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toMatchObject({
+      deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
+    });
+  });
+
+  test.each(['push', 'submit'] as const)(
     '%s leases every branch, so a plain push grant or the ladder does not cover it',
     async (step) => {
       for (const g of [grant({ push: 'push', pr: true }), grant()]) {
@@ -1645,7 +1684,7 @@ describe('gh stack', () => {
     },
   );
 
-  test.each(['push', 'sync', 'submit'] as const)(
+  test.each(['push', 'submit'] as const)(
     '%s runs on a push request when its lease can only overwrite what this agent pushed',
     async (step) => {
       const w = world('push', {}, undefined, undefined, { ok: true });
@@ -1693,9 +1732,10 @@ describe('gh stack', () => {
     expect(await judge([elsewhere], w, grant({ push: 'push' }))).toMatchObject({
       deny: expect.stringContaining('another directory or repository'),
     });
-    const named: GhAction = { kind: 'stack', step: 'sync', where: { remote: 'fork' } };
+    const named: GhAction = { kind: 'stack', step: 'push', where: { remote: 'fork' } };
     expect(await judge([named], w, grant({ push: 'push' }))).toEqual({ ran: [] });
-    expect(w.calls).toContain('stackLease sync fork');
+    expect(w.calls).toContain('stackLease push fork');
+    expect(w.calls).toContain('stackUnreviewed fork');
   });
 
   test('submit asks for its pull requests alone only where its push runs on the setting', async () => {

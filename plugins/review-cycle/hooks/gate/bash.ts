@@ -59,6 +59,7 @@ import {
 } from './git';
 import { mcpAction, shownCall } from './github';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, prUpdatesInForce, SUBAGENT } from './judge';
+import { gitPushUnreviewed } from './push-coverage';
 import {
   judgePush,
   stackLayerPushed,
@@ -309,6 +310,8 @@ async function judgeBash(
       prUpdating($),
     );
     if ('deny' in verdict) return deny(verdict.deny, verdict.step);
+    const unseen = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
+    if (unseen !== null) return deny(`${unseen} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
     const layer = await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root));
     if (layer !== null) {

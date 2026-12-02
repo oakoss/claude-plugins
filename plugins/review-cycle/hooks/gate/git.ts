@@ -218,6 +218,17 @@ export async function coverageOf(
 ): Promise<Coverage | null> {
   const changed = await reviewablePaths(git, root, from, to);
   if (changed === null) return null;
+  return coverageAt(git, root, changed, to, reviews);
+}
+
+// Coverage of `changed`, each as `to` holds it.
+export async function coverageAt(
+  git: Git,
+  root: string,
+  changed: readonly string[],
+  to: string,
+  reviews: readonly Review[],
+): Promise<Coverage> {
   if (changed.length === 0) return { rows: [], unread: 0 };
   // A review shown none of the changed paths covers none of them, so its trees
   // need no comparing.

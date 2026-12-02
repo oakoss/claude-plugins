@@ -226,6 +226,21 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         const staged = e.init?.env?.GIT_INDEX_FILE ? w.work : (w.commits[w.head] ?? {});
         return ok(`${treeId(w, staged)}\n`);
       }
+      // A push's source resolves to HEAD, and HEAD is where it left the
+      // default branch, so it publishes nothing unless a test says otherwise.
+      const commitRev = /^git rev-parse --verify -q (\S+)\^\{commit\}$/.exec(a)?.[1];
+      if (commitRev !== undefined) {
+        if (!/^[0-9a-f]{4,40}$/.test(commitRev)) return ok(`${w.head}\n`);
+        const id = Object.keys(w.commits).find((c) => c.startsWith(commitRev));
+        return id === undefined
+          ? { value: { exitCode: 1, stdout: '', stderr: '' } }
+          : ok(`${id}\n`);
+      }
+      if (a.startsWith('git for-each-ref --format=%(objectname) refs/remotes/*/')) {
+        return ok(`${w.head}\n`);
+      }
+      const mergeBase = /^git merge-base (\S+) \S+$/.exec(a);
+      if (mergeBase) return ok(`${mergeBase[1]}\n`);
       // A tree this world has named is held; any other id is missing.
       if (a === 'git cat-file --batch-check') {
         const ids = (e.init?.stdin ?? '').split('\n').filter(Boolean);

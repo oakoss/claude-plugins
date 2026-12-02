@@ -14,8 +14,9 @@ export function neededFor(spec: PushSpec): Needed {
 
 // One remote ref a `git push --dry-run --porcelain` would update: its flag
 // (` ` fast-forward, `+` forced, `-` deleted, `*` new, `!` rejected, `=` up
-// to date), the local source and full destination refs, and the remote's URL.
-export type DryRunRef = { flag: string; from?: string; to: string; url: string };
+// to date), the local source and full destination refs, the remote's URL, and
+// the destination's tip before the push, abbreviated, when it has one.
+export type DryRunRef = { flag: string; from?: string; to: string; url: string; old?: string };
 
 export function parseDryRun(stdout: string): DryRunRef[] {
   const refs: DryRunRef[] = [];
@@ -25,11 +26,18 @@ export function parseDryRun(stdout: string): DryRunRef[] {
       url = line.slice(3).trim();
       continue;
     }
-    const m = /^(.)\t([^\t]*)\t/.exec(line);
+    const m = /^(.)\t([^\t]*)\t(.*)$/.exec(line);
     if (!m) continue;
-    const [, flag = '', refspec = ''] = m;
+    const [, flag = '', refspec = '', summary = ''] = m;
     const colon = refspec.indexOf(':');
-    refs.push({ flag, from: refspec.slice(0, colon), to: refspec.slice(colon + 1), url });
+    const ref: DryRunRef = {
+      flag,
+      from: refspec.slice(0, colon),
+      to: refspec.slice(colon + 1),
+      url,
+    };
+    const old = /^([0-9a-f]+)\.\.\.?[0-9a-f]+/.exec(summary)?.[1];
+    refs.push(old === undefined ? ref : { ...ref, old });
   }
   return refs;
 }

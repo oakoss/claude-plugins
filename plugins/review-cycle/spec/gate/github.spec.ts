@@ -123,34 +123,33 @@ describe('gh api', () => {
     expect(one(command)).toMatchObject({ kind: 'merge', lookup: { cannot } });
   });
 
-  const DEFAULT = {
-    asks: 'it names no branch, so it commits to the default branch',
-    toDefault: true,
-  };
   const BUILT = {
     asks: 'the branch it names is built at run time or read from a file',
     unknown: true,
   };
   test.each([
-    ['gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x', { branch: 'fix/x', repo: 'o/r' }],
-    [
-      'gh api -X PUT repos/o/r/contents/a.md -f branch=refs/heads/main',
-      { branch: 'main', repo: 'o/r' },
-    ],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md', DEFAULT],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch=', DEFAULT],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch=refs/heads/', DEFAULT],
+    'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x',
+    'gh api -X PUT repos/{owner}/{repo}/contents/a.md',
+    'gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch="$B"',
+    'gh api -X DELETE repos/o/r/contents/a.md -f branch=x -f sha=abc',
+    'GH_REPO=o/r gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
+    'gh api -X PUT repos/o/r/contents/a -f branch=x | jq -r .commit.sha',
+    'cd ../other && gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
+  ])('%s commits files no reviewer sees', (command) => {
+    expect(one(command)).toEqual({
+      kind: 'unreviewed',
+      why: 'it commits files on GitHub directly',
+    });
+  });
+
+  test('reading a file through the contents API is no step', () => {
+    expect(one('gh api repos/o/r/contents/a.md')).toBeUndefined();
+  });
+
+  test.each([
     [
       'gh api repos/{owner}/{repo}/git/refs -f ref=refs/notes/x -f sha=abc',
       { asks: 'it writes `refs/notes/x`, which is no branch' },
-    ],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch="$B"', BUILT],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -F branch={branch}', BUILT],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -F branch=@b.txt', BUILT],
-    ['gh api -X PUT repos/{owner}/{repo}/contents/a.md -f "$K=main"', BUILT],
-    [
-      'gh api -X PUT repos/o/r/contents/a.md -f branch=refs/heads/refs/topic',
-      { branch: 'refs/topic', repo: 'o/r' },
     ],
     [
       'gh api repos/{owner}/{repo}/merges -f base=fix/x -f head=main',
@@ -205,21 +204,6 @@ describe('gh api', () => {
       { asks: 'the pull request it updates cannot be looked up' },
     ],
     ['gh api repos/{owner}/{repo}/git/refs -f ref="$R" -f sha=abc', BUILT],
-    [
-      'GH_REPO=o/r gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
-      { asks: 'where it pushes is picked outside its words', unknown: true },
-    ],
-    [
-      'gh api -X PUT repos/o/r/contents/a -f branch=x | jq -r .commit.sha',
-      { branch: 'x', repo: 'o/r' },
-    ],
-    [
-      'cd ../other && gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
-      {
-        asks: 'another step in the command can change which repository it reaches',
-        unknown: true,
-      },
-    ],
   ])('%s pushes', (command, expected) => {
     expect(one(command)).toEqual({ kind: 'push', ref: ref(expected) });
   });
@@ -278,7 +262,7 @@ describe('gh api graphql', () => {
     ['mutation { addPullRequestReviewComment(input:{}) { x } }', ['comment']],
     ['mutation { addComment(input:{}) { clientMutationId } }', ['comment']],
     ['mutation { resolveReviewThread(input:{}) { clientMutationId } }', ['comment']],
-    ['mutation { createCommitOnBranch(input:{}) { clientMutationId } }', ['push']],
+    ['mutation { createCommitOnBranch(input:{}) { clientMutationId } }', ['unreviewed']],
     ['mutation { createLinkedBranch(input:{}) { clientMutationId } }', ['push']],
     ['mutation { markPullRequestReadyForReview(input:{}) { clientMutationId } }', ['pr']],
     ['mutation { convertPullRequestToDraft(input:{}) { clientMutationId } }', []],
@@ -405,6 +389,7 @@ describe('gh api graphql', () => {
 });
 
 const merge = (lookup: unknown) => ({ kind: 'merge', admin: false, auto: false, lookup });
+const FILE_WRITE = { kind: 'unreviewed', why: 'it commits files on GitHub directly' };
 
 describe('GitHub MCP tools', () => {
   test.each([
@@ -442,36 +427,9 @@ describe('GitHub MCP tools', () => {
     ['mcp__github__add_reply_to_pull_request_comment', {}, { kind: 'comment', thread: 'reply' }],
     ['mcp__github__add_comment_to_pending_review', {}, { kind: 'comment' }],
     ['mcp__github__update_issue_comment', {}, { kind: 'comment' }],
-    [
-      'mcp__github__push_files',
-      { owner: 'o', repo: 'r', branch: 'x' },
-      { kind: 'push', ref: { branch: 'x', repo: 'o/r' } },
-    ],
-    [
-      'mcp__github__push_files',
-      { owner: 'o', repo: 'r', branch: 'refs/heads/main' },
-      { kind: 'push', ref: { branch: 'main', repo: 'o/r' } },
-    ],
-    [
-      'mcp__github__push_files',
-      { owner: 'o', repo: 'r', branch: '' },
-      { kind: 'push', ref: { asks: 'it names no branch', toDefault: true } },
-    ],
-    [
-      'mcp__github__create_or_update_file',
-      { branch: 'x' },
-      { kind: 'push', ref: { asks: 'it does not name its repository' } },
-    ],
-    [
-      'mcp__github__create_or_update_file',
-      { owner: 'o', branch: 'x' },
-      { kind: 'push', ref: { asks: 'it does not name its repository' } },
-    ],
-    [
-      'mcp__github__delete_file',
-      { owner: 'o', repo: 'r' },
-      { kind: 'push', ref: { asks: 'it names no branch', toDefault: true } },
-    ],
+    ['mcp__github__push_files', { owner: 'o', repo: 'r', branch: 'x' }, FILE_WRITE],
+    ['mcp__github__create_or_update_file', { branch: 'x' }, FILE_WRITE],
+    ['mcp__github__delete_file', { owner: 'o', repo: 'r' }, FILE_WRITE],
     [
       'mcp__github__create_branch',
       { owner: 'o', repo: 'r', branch: 'x' },
