@@ -4,20 +4,27 @@
 // only its own plugin's files: the local file's value, else the one review-cycle
 // loaded with, made earlier by the project file's.
 
-const RUNGS = ['commit', 'push', 'open PR', 'merge', 'release', 'never stop'] as const;
+const RUNGS = ['push', 'open PR', 'merge', 'release'] as const;
 type Rung = (typeof RUNGS)[number];
+// Rungs earlier versions offered, read as review-cycle reads them.
+const RETIRED: Readonly<Record<string, Rung>> = { commit: 'push', 'never stop': 'release' };
 
 const PLUGIN = /^review-cycle(@|$)/;
 const DEFAULT: Rung = 'push';
 
 const rank = (r: Rung): number => RUNGS.indexOf(r);
 
+const rungOf = (value: unknown): Rung | null =>
+  typeof value === 'string' && Object.hasOwn(RETIRED, value)
+    ? (RETIRED[value] ?? null)
+    : (RUNGS.find((r) => r === value) ?? null);
+
 // The engine lists review-cycle's /config rows only while it is loaded; null
 // when it is not, or its gate is off, since nothing then lets a merge go unasked.
 export function loadedRung(rows: readonly { key: string; value: unknown }[]): Rung | null {
   const valueOf = (field: string) => rows.find((r) => r.key === `review-cycle.${field}`)?.value;
   if (valueOf('enabled') !== true) return null;
-  return RUNGS.find((r) => r === valueOf('stopBefore')) ?? DEFAULT;
+  return rungOf(valueOf('stopBefore')) ?? DEFAULT;
 }
 
 // A settings file's value for review-cycle, under its bare or qualified name;
@@ -29,7 +36,7 @@ export function configured(pluginConfigs: unknown): Rung | null {
     if (!PLUGIN.test(name) || entry === null || typeof entry !== 'object') continue;
     const options: unknown = (entry as { options?: unknown }).options;
     if (options === null || typeof options !== 'object' || !('stopBefore' in options)) continue;
-    const value = RUNGS.find((r) => r === options.stopBefore) ?? RUNGS[0];
+    const value = rungOf(options.stopBefore) ?? RUNGS[0];
     if (found === null || rank(value) < rank(found)) found = value;
   }
   return found;
