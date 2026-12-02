@@ -347,7 +347,7 @@ const BY_ID = {
   auto: false,
   lookup: { cannot: 'unnamed' },
 } as const satisfies GhAction;
-const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
+const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update' | 'commit'> = {
   createPullRequest: { kind: 'pr' },
   markPullRequestReadyForReview: { kind: 'pr' },
   revertPullRequest: { kind: 'pr' },
@@ -376,7 +376,7 @@ const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
   ),
   addPullRequestReviewThreadReply: { kind: 'comment', thread: 'reply' },
   resolveReviewThread: { kind: 'comment', thread: 'resolve' },
-  createCommitOnBranch: fileWrite(UNNAMED_BRANCH),
+  createCommitOnBranch: 'commit',
   ...Object.fromEntries(
     ['createLinkedBranch', 'createRef', 'updateRef', 'updateRefs', 'deleteRef', 'mergeBranch'].map(
       (name) => [name, 'ref' as const],
@@ -426,6 +426,20 @@ function reviewOf(query: string, call: ApiCall): GhAction {
 const bare = (query: string) =>
   query.replaceAll(/"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\])*"|#[^\n]*/g, ' ');
 
+// The branch createCommitOnBranch commits to, from `branch: { repositoryNameWithOwner,
+// branchName }` written in the query or a `$variable` set by -f/-F; any other form,
+// a qualifiedBranchName or a whole input object, leaves it unknown.
+function commitTarget(query: string, fields: Fields): PushRef {
+  const value = (key: string): string | null => {
+    const m = new RegExp(String.raw`\b${key}\s*:\s*(?:"((?:\\.|[^"\\])*)"|\$(\w+))`).exec(query);
+    if (m === null) return null;
+    return m[1] ?? fields.get(m[2] ?? '') ?? null;
+  };
+  const repo = value('repositoryNameWithOwner');
+  const branch = value('branchName');
+  return repo && branch ? { branch, repo } : UNNAMED_BRANCH;
+}
+
 function graphqlActions(call: ApiCall): GhAction[] {
   const query = call.unnamed || call.input ? null : call.fields.get('query');
   if (query === undefined) return [];
@@ -444,6 +458,7 @@ function graphqlActions(call: ApiCall): GhAction[] {
   for (const [name, action] of Object.entries(MUTATIONS)) {
     if (!new RegExp(String.raw`\b${name}\s*\(`).test(ops)) continue;
     if (action === 'review') found.push(reviewOf(ops, call));
+    else if (action === 'commit') found.push(fileWrite(commitTarget(query, call.fields)));
     else if (action === 'ref') {
       // `force: $f` reads the field that sets `$f`.
       const forced = (value: string | undefined) => {

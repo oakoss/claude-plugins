@@ -144,6 +144,14 @@ describe('with the Publish gate off', () => {
     const gone = await bash($, 'gh api -X DELETE repos/o/r/git/refs/tags/v1');
     expect(ran(gone)).toBe(false);
   });
+  test('a GraphQL ref mutation still asks, since the gate cannot read it', off, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'fix the parser');
+    const del = `gh api graphql -f query='mutation { deleteRef(input:{refId:"x"}) { clientMutationId } }'`;
+    const r = await bash($, del);
+    expect(ran(r)).toBe(false);
+    expect(denied(r, 'the gate does not read which branch a GraphQL mutation writes')).toBe(true);
+  });
   test('gh stack link runs on the default branch', off, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
@@ -215,6 +223,16 @@ describe('with the Review gate off and the Publish gate on', () => {
     expect(denied(r, 'no reviewer sees')).toBe(false);
     await asked($, ASK.push);
     expect(ran(await bash($, write))).toBe(true);
+  });
+  test('a GraphQL commit to a named branch is a push to it', opts, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    const query =
+      'mutation { createCommitOnBranch(input:{branch:{repositoryNameWithOwner:"o/r", branchName:"fix/x"}}) { clientMutationId } }';
+    const commit = `gh api graphql -f query='${query}'`;
+    await say($, 'fix the parser');
+    expect(denied(await bash($, commit), "doesn't ask for a push")).toBe(true);
+    await asked($, ASK.push);
+    expect(ran(await bash($, commit))).toBe(true);
   });
   test('gh stack sync is not refused for review', opts, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });

@@ -347,9 +347,11 @@ async function mergeStep(
 // Why a push the ladder lets through asks anyway, or null: one to the
 // default branch, or one whose branch the gate cannot tell.
 async function pushAsks(lookups: GhLookups, ref: PushRef, core: boolean): Promise<string | null> {
-  // A tag or default-branch write that neither forces nor deletes, its target known.
+  // Only a write the parser named as a tag push or a write to the default
+  // branch, neither forcing nor deleting; a GraphQL ref mutation names neither.
   const plain =
     'asks' in ref &&
+    (ref.tag !== undefined || ref.toDefault === true) &&
     !ref.force &&
     ref.deletes !== true &&
     ref.unknown !== true &&
