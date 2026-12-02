@@ -403,7 +403,7 @@ async function coveredAsks(
     return judged(unnamedTarget([tag], new Map(), named, level));
   }
   if ('asks' in ref && (ref.toDefault || ref.unknown)) {
-    return { change: { why: ref.asks, fix: WRITE_OUT } };
+    return { change: { why: ref.asks, fix: ref.remedy ?? WRITE_OUT } };
   }
   if ('asks' in ref && ref.branch !== undefined) {
     const { name, repo, deletes } = ref.branch;

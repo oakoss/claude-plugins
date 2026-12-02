@@ -224,15 +224,22 @@ describe('with the Review gate off and the Publish gate on', () => {
     await asked($, ASK.push);
     expect(ran(await bash($, write))).toBe(true);
   });
-  test('a GraphQL commit to a named branch is a push to it', opts, async ($, on) => {
+  test('a GraphQL commit asks, even after a push is granted', opts, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     const query =
       'mutation { createCommitOnBranch(input:{branch:{repositoryNameWithOwner:"o/r", branchName:"fix/x"}}) { clientMutationId } }';
     const commit = `gh api graphql -f query='${query}'`;
+    const why = 'the gate does not read which branch a GraphQL commit writes';
     await say($, 'fix the parser');
-    expect(denied(await bash($, commit), "doesn't ask for a push")).toBe(true);
+    const unasked = await bash($, commit);
+    expect(denied(unasked, why)).toBe(true);
+    expect(denied(unasked, 'publish it with `git push`')).toBe(true);
     await asked($, ASK.push);
-    expect(ran(await bash($, commit))).toBe(true);
+    const granted = await bash($, commit);
+    expect(ran(granted)).toBe(false);
+    expect(denied(granted, why)).toBe(true);
+    expect(denied(granted, 'publish it with `git push`')).toBe(true);
+    expect(denied(granted, 'Write the')).toBe(false);
   });
   test('gh stack sync is not refused for review', opts, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });

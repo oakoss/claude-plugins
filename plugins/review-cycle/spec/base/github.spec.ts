@@ -297,15 +297,6 @@ describe('gh api graphql', () => {
   ])('%s', (query, expected) => {
     expect(q(query)).toEqual(expected);
   });
-  test('createCommitOnBranch commits to the branch it names, written out or in a variable', () => {
-    const named = 'branch:{repositoryNameWithOwner:"o/r", branchName:';
-    expect(commit(`${named}"fix/x"}`)).toEqual(fileWrite({ branch: 'fix/x', repo: 'o/r' }));
-    expect(commit(`${named}$b}`, '-f b=fix/x')).toEqual(
-      fileWrite({ branch: 'fix/x', repo: 'o/r' }),
-    );
-    expect(commit(`${named}$b}`)).toEqual(fileWrite(UNNAMED));
-    expect(commit('branch:$branch')).toEqual(fileWrite(UNNAMED));
-  });
   test('a GitHub Enterprise GraphQL URL is read as GraphQL', () => {
     const merge = 'mutation { mergePullRequest(input:{}) { x } }';
     expect(kinds(`gh api https://ghe.example.com/api/graphql -f query='${merge}'`)).toEqual([
@@ -418,10 +409,6 @@ describe('gh api graphql', () => {
 
 const merge = (lookup: unknown) => ({ kind: 'merge', admin: false, auto: false, lookup });
 const unknown = (asks: string) => ({ asks, force: false, unknown: true });
-const commit = (input: string, extra = '') =>
-  one(
-    `gh api graphql -f query='mutation($b: String!) { createCommitOnBranch(input:{${input}}) { clientMutationId } }' ${extra}`,
-  );
 const fileWrite = (ref: unknown) => ({
   kind: 'unreviewed',
   why: 'it commits files on GitHub directly',
