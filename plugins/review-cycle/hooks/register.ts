@@ -193,7 +193,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'status',
       description:
-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: asked for in the user's latest message, or below their stop-before setting. `rounds` counts the trees reviewed for each recent commit, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
+        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: asked for in the user's latest message, or below their stop-before setting. `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -361,7 +361,7 @@ async function onStatus(
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
     status.roundsSinceCommit = roundsOf(state.reviews.slice(state.roundsFrom));
-    // The newest last: how many rounds each recent commit took to converge.
+    // The newest last: how many rounds each recent push took to converge.
     // Unreadable, it is null with the reason; the rest of the status still holds.
     try {
       const rounds = await within($, readRounds(storeOf($), root.common), 'reading review rounds');

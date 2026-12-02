@@ -109,7 +109,7 @@ export type GateState = {
   mandate: Kept['mandate'];
   // "merge 46 once CI passes" outlasts its message until used, held or retracted.
   standing: Standing;
-  // Where in `reviews` the next commit's rounds start counting.
+  // Where in `reviews` the next push's rounds start counting.
   roundsFrom: number;
   // `<git common dir>\t<remote>/<branch>` and the commit this agent last
   // pushed there, newest last: what gh-stack's leased push may overwrite.

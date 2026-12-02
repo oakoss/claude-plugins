@@ -185,6 +185,11 @@ describe('do-epic: a job runs to its report', () => {
         '**A refusal stops the branch.** When the gate refuses a command, the job does not reshape it',
         'refusals are not reshaped',
       ],
+      [
+        'less the value last noted on the branch (at its previous commit or shelve, else at the status call before the branch)',
+        'rounds per item',
+      ],
+      ['noting `roundsSinceCommit` as at a commit', 'a shelve notes rounds'],
     ]);
   });
   test('a stack ships from its top and fixes CI from its bottom, each on its own branch', () => {
@@ -216,7 +221,7 @@ describe('do-epic: a job runs to its report', () => {
       ['Left out of scope:', 'out-of-scope items'],
       ['Deferred findings and questions:', 'ledger'],
       ['Refusals:', 'refusals'],
-      ['Review rounds: <per commit', 'rounds'],
+      ['Review rounds: <per item, as noted at each commit>', 'rounds'],
     ]);
   });
   test('it never merges or asks', () => {

@@ -27,7 +27,7 @@ export async function storeReview($: $, root: Repo, review: Review): Promise<voi
 
 // A session that starts with no reviews takes back the ones kept for this
 // worktree whose trees git still holds; they count for coverage, not for the
-// next commit's rounds.
+// next push's rounds.
 export async function recallStoredReviews($: $): Promise<void> {
   try {
     const root = await ensureRoot($);
