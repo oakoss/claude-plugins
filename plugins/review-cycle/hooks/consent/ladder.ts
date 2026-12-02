@@ -5,17 +5,19 @@
 // passes the register options only from user and managed settings, so the
 // gate reads the project's and the local file's pluginConfigs itself.
 
-export const RUNGS = ['commit', 'push', 'open PR', 'merge', 'release', 'never stop'] as const;
+// A release always asks, so no rung lets one through.
+export const RUNGS = ['push', 'open PR', 'merge', 'release'] as const;
 export type StopBefore = (typeof RUNGS)[number];
 export const DEFAULT_STOP: StopBefore = 'push';
-// What a setting the gate cannot trust falls back to. Commits need neither a
-// review nor a request, so `commit` is read as `push`.
+// What a setting the gate cannot trust falls back to.
 export const STRICTEST: StopBefore = 'push';
+// Rungs earlier versions offered, read as the nearest one kept: commits need
+// neither a review nor a request, and nothing lets a release through.
+const RETIRED: Readonly<Record<string, StopBefore>> = { commit: 'push', 'never stop': 'release' };
 
 // The steps the gate judges, in rung order.
-export type Step = 'commit' | 'push' | 'pr' | 'merge' | 'approve' | 'release';
+export type Step = 'push' | 'pr' | 'merge' | 'approve' | 'release';
 const STEP_RUNG: Record<Step, StopBefore> = {
-  commit: 'commit',
   push: 'push',
   pr: 'open PR',
   merge: 'merge',
@@ -37,8 +39,27 @@ const rank = (r: StopBefore): number => RUNGS.indexOf(r);
 // A value outside the options counts as unset, as Claude Code documents for
 // the options it passes.
 export function stopBeforeOf(value: unknown): StopBefore | null {
-  const rung = RUNGS.find((r) => r === value) ?? null;
-  return rung === 'commit' ? STRICTEST : rung;
+  if (typeof value === 'string' && Object.hasOwn(RETIRED, value)) return RETIRED[value] ?? null;
+  return RUNGS.find((r) => r === value) ?? null;
+}
+
+// A retired rung a value names, as the status tool shows it, or null.
+export function retiredOf(value: unknown): string | null {
+  if (typeof value !== 'string' || !Object.hasOwn(RETIRED, value)) return null;
+  return `"${value}" read as "${RETIRED[value] ?? STRICTEST}"`;
+}
+
+// The same for a settings file's pluginConfigs, read as configured reads them.
+export function retiredIn(pluginConfigs: unknown): string | null {
+  if (pluginConfigs === null || typeof pluginConfigs !== 'object') return null;
+  for (const [name, entry] of Object.entries(pluginConfigs)) {
+    if (!PLUGIN.test(name) || entry === null || typeof entry !== 'object') continue;
+    const options: unknown = (entry as { options?: unknown }).options;
+    if (options === null || typeof options !== 'object' || !('stopBefore' in options)) continue;
+    const retired = retiredOf(options.stopBefore);
+    if (retired !== null) return retired;
+  }
+  return null;
 }
 
 // The value a settings file's pluginConfigs gives review-cycle, under its bare
@@ -78,8 +99,8 @@ export function effective(
   return mine;
 }
 
-// "do epic <id>" lets commits, pushes and pull requests run until it ends, as
-// a setting of merge would; a setting that stops later stands.
+// A typed /pr-kit:do-epic lets pushes and pull requests run until the job
+// ends, as a setting of merge would; a setting that stops later stands.
 export const MANDATE = 'merge' satisfies StopBefore;
 
 export function withMandate(ladder: Ladder, epic: string | null): Ladder {
@@ -101,7 +122,7 @@ const WHERE: Record<Source, string> = {
   user: '/config',
   project: '.claude/settings.json',
   local: '.claude/settings.local.json',
-  mandate: 'raised by the user\'s "do epic" request',
+  mandate: 'raised by the user\'s typed "/pr-kit:do-epic"',
 };
 
 export const where = (source: Source): string => WHERE[source];

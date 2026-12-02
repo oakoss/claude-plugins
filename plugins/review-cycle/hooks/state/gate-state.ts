@@ -37,7 +37,7 @@ export type Leg = {
 export const LEG_BUDGET_MS = 30 * 60_000;
 
 // What the user's latest message settled: a fresh message replaces it, a
-// prompt queued into the running turn joins it (consentJoined).
+// prompt queued into the running turn leaves it alone.
 export type Message = Consent & {
   // The working tree when it arrived; null when unreadable.
   tree: string | null;
@@ -99,15 +99,16 @@ export type GateState = {
   gateOn: boolean;
   // From user or managed settings, which alone reach the register options.
   stopBefore: StopBefore | null;
+  // The retired rung stopBefore was read from, as ladder.ts retiredOf names it.
+  stopBeforeRetired: string | null;
   prUpdates: PrUpdates | null;
   // The user's /config value for the end-of-turn review nudge.
   nudge: boolean;
   // The user's /config value for showing a step the setting ran unasked.
   unaskedNotice: boolean;
   hold: HoldState;
-  // "do epic <id>" raises the ladder to merge until a hold or decline ends it.
+  // A typed /pr-kit:do-epic raises the ladder to merge until the next turn.
   mandate: Kept['mandate'];
-  // "merge 46 once CI passes" outlasts its message until used, held or retracted.
   standing: Standing;
   // Where in `reviews` the next push's rounds start counting.
   roundsFrom: number;
@@ -152,6 +153,7 @@ export const state: GateState = {
   reviewerChanges: [],
   gateOn: true,
   stopBefore: null,
+  stopBeforeRetired: null,
   prUpdates: null,
   nudge: true,
   unaskedNotice: false,
@@ -182,6 +184,7 @@ type Unkept =
   | 'sweepServed'
   | 'gateOn'
   | 'stopBefore'
+  | 'stopBeforeRetired'
   | 'prUpdates'
   | 'nudge'
   | 'owed'

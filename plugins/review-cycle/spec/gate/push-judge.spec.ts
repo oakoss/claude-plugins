@@ -81,7 +81,7 @@ describe('a push the user did not ask for', () => {
   });
 
   test('asks whatever the setting when it pushes to the default branch', async () => {
-    const r = await judge('git push origin main', world([TO_MAIN]), grant(), 'never stop');
+    const r = await judge('git push origin main', world([TO_MAIN]), grant(), 'release');
     expect(r).toMatchObject({
       deny: expect.stringContaining(
         'asks whatever the setting: it pushes to `main`, the default branch',
@@ -98,6 +98,21 @@ describe('a push the user did not ask for', () => {
     const lease = await judge('git push --force-with-lease origin fix/x', world());
     expect(lease).toMatchObject({ deny: expect.stringContaining("doesn't ask for a force push") });
     expect(lease).toMatchObject({ deny: expect.stringContaining('gives for step force-push,') });
+    expect(lease).not.toMatchObject({ deny: expect.stringContaining('could not check') });
+  });
+
+  test('a force refusal whose dry run fails says the target went unchecked', async () => {
+    for (const command of [
+      'git push --force-with-lease origin fix/x',
+      'git push --force origin fix/x',
+    ]) {
+      const r = await judge(command, world('fail'));
+      expect(r).toMatchObject({
+        deny: expect.stringContaining(
+          'The gate could not check whether it reaches the default branch or a tag (a dry run of it failed',
+        ),
+      });
+    }
   });
 
   test.each([
@@ -106,12 +121,12 @@ describe('a push the user did not ask for', () => {
     ['git push origin "$BRANCH"', 'its remote or branch is built at run time'],
     ['git fetch && git push origin fix/x', '`git fetch` runs before it in the same command'],
   ])('%s asks whatever the setting: %s', async (command, why) => {
-    const r = await judge(command, world(), grant(), 'never stop');
+    const r = await judge(command, world(), grant(), 'release');
     expect(r).toMatchObject({ deny: expect.stringContaining(`asks whatever the setting: ${why}`) });
   });
 
   test('a push whose dry run fails asks whatever the setting', async () => {
-    const r = await judge('git push origin fix/x', world('fail'), grant(), 'never stop');
+    const r = await judge('git push origin fix/x', world('fail'), grant(), 'release');
     expect(r).toMatchObject({
       deny: expect.stringContaining(
         'a dry run of it, which shows what it would push, failed (fatal: Could not read from remote repository.)',
@@ -130,7 +145,7 @@ describe('a push the user did not ask for', () => {
 
   test('the dry run carries the push options and no credential prompt', async () => {
     const w = world();
-    await judge('git -c push.default=current push -q origin fix/x', w, grant(), 'never stop');
+    await judge('git -c push.default=current push -q origin fix/x', w, grant(), 'release');
     const i = w.calls.findIndex((c) => c.includes('--porcelain'));
     expect(w.calls[i]).toBe(
       'git -c push.default=current push --dry-run -q origin fix/x --dry-run --porcelain --no-verify --no-quiet --recurse-submodules=no',
@@ -139,7 +154,7 @@ describe('a push the user did not ask for', () => {
   });
 
   test('a delete says a requested merge covers --delete-branch', async () => {
-    const r = await judge('git push origin --delete fix/x', world(), grant(), 'never stop');
+    const r = await judge('git push origin --delete fix/x', world(), grant(), 'release');
     expect(r).toMatchObject({
       deny: expect.stringContaining('also covers `gh pr merge --delete-branch`'),
     });
@@ -212,7 +227,7 @@ describe('a push the user asked for', () => {
 test('one dry run serves every check on the same push', async () => {
   const w = world([TO_MAIN]);
   const spec = specOf('git push origin main');
-  const ladder: InForce = { stopBefore: 'never stop', source: 'local' };
+  const ladder: InForce = { stopBefore: 'release', source: 'local' };
   const once = () =>
     judgePush(w.git, () => Promise.resolve(ladder), '/repo', consent(), spec, grant());
   await once();
@@ -228,7 +243,7 @@ test('the refusal quotes the command as it stands when refusing', async () => {
     shown = 'after git';
     return w.git(argv, opts);
   };
-  const ladder: InForce = { stopBefore: 'never stop', source: 'local' };
+  const ladder: InForce = { stopBefore: 'release', source: 'local' };
   const r = await judgePush(
     git,
     () => Promise.resolve(ladder),

@@ -133,14 +133,15 @@ describe('with the gate on', () => {
     const e = { tool: 'Bash', command: 'gh pr create --fill' };
     const runs = Object.assign(() => edited(), { signal: { aborted: false } });
     const notice = { unaskedNotice: true };
+    // `never stop` is a retired rung (ladder.ts RETIRED).
     const [never] = load(true, 'never stop', notice).get('tool.call:Bash') ?? [];
     expect(await never?.($$, e, runs)).toMatchObject({ result: 'edited' });
     expect(logs).toEqual([
-      'review-cycle: ran a pull request without asking, since the stop-before setting is never stop (/config).',
+      'review-cycle: ran a pull request without asking, since the stop-before setting is release (/config).',
     ]);
     // Off by default, the notice reaches the agent alone.
     logs.length = 0;
-    const [quiet] = load(true, 'never stop').get('tool.call:Bash') ?? [];
+    const [quiet] = load(true, 'merge').get('tool.call:Bash') ?? [];
     expect(await quiet?.($$, e, runs)).toMatchObject({ result: 'edited' });
     expect(logs).toEqual([]);
     const [unset] = load(true).get('tool.call:Bash') ?? [];

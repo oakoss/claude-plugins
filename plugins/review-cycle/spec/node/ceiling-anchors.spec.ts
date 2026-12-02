@@ -12,7 +12,7 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
   expect(text).toContain('default iteration ceiling 2 (an explicit user `max` still wins)');
   expect(text).toContain('Full conditional fan-out, default ceiling 3,');
   expect(phase(text, 5, 'Apply').join('\n')).toContain(
-    '- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n',
+    '- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the push. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n',
   );
   const six = phase(text, 6, 'Verify').join('\n');
   expect(six).toContain(
@@ -26,7 +26,6 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
   expect(ten).toContain(
     'or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none.',
   );
-  expect(ten).toContain('(then ask in plain prose, naming the branch)');
   expect(ten).toContain(
     "When findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. When the held findings fall in a function or area an earlier iteration also fixed, offer first to reconsider the approach, naming the smaller design or the cut that would remove that area's findings rather than patch them. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above.",
   );

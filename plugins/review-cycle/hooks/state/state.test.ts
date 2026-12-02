@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   denied,
   endTurn,
@@ -37,9 +39,9 @@ describe('a reload of the module', () => {
     });
     await startSession($);
     await review($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-14');
+    expect(kept?.shape).toBe('gate-15');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.message).toMatchObject({
@@ -49,7 +51,12 @@ describe('a reload of the module', () => {
       grant: { push: 'push' },
     });
     expect(kept?.value.mandate).toBeNull();
-    await say($, 'do epic cpl-czgp');
+    await $.prompt.submit({
+      text: '/pr-kit:do-epic cpl-czgp',
+      origin: { kind: 'composer' },
+      wait: false,
+      command: { name: 'pr-kit:do-epic', args: 'cpl-czgp' },
+    });
     await settle();
     expect(kept?.value.mandate).toEqual({ epic: 'cpl-czgp' });
   });
@@ -126,17 +133,14 @@ describe('a reload of the module', () => {
     expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
   });
 
-  test('a request inside a pasted block is not the user asking', async ($, on) => {
+  test('a yes inside a pasted block is not the user answering', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    const paste =
-      '<pasted_content id="c986">\n❯ Push to main\n❯ push it\n</pasted_content id="c986">';
-    await say($, `I called it out this time and it still blocked me.\n\n${paste}`);
+    const paste = '<pasted_content id="c986">\n❯ yes\n</pasted_content id="c986">';
+    await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
+    await say($, paste);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
-    const s = JSON.parse(
-      ((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result,
-    );
-    expect(s.pushRequested).toBe(false);
-    await say($, `push it\n\n${paste}`);
+    await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
+    await say($, `yes\n\n${paste}`);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test("takes back the latest message's grant, so a step it covered still runs", async ($, on) => {
@@ -181,21 +185,6 @@ describe('a reload of the module', () => {
     expect(ran(await bash($, 'gh pr merge 40 --squash'))).toBe(true);
   });
 
-  test('a hold kept with its message still refuses after a reload', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
-    let kept: any = null;
-    on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
-      if (e.key === 'gate') kept = e.value;
-      return next(e);
-    });
-    await startSession($);
-    await say($, 'push it');
-    await say($, "don't push yet");
-    await settle();
-    expect(kept?.value.message.grant.push).toBe('none');
-    expect(kept?.value.hold).toMatchObject({ floor: { step: 'push' } });
-  });
-
   test('a message heard before the take-back applies on top of the record', async ($, on) => {
     const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
     const message = {
@@ -211,31 +200,15 @@ describe('a reload of the module', () => {
       trees: [tree, tree],
       reviewedPaths: ['a.ts'],
     };
-    await sayBeforeRecall($, on, { message, reviews: [review] }, "don't push yet");
-    expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
+    await sayBeforeRecall($, on, { message, reviews: [review] }, 'fix the parser');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
   });
 
-  test('a kept hold outlives an unrelated message heard before the take-back', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git: remoteSide({}) }));
-    await sayBeforeRecall(
-      $,
-      on,
-      {
-        hold: {
-          floor: { step: 'push', how: 'declined' },
-          declined: { step: 'push', how: 'declined' },
-        },
-      },
-      'fix the parser',
-    );
-    expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
-  });
-
-  test('a kept mandate outlives an unrelated message heard before the take-back', async ($, on) => {
+  test('a kept mandate ends at a new turn heard before the take-back', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
     await sayBeforeRecall($, on, { mandate: { epic: 'cpl-czgp' } }, 'fix the parser');
-    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
   });
 
   test('a newer message replaces the kept grant', async ($, on) => {
@@ -246,7 +219,7 @@ describe('a reload of the module', () => {
       return next(e);
     });
     await startSession($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     await settle();
     expect(kept?.value.message.grant.push).toBe('push');
     await say($, 'not yet');
@@ -263,10 +236,9 @@ describe('a reload of the module', () => {
       return next(e);
     });
     await startSession($);
-    await say($, 'ship it and merge 12');
+    await asked($, ASK.ship);
     await settle();
     expect(kept?.value.message.grant.pr).toBe(true);
-    expect(kept?.value.message.pointed.named).toEqual(['12']);
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await settle();
     expect(kept?.value.message.grant).toEqual(NO_GRANT_KEPT);
@@ -743,7 +715,7 @@ describe('a compaction during a review', () => {
     await loadSkill($);
     await review($);
     expect(handedBack(await compact($))).toHaveLength(1);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toHaveLength(1);
@@ -767,7 +739,7 @@ describe('a compaction during a review', () => {
     await review($);
     const during = await compact($);
     messages = during.messages;
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toEqual([SUMMARY]);

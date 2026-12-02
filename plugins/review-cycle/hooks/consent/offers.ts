@@ -1,5 +1,3 @@
-import { FINISHES, type Finishes } from '../shell/git-args';
-
 // exact.ts reads a question under such a line as conditional, and a yes to it as no yes.
 export const UNLED = "with no line above it ending in ':' or ','";
 
@@ -13,8 +11,6 @@ export const OFFER_STEPS = [
   'approve',
   'stack',
   'comment',
-  'commit',
-  'finish',
   'delete',
   'force-push-bare',
   'stack-push',
@@ -29,7 +25,6 @@ const PULL = /^(?:(?!-)[\w.-]*[a-z\d][\w.-]*\/(?!-)[\w.-]*[a-z\d][\w.-]*#)?[1-9]
 const BRANCH = /^(?!-)[\w./-]+$/;
 const REMOTE = /^(?!-|\.{1,2}$)[\w.-]+$/;
 const VERSION = /^(?!-)[\w.@/+-]+$/;
-export const OPERATIONS: readonly string[] = FINISHES;
 const METHODS = { merge: 'Merge', squash: 'Squash-merge', rebase: 'Rebase-merge' } as const;
 type Method = keyof typeof METHODS;
 
@@ -58,9 +53,7 @@ export type Offer =
   | { step: 'release'; versions: readonly [string, ...string[]]; pull?: never }
   | { step: 'push-tag' | 'force-push-tag'; tag: string }
   | { step: 'stack'; upTo?: string }
-  | ({ step: 'push' | 'force-push' | 'force-push-bare' | 'push-pr' | 'delete' } & Pushed)
-  | { step: 'commit'; branch: string }
-  | { step: 'finish'; branch: string; operation: Finishes };
+  | ({ step: 'push' | 'force-push' | 'force-push-bare' | 'push-pr' | 'delete' } & Pushed);
 
 // Each question is one exact.ts QUESTIONS reads a yes to (pinned in offers.spec.ts).
 export function phraseOffer(o: Offer): string {
@@ -109,12 +102,6 @@ export function phraseOffer(o: Offer): string {
     case 'pr': {
       return 'Open a pull request?';
     }
-    case 'commit': {
-      return `Commit the changes to \`${o.branch}\`?`;
-    }
-    case 'finish': {
-      return `Commit the resolution to \`${o.branch}\` and finish the ${o.operation}?`;
-    }
     case 'stack-push': {
       return 'Force-push the stack with a lease?';
     }
@@ -124,20 +111,34 @@ export function phraseOffer(o: Offer): string {
   }
 }
 
-// The two a push refusal asks, which name where the push goes (push-verdict.ts).
-export const pushToQuestion = (branch: string): string => `Push to \`${branch}\`?`;
-export const pushTagQuestion = (tag: string): string => `Push the \`${tag}\` tag?`;
-// One question for a forced tag push: the force and the tag asked apart each
-// drop the other's grant, so neither yes alone would run it.
-export const forceTagQuestion = (tag: string): string =>
-  `Force-push the \`${tag}\` tag without a lease?`;
+export type PushTarget = { branch: string; tag?: never } | { tag: string; branch?: never };
+
+// The one question a push refusal asks, naming every ref of the push that asks
+// and the force it needs (push-verdict.ts): a yes replaces the last one's
+// grant, so asking for them apart would never cover the push.
+export function pushQuestion(
+  targets: readonly [PushTarget, ...PushTarget[]],
+  level: 'push' | 'lease' | 'bare',
+): string {
+  const [only] = targets;
+  if (level === 'push' && targets.length === 1 && 'branch' in only) {
+    return `Push to \`${only.branch}\`?`;
+  }
+  const names = listed(
+    targets.map((t) => ('tag' in t ? `the \`${t.tag}\` tag` : `\`${t.branch}\``)),
+  );
+  if (level === 'push') return `Push ${names}?`;
+  return `Force-push ${names} ${level === 'lease' ? 'with' : 'without'} a lease?`;
+}
+export const pushTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'push');
+export const forceTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'bare');
 
 type Checked = { offer: Offer } | { error: string };
 
 // A caller may not have the tool's schema loaded, so a refusal is where it
 // learns the keys: each one for a missing or misplaced pull request names
 // `pulls` and its shape.
-const KEYS = ['step', 'pulls', 'branch', 'remote', 'method', 'operation', 'version', 'versions'];
+const KEYS = ['step', 'pulls', 'branch', 'remote', 'method', 'version', 'versions'];
 const PULLS = 'pass pulls, a list such as ["316"] or ["owner/name#53"]';
 // What a caller guesses for `pulls`. Not every unknown key: the engine sends
 // its own beside the caller's.
@@ -250,17 +251,6 @@ function checked(input: unknown): Checked {
     case 'push-pr':
     case 'delete': {
       return typeof branch === 'string' ? { offer: { step: s, branch, remote } } : noBranch;
-    }
-    case 'commit': {
-      return typeof branch === 'string' ? { offer: { step: 'commit', branch } } : noBranch;
-    }
-    case 'finish': {
-      if (typeof o.operation !== 'string' || !OPERATIONS.includes(o.operation)) {
-        return { error: `operation must be one of ${OPERATIONS.join(', ')}` };
-      }
-      return typeof branch === 'string'
-        ? { offer: { step: 'finish', branch, operation: o.operation as Finishes } }
-        : noBranch;
     }
     case 'pr':
     case 'stack-push':

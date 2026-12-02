@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   contextOf,
   denied,
@@ -14,7 +16,6 @@ import {
   keptRecord,
   legUnderWay,
   NEW_BRANCH,
-  onMain,
   pushing,
   queue,
   ran,
@@ -70,7 +71,7 @@ describe('asked for?', () => {
   });
   test('a push the user asked for goes through', async ($, on) => {
     fakeWorld(on);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push'))).toBe(true);
   });
   test('a merge needs neither a request nor a review', async ($, on) => {
@@ -453,7 +454,7 @@ describe('after the command', () => {
     const unasked = contextOf(await bash($, './ship.sh'));
     expect(has(unasked, 'pushed to origin/main without the user')).toBe(true);
     w.refs = { 'refs/remotes/origin/main': HEAD };
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(contextOf(await bash($, './ship.sh'))).toEqual([]);
   });
   test('a push that creates a remote-tracking ref is seen', async ($, on) => {
@@ -732,7 +733,7 @@ describe('a push the user did not ask for', () => {
       reason: 'answer',
     });
     await say($, 'not yet, rename the helper first');
-    expect(denied(await bash($, 'git push origin fix/x'), 'held off (')).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
   });
   test('a commit with it is refused whole, and the commit alone runs', async ($, on) => {
     fakeWorld(on);
@@ -776,34 +777,29 @@ describe('a push the user did not ask for', () => {
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git commit --dry-run -am x'))).toBe(true);
   });
-  test('a push typed into the running turn grants it', async ($, on) => {
-    fakeWorld(on);
-    await say($, 'fix the parser');
-    await ($ as any).prompt.submit({
-      text: 'push it',
-      origin: { kind: 'composer' },
-      wait: false,
-      turnId: 't',
-    });
-    expect(ran(await bash($, 'git push'))).toBe(true);
-  });
-  test('a request typed into the running turn keeps its push and adds to it', async ($, on) => {
-    fakeWorld(on);
-    await say($, 'push it');
-    await queue($, 'Lets file the beads');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-    await queue($, 'also open a PR');
-    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
-    expect(ran(await bash($, 'git push'))).toBe(true);
-  });
-  for (const text of ['wait, rename the helper first', "wait, don't push", 'stop', 'please stop']) {
-    test(`a hold typed into the running turn drops the push: ${text}`, async ($, on) => {
+  for (const text of ['push it', 'ship it', 'yes, push it']) {
+    test(`a request in the user's own words grants nothing: ${text}`, async ($, on) => {
       fakeWorld(on);
-      await say($, 'ship it');
-      await queue($, text);
-      expect(ran(await bash($, 'git push'))).toBe(false);
+      await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
+      await say($, text);
+      expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
     });
   }
+  for (const text of ["wait, don't push", 'stop', 'yes']) {
+    test(`a message typed into the running turn leaves its grant alone: ${text}`, async ($, on) => {
+      fakeWorld(on);
+      await asked($, ASK.push);
+      await queue($, text);
+      expect(ran(await bash($, 'git push'))).toBe(true);
+    });
+  }
+  test('a yes typed into the running turn grants nothing new', async ($, on) => {
+    fakeWorld(on);
+    await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
+    await say($, 'fix the parser');
+    await queue($, 'yes');
+    expect(ran(await bash($, 'git push'))).toBe(false);
+  });
   test('a request typed in while the gate checks a push stops it once; the retry runs', async ($, on) => {
     let typed = false;
     fakeWorld(on, {
@@ -815,7 +811,7 @@ describe('a push the user did not ask for', () => {
         return null;
       },
     });
-    await say($, 'ship it');
+    await asked($, ASK.ship);
     expect(denied(await bash($, 'git push'), 'sent a new message')).toBe(true);
     expect(ran(await bash($, 'git push'))).toBe(true);
   });
@@ -829,21 +825,21 @@ describe('a push the user did not ask for', () => {
 describe('a force push', () => {
   test('a push request does not cover it; one that names a force does', async ($, on) => {
     fakeWorld(on);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push --force-with-lease origin fix/x');
     expect(denied(r, "doesn't ask for a force push")).toBe(true);
     expect(denied(r, '"Force-push `fix/x` to `origin` with a lease?"')).toBe(true);
-    await say($, 'force push it');
+    await asked($, ASK.lease);
     expect(ran(await bash($, 'git push --force-with-lease origin fix/x'))).toBe(true);
   });
   test('a bare --force points to the lease unless named', async ($, on) => {
     fakeWorld(on);
-    await say($, 'force push it');
+    await asked($, ASK.lease);
     const r = await bash($, 'git push --force origin fix/x');
     expect(denied(r, 'Use `--force-with-lease --force-if-includes` instead;')).toBe(true);
     expect(denied(r, 'without a lease?"')).toBe(true);
     expect(denied(await bash($, 'git push origin +fix/x'), 'a bare --force')).toBe(true);
-    await say($, 'force push it without a lease');
+    await asked($, 'Force-push `fix/x` to `origin` without a lease?');
     expect(ran(await bash($, 'git push --force origin fix/x'))).toBe(true);
   });
   test('with no request at all, the bare refusal says the lease needs one too', async ($, on) => {
@@ -864,27 +860,8 @@ describe('a push the user asked for', () => {
     fakeWorld(on, pushing({}));
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push origin --delete fix/x'))).toBe(false);
-    await say($, 'delete the branch');
+    await asked($, 'Delete `fix/x` from `origin`?');
     expect(ran(await bash($, 'git push origin --delete fix/x'))).toBe(true);
-  });
-  test('a branch delete asked for beside a named tag still deletes', async ($, on) => {
-    fakeWorld(
-      on,
-      pushing({
-        git: remoteSide({ 'origin --delete fix/x': ['-\t:refs/heads/fix/x\t[deleted]'] }),
-      }),
-    );
-    await say($, 'push the v1.2.0 tag and delete the branch');
-    expect(ran(await bash($, 'git push origin --delete fix/x'))).toBe(true);
-  });
-  test('"ship them" pushes and opens the pull request', async ($, on) => {
-    fakeWorld(on, pushing({}));
-    await say($, 'fix the parser');
-    expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
-    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
-    await say($, 'ok, lets ship them');
-    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
-    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
   });
   test('is not reported as one the user did not ask for', async ($, on) => {
     const head = 'c'.repeat(40);
@@ -899,7 +876,7 @@ describe('a push the user asked for', () => {
         };
       },
     });
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push');
     expect(ran(r)).toBe(true);
     // This world answers no dry run, so the only note says where it went is unchecked.
@@ -932,7 +909,7 @@ describe('a push the user asked for', () => {
     await review($);
     const before = await status();
     expect(before.roundsSinceCommit).toBe(2);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const after = await status();
     expect(after.rounds).toEqual([{ commit: 'd'.repeat(12), rounds: 2, date: expect.any(String) }]);
@@ -981,7 +958,7 @@ describe('a push the user asked for', () => {
     await finishLeg($, leg, false);
     await review($);
     expect(await lists()).toEqual([1, 1]);
-    await say($, 'push it');
+    await asked($, ASK.push);
     // A commit ends nothing; the push that publishes it does.
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
     expect(await lists()).toEqual([1, 1]);
@@ -1018,7 +995,7 @@ describe('a push the user asked for', () => {
     await legUnderWay($);
     // The world's shell runs for the Skill call too; the remote is as before.
     w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(s.droppedReviews).toEqual([]);
@@ -1038,7 +1015,7 @@ describe('a push the user asked for', () => {
     w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
     w.work = { 'a.ts': 'two' };
     await review($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const pushed = await status();
     expect(pushed.rounds).toEqual([
@@ -1049,7 +1026,7 @@ describe('a push the user asked for', () => {
     fakeStore(on, { refuse: 'disk full' });
     fakeWorld(on, pushing({}));
     await review($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), "could not record this push's review rounds (1 round:")).toBe(true);
@@ -1072,7 +1049,7 @@ describe('a push the user asked for', () => {
         return null;
       },
     });
-    await say($, 'push it');
+    await asked($, ASK.push);
     armed = true;
     expect(denied(await bash($, 'git push'), 'while the gate was checking')).toBe(true);
   });
@@ -1101,7 +1078,7 @@ describe('a push the user asked for', () => {
           ranCommands.push(command);
         },
       });
-      await say($, 'push it');
+      await asked($, ASK.push);
       expect(denied(await bash($, 'git push origin abandoned'), 'above')).toBe(true);
       await settle();
       expect(ranCommands).toEqual([]);
@@ -1216,14 +1193,6 @@ describe('the prUpdates setting', () => {
     expect(ran(r)).toBe(true);
     expect(contextOf(r)[0]).toContain('push fixes (/config)');
   });
-  test('a held push still asks', async ($, on) => {
-    fakeWorld(
-      on,
-      pushing({ settings: { local: updating('push fixes') }, git: openPull([OWN_PULL]) }),
-    );
-    await say($, "fix the failing test, but don't push yet");
-    expect(ran(await bash($, 'git push'))).toBe(false);
-  });
   test('a session no one watches still asks', async ($, on) => {
     fakeWorld(
       on,
@@ -1326,24 +1295,25 @@ describe('the stop-before setting', () => {
     },
   );
   // Each dry-run output is what git 2.56 printed for that push. The last column
-  // is what "push it" does: run, stay refused, or run once a request names it.
+  // is what a yes to the push question does: run, stay refused, or run once a
+  // yes to the question naming the target answers it.
   const TAG = ['*\trefs/tags/v1:refs/tags/v1\t[new tag]'];
   const asking: [string, readonly string[] | 'fail' | null, string, string][] = [
     [
       'git push origin main',
       [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
       'it pushes to `main`, the default branch',
-      'push it to main',
+      'Push to `main`?',
     ],
     [
       'git push origin @',
       [' \tHEAD:refs/heads/main\tb65222b..9f4a349'],
       'it pushes to `main`, the default branch',
-      'push to main',
+      'Push to `main`?',
     ],
-    ['git push origin v1', TAG, 'it pushes the tag `v1`', 'push the v1 tag'],
+    ['git push origin v1', TAG, 'it pushes the tag `v1`', 'Push the `v1` tag?'],
     // push.followTags carries a new annotated tag along with the branch.
-    ['git push', [NEW_BRANCH, ...TAG], 'it pushes the tag `v1`', 'push the v1 tag'],
+    ['git push', [NEW_BRANCH, ...TAG], 'it pushes the tag `v1`', 'Push the `v1` tag?'],
     [
       'git push',
       'fail',
@@ -1363,7 +1333,7 @@ describe('the stop-before setting', () => {
       await say($, 'fix the parser');
       const r = await bash($, command);
       expect(denied(r, `This push asks whatever the setting: ${reason}.`)).toBe(true);
-      await say($, 'push it');
+      await asked($, ASK.push);
       if (then === 'refused') {
         expect(denied(await bash($, command), 'Write the remote and branch out.')).toBe(true);
         return;
@@ -1375,7 +1345,7 @@ describe('the stop-before setting', () => {
       }
       if (then !== 'runs') {
         expect(denied(await bash($, command), 'which the request did not name')).toBe(true);
-        await say($, then);
+        await asked($, then);
       }
       expect(ran(await bash($, command))).toBe(true);
     });
@@ -1393,25 +1363,34 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
   // Asked for the force and the target apart, each yes would drop the other's grant.
-  const forced: [string, string, string, string][] = [
+  const forced: [string, string, string][] = [
     [
       'git push --force origin main',
       '+\trefs/heads/main:refs/heads/main\tabc...def (forced update)',
-      'such as "Force-push `fix/x` to `origin` without a lease?", then end your turn',
-      'Force-push `main` to `origin` without a lease?',
+      'Force-push `main` without a lease?',
     ],
     [
       'git push --force origin v1',
       '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
-      'such as "Force-push the `v1` tag without a lease?", then end your turn',
       'Force-push the `v1` tag without a lease?',
     ],
+    [
+      'git push --force-with-lease origin v1',
+      '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
+      'Force-push the `v1` tag with a lease?',
+    ],
+    [
+      'git push origin main v1',
+      ' \trefs/heads/main:refs/heads/main\tabc..def\n*\trefs/tags/v1:refs/tags/v1\t[new tag]',
+      'Push `main` and the `v1` tag?',
+    ],
   ];
-  for (const [command, line, hint, question] of forced) {
+  for (const [command, line, question] of forced) {
     test(`${command}: one yes to "${question}" runs it`, async ($, on) => {
-      const git = remoteSide({ [command.replace(/^git push /, '')]: [line] });
+      const git = remoteSide({ [command.replace(/^git push /, '')]: line.split('\n') });
       fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
       await say($, 'fix the parser');
+      const hint = `The question: ${question} The command:`;
       expect(denied(await bash($, command), hint)).toBe(true);
       await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
       await say($, 'yes');
@@ -1532,14 +1511,14 @@ describe('the stop-before setting', () => {
         ? { exitCode: 1, stdout: lines.join('\n'), stderr: 'error: failed to push some refs\n' }
         : rest(a);
     fakeWorld(on, pushing({ git }));
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin main other');
     expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
   });
   test("a user's push never deletes the default branch, even named", async ($, on) => {
     const git = remoteSide({ 'origin :main': ['-\t:refs/heads/main\t[deleted]'] });
     fakeWorld(on, pushing({ git }));
-    await say($, 'push to main');
+    await asked($, 'Push to `main`?');
     const r = await bash($, 'git push origin :main');
     expect(denied(r, 'it deletes `main`, the default branch')).toBe(true);
     expect(denied(r, 'The gate never does that for the user')).toBe(true);
@@ -1567,41 +1546,17 @@ describe('the stop-before setting', () => {
         git: remoteSide({ 'origin main': [' \trefs/heads/main:refs/heads/main\t1..2'] }),
       }),
     );
-    await say($, 'open a PR');
+    await asked($, 'Open a pull request?');
     const r = await bash($, 'git push -u origin HEAD');
     expect(ran(r)).toBe(true);
     expect(w.logs ?? []).toEqual([]);
     expect(has(contextOf(r), 'without')).toBe(false);
     expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
   });
-  test('a mentioned push holds through its turn, queued messages too, and ends at the next', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
-    await say($, 'should we push yet?');
-    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
-    await queue($, 'also check the lint');
-    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
-    await say($, 'fix the lint');
-    expect(ran(await bash($, 'git push -u origin HEAD'))).toBe(true);
-  });
-  test('a mention queued into a running turn holds the rest of that turn', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
-    await say($, 'fix the lint');
-    await queue($, 'should we push yet?');
-    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
-    await say($, 'fix the tests');
-    expect(ran(await bash($, 'git push -u origin HEAD'))).toBe(true);
-  });
-  test('a declined push outlasts a later mention of a merge', async ($, on) => {
+  test('the setting lets a push through whatever the message says about it', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('merge') } }));
     await say($, "don't push yet");
-    await say($, 'did the merge of 41 go through?');
-    await say($, 'fix the lint');
-    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
-  });
-  test('a held pull request request lets no push through', async ($, on) => {
-    fakeWorld(on, pushing({}));
-    await say($, 'open a PR. do not push.');
-    expect(denied(await bash($, 'git push -u origin HEAD'), 'held off (')).toBe(true);
+    expect(ran(await bash($, 'git push -u origin HEAD'))).toBe(true);
   });
   test("a script's push under a pull request request is still reported", async ($, on) => {
     fakeWorld(on, pushing({}));
@@ -1722,7 +1677,7 @@ describe('the stop-before setting', () => {
     const w = fakeWorld(on);
     await say($, 'fix the parser');
     expect(denied(await bash($, 'gh pr create --fill'), 'pull request')).toBe(true);
-    await say($, 'open a PR');
+    await asked($, 'Open a pull request?');
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
     expect(w.logs ?? []).toEqual([]);
   });
@@ -1784,59 +1739,18 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     expect(denied(await bash($, 'gh pr merge 116 --squash'), "doesn't ask for a merge")).toBe(true);
-    await say($, 'merge it');
+    await asked($, 'Merge #116?');
     expect(ran(await bash($, 'gh pr merge 116 --squash --delete-branch'))).toBe(true);
   });
   test('a merge in another repository runs once the user names it there', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: elsewhere });
-    await say($, 'merge 53');
+    await asked($, 'Merge #53?');
     const linesmith = 'gh pr merge 53 -R oakoss/linesmith --squash';
     expect(denied(await bash($, linesmith), 'not this repository')).toBe(true);
-    await say($, 'Ok, lets merge oakoss/linesmith#53');
+    await asked($, 'Merge oakoss/linesmith#53?');
     const other = 'gh pr merge 53 -R oakoss/other --squash';
     expect(denied(await bash($, other), 'not this repository')).toBe(true);
     expect(ran(await bash($, linesmith))).toBe(true);
-  });
-  test("a bare merge after an answer ending with the pull request's link runs here", async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    const report = 'Shipped; checks passed.\nPR: https://github.com/o/r/pull/116';
-    await endTurn($, 'answer', report);
-    await say($, 'Ok, lets merge 116');
-    expect(ran(await bash($, 'gh pr merge 116 --squash --delete-branch'))).toBe(true);
-  });
-  test('a merge asked for once it is ready runs only with --auto', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await say($, 'Lets merge it when its ready');
-    const remedy = '`gh pr merge 116 --auto`, which leaves';
-    expect(denied(await bash($, 'gh pr merge 116 --squash'), remedy)).toBe(true);
-    expect(denied(await bash($, 'gh pr merge 116 --body --auto'), remedy)).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 116 --auto --squash'))).toBe(true);
-  });
-  test('a merge asked for once it is ready runs now when GitHub reports it ready', async ($, on) => {
-    const git = github('fix/x', 'main', false, 'github.com/o/r', 'CLEAN');
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git });
-    await say($, 'Ok, lets merge 116 when its ready');
-    expect(denied(await bash($, 'gh pr merge 117 --squash'), 'the user asked to merge #116')).toBe(
-      true,
-    );
-    expect(denied(await bash($, 'gh pr merge 117 --auto'), 'the user asked to merge #116')).toBe(
-      true,
-    );
-    const r = await bash($, 'gh pr merge 116 --squash');
-    expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), 'GitHub reports #116 CLEAN')).toBe(true);
-    // Shown whatever the notice setting: GitHub's state, not the setting, let it run.
-    expect(w.logs?.some((l) => l.includes('GitHub reports #116 CLEAN'))).toBe(true);
-    const views = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
-    expect(views.map((c) => c.argv.slice(3))).toContainEqual([
-      '116',
-      '--json',
-      'url,state,mergeStateStatus',
-      '--jq',
-      String.raw`"\(.url) \(.state) \(.mergeStateStatus)"`,
-    ]);
-    const repoViews = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh repo view');
-    expect(repoViews.map((c) => c.argv.slice(3))).toContainEqual(['--json', 'url', '--jq', '.url']);
   });
   test('a merge below the rung runs, noted', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
@@ -1864,18 +1778,35 @@ describe('the stop-before setting', () => {
     });
     await say($, 'fix the parser');
     expect(denied(await bash($, 'gh pr merge 62'), "doesn't ask for a release")).toBe(true);
-    await say($, 'release it');
+    await asked($, 'Release #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
-  test('an unasked merge of the version pull request is noted as a release', async ($, on) => {
+  test('a saved "never stop" reads as release, so the version pull request still asks', async ($, on) => {
     fakeWorld(on, {
       settings: { local: stops('never stop') },
       git: github('oakum/version-packages'),
     });
     await say($, 'fix the parser');
-    const r = await bash($, 'gh pr merge 62 --auto');
-    expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), 'ran a release without asking')).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 62 --auto'), "doesn't ask for a release")).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 116'))).toBe(false);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.stopBefore.stopBefore).toBe('release');
+    expect(status.stopBefore.retired).toBe('"never stop" read as "release"');
+  });
+  test('a current rung names no retired one in the status', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.stopBefore.retired).toBeUndefined();
+  });
+  test('a yes to its merge question does not release the version pull request', async ($, on) => {
+    fakeWorld(on, {
+      settings: { local: stops('merge') },
+      git: github('oakum/version-packages'),
+    });
+    await asked($, 'Merge #62?');
+    expect(denied(await bash($, 'gh pr merge 62'), "doesn't ask for a release")).toBe(true);
+    await asked($, 'Release #62?');
+    expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
   test('a refusal of a step the message named is kept as a miss; one it did not name is not', async ($, on) => {
     const w = fakeWorld(on, {
@@ -1909,13 +1840,6 @@ describe('the stop-before setting', () => {
     const latest = all.at(-1);
     expect(latest.offer).toBe(closing);
     expect(latest.steps).toEqual(['merge']);
-  });
-  test('a refused release the message read as release-when-ready is no miss', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await say($, 'release when the release pull request is ready');
-    expect(denied(await bash($, 'gh release create v1'), 'release')).toBe(true);
-    const r = await $.tool.call({ tool: 'mcp__review-cycle__misses' });
-    expect(JSON.parse((r as { result: string }).result).misses).toEqual([]);
   });
   test('a refused comment the message or its offer named is kept as a miss, with the offer', async ($, on) => {
     fakeWorld(on, { git: github('feat/x') });
@@ -2183,9 +2107,6 @@ describe('the stop-before setting', () => {
     expect(
       denied(await bash($, 'gh pr merge 62 && echo merged'), 'Run the merge as its own command'),
     ).toBe(true);
-    // Asked for both, the merge runs whichever it is.
-    await say($, 'merge it and release it');
-    expect(ran(await bash($, 'gh pr merge'))).toBe(true);
   });
   test('a lookup that never answers is tried again for longer, then says to run it again', async ($, on) => {
     const w = fakeWorld(on, {
@@ -2194,7 +2115,7 @@ describe('the stop-before setting', () => {
       reject: (a) => a.startsWith('gh pr view'),
       rejectWith: 'aborted: still running after 5000ms',
     });
-    await say($, 'merge 62');
+    await asked($, 'Merge #62?');
     const r = await bash($, 'gh pr merge 62');
     expect(denied(r, 'looking up the pull request it merges failed')).toBe(true);
     expect(denied(r, 'GitHub did not answer in time')).toBe(true);
@@ -2209,7 +2130,7 @@ describe('the stop-before setting', () => {
       git: github('fix/x'),
       reject: (a) => a.startsWith('gh pr view') && tries++ === 0,
     });
-    await say($, 'merge 62');
+    await asked($, 'Merge #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
   test('a merge piped into tail is judged as the merge alone', async ($, on) => {
@@ -2262,21 +2183,18 @@ describe('the stop-before setting', () => {
   });
   test('an approval and a merge are asked for apart', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await say($, 'approve it');
+    await asked($, 'Approve #116?');
     expect(denied(await bash($, 'gh pr merge 116'), "doesn't ask for a merge")).toBe(true);
     expect(ran(await bash($, 'gh pr review 116 -a'))).toBe(true);
-    await say($, 'merge it');
+    await asked($, 'Merge #116?');
     expect(denied(await bash($, 'gh pr review 116 --approve=true'), 'an approval')).toBe(true);
   });
-  test('an approval below the rung runs, noted as one; a hold stops it', async ($, on) => {
+  test('an approval below the rung runs, noted as one', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr review 116 -ab LGTM');
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), 'ran an approval without asking')).toBe(true);
-    await say($, "don't merge yet");
-    expect(denied(await bash($, 'gh pr review 116 -a'), 'held off')).toBe(true);
-    expect(denied(await bash($, 'gh release create v1'), 'held off')).toBe(true);
   });
   test('a comment always asks unless the review is addressed', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
@@ -2286,14 +2204,8 @@ describe('the stop-before setting', () => {
     expect(denied(comment, "with no line above it ending in ':' or ','")).toBe(true);
     expect(denied(await bash($, 'gh pr review 116 -c -b ok'), 'a comment on GitHub')).toBe(true);
     expect(denied(await bash($, 'gh issue comment 9 --body ok'), 'a comment on GitHub')).toBe(true);
-    await say($, 'reply to the review');
+    await asked($, 'Reply to the review on #116?');
     expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
-  });
-  test('a reply lifts no hold', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "don't push yet");
-    await say($, 'reply to the review');
-    expect(denied(await bash($, 'git push'), 'held off')).toBe(true);
   });
   test('a gh alias is refused, asked for or not, and gh is never asked for its aliases', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
@@ -2356,12 +2268,12 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
     expect(ran(await bash($, 'gh stack push'))).toBe(false);
-    await say($, 'force push the stack');
+    await asked($, ASK.stackLease);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
   });
   test('gh stack link pushes its branches: the default one needs naming', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    await say($, 'ship it');
+    await asked($, ASK.ship);
     const link = await bash($, 'gh stack link main feat/a');
     expect(denied(link, '`main`, the default branch')).toBe(true);
     expect(denied(link, OWN_PARAGRAPH('main'))).toBe(true);
@@ -2370,7 +2282,7 @@ describe('the stop-before setting', () => {
   });
   test('gh stack link with no push asked for first asks the question naming the default branch', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    await say($, 'open a PR');
+    await asked($, 'Open a pull request?');
     expect(denied(await bash($, 'gh stack link main feat/a'), OWN_PARAGRAPH('main'))).toBe(true);
     expect(denied(await bash($, 'gh stack link feat/a feat/b'), "doesn't ask for a push")).toBe(
       true,
@@ -2395,11 +2307,11 @@ describe('the stop-before setting', () => {
           ? { stdout: stack }
           : github('two')(a);
     const w = fakeWorld(on, { settings: { local: stops('push') }, git: answers });
-    await say($, 'merge it');
+    await asked($, 'Merge #3?');
     const refused = await bash($, 'gh stack merge 3 --yes --squash');
     expect(denied(refused, 'merges #2, #3 together')).toBe(true);
     expect(denied(refused, 'The question: Merge #2 and #3? The command:')).toBe(true);
-    await say($, 'merge #2 and #3');
+    await asked($, 'Merge #2 and #3?');
     expect(ran(await bash($, 'gh stack merge 3 --yes --squash'))).toBe(true);
     const looked = w.calls.map((c) => c.argv.join(' ')).filter((a) => a.startsWith('gh '));
     // Each layer is bound by the number GitHub resolves, as `gh pr merge` is.
@@ -2440,12 +2352,12 @@ describe('the stop-before setting', () => {
         this.reflogs = { 'refs/remotes/origin/spike/two': [`${MINE} update by push`] };
       },
     });
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'gh stack push'), 'never saw this agent push')).toBe(true);
     // A forced push the user asked for runs, and the gate records what it pushed.
-    await say($, 'force push it');
+    await asked($, ASK.stackLease);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
     // Someone else pushed to the branch since.
     onRemote = THEIRS_TIP;
@@ -2489,7 +2401,7 @@ describe('the stop-before setting', () => {
         return remote(a);
       },
     });
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(
       denied(
         await bash($, 'git push origin spike/two'),
@@ -2508,14 +2420,14 @@ describe('the stop-before setting', () => {
       true,
     );
     // A push that also deletes is steered for the layer it updates.
-    await say($, 'push it and delete the branch');
+    await asked($, 'Delete `old` from `origin`?');
     expect(
       denied(await bash($, 'git push origin :old spike/two'), 'is a layer of a gh-stack stack'),
     ).toBe(true);
   });
   test('without a stack catalog, a push gets no extra dry run for it', async ($, on) => {
     const w = fakeWorld(on, { git: remoteSide() });
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     // The one dry run is the default-branch check's.
     expect(w.calls.filter((c) => c.argv.includes('--dry-run'))).toHaveLength(1);
@@ -2561,7 +2473,7 @@ describe('the stop-before setting', () => {
       return next(e);
     });
     await startSession($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     await bash($, 'git push origin spike/two');
     await settle();
     expect(kept?.value.pushed).toEqual([['/repo/.git\torigin/spike/two', MINE]]);
@@ -2590,7 +2502,7 @@ describe('the stop-before setting', () => {
     });
     reloadInto(on, keptRecord({ pushed: [['/repo/.git\torigin/spike/two', MINE]] }));
     await startSession($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
   });
   test('a stack number is read as a stack, and only a 404 reads it as a pull request', async ($, on) => {
@@ -2610,12 +2522,12 @@ describe('the stop-before setting', () => {
             ? { stdout: `[${stack}]` }
             : github('two')(a);
     const w = fakeWorld(on, { settings: { local: stops('push') }, git: answers });
-    await say($, 'merge #2 and #3');
+    await asked($, 'Merge #2 and #3?');
     expect(ran(await bash($, 'gh stack merge 4 --yes'))).toBe(true);
     expect(denied(await bash($, 'gh stack merge 5 --yes'), '(HTTP 500)')).toBe(true);
     expect(w.calls.some((c) => c.argv.join(' ').includes('pull_request='))).toBe(false);
   });
-  test('"merge the stack" and "merge up to #N" merge the stack, and nothing else', async ($, on) => {
+  test('yes to "Merge the stack?" or "Merge up to #N?" merges the stack, and nothing else', async ($, on) => {
     const stack = JSON.stringify({
       number: 4,
       pull_requests: [
@@ -2632,43 +2544,25 @@ describe('the stop-before setting', () => {
             ? { stdout: `[${stack}]` }
             : github('two')(a);
     fakeWorld(on, { settings: { local: stops('push') }, git: answers });
-    await say($, 'merge the stack');
+    await asked($, 'Merge the stack?');
     expect(ran(await bash($, 'gh stack merge 4 --yes'))).toBe(true);
     expect(denied(await bash($, 'gh pr merge 7'), '')).toBe(true);
-    await say($, 'merge up to #3');
+    await asked($, 'Merge up to #3?');
     expect(ran(await bash($, 'gh stack merge 3 --yes'))).toBe(true);
-    await say($, 'merge up to #2');
+    await asked($, 'Merge up to #2?');
     expect(denied(await bash($, 'gh stack merge 3 --yes'), 'merges #2, #3 together')).toBe(true);
     await endTurn($, 'answer', 'Both layers are green.\n\nMerge up to #3?');
-    await say($, 'Ok, lets merge them');
+    await say($, 'yes');
     expect(ran(await bash($, 'gh stack merge 3 --yes'))).toBe(true);
     await endTurn($, 'answer', 'Merge up to #3?\n\nOr hold off.');
-    await say($, 'merge it');
+    await say($, 'yes');
     expect(denied(await bash($, 'gh stack merge 3 --yes'), 'merges #2, #3 together')).toBe(true);
   });
-  test('a merge asked for covers the version pull request, looked up or not', async ($, on) => {
-    const w = fakeWorld(on, {
-      settings: { local: stops('release') },
-      git: github('oakum/version-packages'),
-    });
-    await say($, 'merge it');
-    expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
-    // Named by number, it is looked up to find it was the version pull request.
-    expect(w.calls.some((c) => c.argv.join(' ').startsWith('gh pr view 62'))).toBe(true);
-  });
-  test('a merge asked for by number releases only the version PR it names', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await say($, 'merge 131');
+  test('a merge yes naming another pull request does not reach the version pull request', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('merge') }, git: github('oakum/version-packages') });
+    await asked($, 'Merge #131?');
     const other = 'it merges #130, and the user asked to merge #131';
     expect(denied(await bash($, 'gh pr merge 130'), other)).toBe(true);
-    await say($, 'merge #130');
-    expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
-  });
-  test('a yes to an offer naming the version PR among others releases it', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', 'Merge #3 and #130?');
-    await say($, 'yes');
-    expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
   });
   test('a refused yes names the question it answered', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
@@ -2723,28 +2617,6 @@ describe('the stop-before setting', () => {
     expect(denied(merge, "doesn't ask for a merge")).toBe(true);
     expect(denied(merge, 'does not read')).toBe(false);
   });
-  test('a queued retraction drops the reason with the yes', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Should I merge #3? After that, CI will run.');
-    await say($, 'yes');
-    expect(denied(await bash($, 'gh pr merge 3 --squash'), 'does not read')).toBe(true);
-    await queue($, 'never mind');
-    const r = await bash($, 'gh pr merge 3 --squash');
-    expect(denied(r, "doesn't ask for a merge")).toBe(true);
-    expect(denied(r, '(their')).toBe(false);
-  });
-  test('a queued yes to an offer the gate cannot read gets its reason', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await say($, 'fix the parser');
-    await endTurn($, 'answer', 'Should I merge #3? After that, CI will run.');
-    await queue($, 'yes');
-    expect(
-      denied(
-        await bash($, 'gh pr merge 3 --squash'),
-        'a question the gate does not read ("Should I',
-      ),
-    ).toBe(true);
-  });
   test('a merge offer the gate cannot read names its reason on the release it is', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
     await endTurn($, 'answer', 'Should I merge #62? After that, CI will run.');
@@ -2779,25 +2651,6 @@ describe('the stop-before setting', () => {
       ),
     ).toBe(true);
   });
-  test('a pick among offered pull requests merges those, across turns', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Should I squash-merge #3, then #4?');
-    await say($, 'merge both');
-    expect(ran(await bash($, 'gh pr merge 3 --squash'))).toBe(true);
-    // The agent may end its turn while GitHub recalculates #4; the grant is the message's.
-    await endTurn($, 'answer', '#3 merged; GitHub is still checking #4.');
-    expect(ran(await bash($, 'gh pr merge 4 --squash'))).toBe(true);
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 4 --squash'), "doesn't ask for a merge")).toBe(true);
-  });
-  test('a merge naming one of two offered pull requests merges only that one', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Should I squash-merge #3, then #4?');
-    await say($, 'merge #3');
-    expect(ran(await bash($, 'gh pr merge 3 --squash'))).toBe(true);
-    const other = 'it merges #4, and the user asked to merge #3';
-    expect(denied(await bash($, 'gh pr merge 4 --squash'), other)).toBe(true);
-  });
   test('a yes to a squash-merge offer listing pull requests in turn merges each', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await endTurn($, 'answer', 'Squash-merge #3 and #4?');
@@ -2806,296 +2659,6 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'gh pr merge 4 --squash'))).toBe(true);
     const other = 'it merges #5, and the user asked to merge #3, #4';
     expect(denied(await bash($, 'gh pr merge 5 --squash'), other)).toBe(true);
-  });
-  test('a merge asked for with a release held off does not release', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await say($, "merge #130. don't release yet.");
-    expect(denied(await bash($, 'gh pr merge 130'), 'held off')).toBe(true);
-  });
-  test('a release held off beside a merge holds past an earlier hold', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await say($, "don't merge yet");
-    await say($, "merge #130. don't release yet.");
-    expect(denied(await bash($, 'gh pr merge 130'), 'held off')).toBe(true);
-  });
-  test('"merge it" naming another pull request elsewhere asks before releasing', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', '#130 is the version PR, which releases.\n\nMerge #131?');
-    await say($, 'merge it');
-    const other = 'it merges #130, and the user asked to merge #131';
-    expect(denied(await bash($, 'gh pr merge 130'), other)).toBe(true);
-    await endTurn($, 'answer', 'Release by merging #130?');
-    await say($, 'merge it');
-    expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
-  });
-  // The answer offers an unnumbered merge; its last bullet only mentions release PR #52.
-  const mentioned =
-    'The branch is current.\n- **Release PR #52:** it should not trigger Visual.\n\nSay the word to merge.';
-  test('a merge of the pull request the answer offered runs no other', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
-    await endTurn($, 'answer', mentioned);
-    await say($, 'ok, lets merge');
-    const other = 'it merges #74, and the user asked to merge #52';
-    expect(denied(await bash($, 'gh pr merge 74 --squash'), other)).toBe(true);
-  });
-  // #40 is offered three paragraphs up; the closing lines name no pull request.
-  const farUp = [
-    '#40 passes its checks and is ready to merge.',
-    'I also looked at the flaky test; it is unrelated.',
-    'The docs build is green.',
-    'Want me to merge it?',
-  ].join('\n\n');
-  test('a merge naming no pull request runs one the answer named anywhere', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await endTurn($, 'answer', farUp);
-    await say($, 'merge it');
-    expect(ran(await bash($, 'gh pr merge 40 --squash'))).toBe(true);
-  });
-  test('a merge naming no pull request asks before one nothing pointed at', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await endTurn($, 'answer', farUp);
-    await say($, 'merge it');
-    const r = await bash($, 'gh pr merge 200 --squash');
-    expect(denied(r, 'neither they nor the answer they replied to named #200')).toBe(true);
-    expect(denied(r, 'The question: Merge #200? The command:')).toBe(true);
-  });
-  test('a queued merge keeps the number it named beside an unnamed one', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge it');
-    await queue($, 'and merge 41');
-    expect(ran(await bash($, 'gh pr merge 41 --squash'))).toBe(true);
-  });
-  test('a merge asked for once ready outlasts unrelated messages, until used', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'While we wait on that lets plan out our next bit of work');
-    // A wake from another plugin neither grants nor ends it.
-    await say($, 'pr-watch: #46 is ready to merge. merge 47', 'plugin');
-    expect(await bash($, 'gh pr merge 47 --auto')).toMatchObject({
-      deny: expect.stringContaining('#47'),
-    });
-    expect(await bash($, 'gh pr merge 46 --auto')).not.toHaveProperty('deny');
-    await say($, 'thanks');
-    expect(await bash($, 'gh pr merge 46 --auto')).toMatchObject({
-      deny: expect.stringContaining("doesn't ask for a merge"),
-    });
-  });
-  test('a merge asked for once ready runs through the GitHub tool once it is ready', async ($, on) => {
-    fakeWorld(on, {
-      settings: { local: stops('merge') },
-      git: (a) =>
-        a === 'git symbolic-ref --quiet --short HEAD'
-          ? { stdout: 'main\n' }
-          : github('fix/x', 'main', false, 'github.com/o/r', 'CLEAN')(a),
-    });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'While we wait on that lets plan out our next bit of work');
-    const merge = { owner: 'o', repo: 'r', pullNumber: 46 };
-    expect(ran(await mcp($, 'mcp__github__merge_pull_request', merge))).toBe(true);
-  });
-  test('a merge asked for once ready runs on a wake only once it is ready', async ($, on) => {
-    let state = 'BLOCKED';
-    fakeWorld(on, {
-      settings: { local: stops('merge') },
-      git: (a) =>
-        a === 'git symbolic-ref --quiet --short HEAD'
-          ? { stdout: 'main\n' }
-          : github('fix/x', 'main', false, 'github.com/o/r', state)(a),
-    });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'While we wait on that lets plan out our next bit of work');
-    await say($, 'pr-watch: #46 changed', 'plugin');
-    expect(denied(await bash($, 'gh pr merge 46 --squash'), 'BLOCKED')).toBe(true);
-    state = 'CLEAN';
-    await say($, 'pr-watch: #46 is ready to merge', 'plugin');
-    expect(ran(await bash($, 'gh pr merge 46 --squash'))).toBe(true);
-  });
-  test('a merge now in a later message never reaches a pull request asked for once ready', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'merge it');
-    expect(denied(await bash($, 'gh pr merge 46 --squash'), 'BLOCKED')).toBe(true);
-  });
-  test('a merge that fails leaves its standing ask', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'thanks');
-    w.bashFails = true;
-    await bash($, 'gh pr merge 46 --auto');
-    w.bashFails = false;
-    expect(ran(await bash($, 'gh pr merge 46 --auto'))).toBe(true);
-  });
-  test('a merge on a standing ask is refused behind a pipe, which hides whether it failed', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'thanks');
-    const r = await bash($, 'gh pr merge 46 --auto 2>&1 | tail -4');
-    expect(denied(r, "reports the filter's exit status")).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 46 --auto'))).toBe(true);
-  });
-  test('using one standing ask leaves the others', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'merge 47 once CI passes');
-    await say($, 'thanks');
-    expect(ran(await bash($, 'gh pr merge 46 --auto'))).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 47 --auto'))).toBe(true);
-  });
-  test('an unnamed merge once ready ends with its message', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await endTurn($, 'answer', farUp);
-    await say($, 'merge it once CI passes');
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 40 --auto'), 'merge')).toBe(true);
-  });
-  test('a merge asked for once ready ends on a merge hold, telling the agent', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 46 once CI passes');
-    await say($, 'hold off on the docs push');
-    await say($, 'thanks');
-    expect(ran(await bash($, 'gh pr merge 46 --auto'))).toBe(true);
-    await say($, 'merge 47 once CI passes');
-    await say($, "don't merge 47 yet");
-    expect(w.contexts?.join('\n')).toContain("ended the user's standing ask to merge #47");
-    await say($, 'merge 48 once CI passes');
-    await say($, 'do not push. do not merge 48');
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 48 --auto'), 'merge')).toBe(true);
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 47 --auto'), 'merge')).toBe(true);
-  });
-  test('a request beside other work grants nothing and tells the agent to ask', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'Ok, lets file that then we can merge 358');
-    const note = (w.contexts ?? []).find((c) => c.includes('beside other work')) ?? '';
-    expect(note).toContain('seems to ask for a merge beside other work');
-    expect(note).toContain('mcp__review-cycle__offer');
-    expect(denied(await bash($, 'gh pr merge 358 --squash'), 'merge')).toBe(true);
-  });
-  test('a message that only names a step, or asks for it outright, gets no such note', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'anything else before we merge?');
-    await say($, 'merge 358');
-    await say($, 'push it then merge it');
-    expect((w.contexts ?? []).filter((c) => c.includes('beside other work'))).toEqual([]);
-  });
-  test('a merge hold typed into the running turn ends a standing merge', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await say($, 'merge 47 once CI passes');
-    await queue($, "don't merge 47 yet");
-    expect(w.contexts?.join('\n')).toContain("ended the user's standing ask to merge #47");
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 47 --auto'), 'merge')).toBe(true);
-  });
-  test('a main condition joins a standing release whose lookup fails', async ($, on) => {
-    let listing = true;
-    fakeWorld(on, {
-      git: (a) => {
-        if (a.startsWith('gh api graphql')) return { stdout: 'main PENDING\n' };
-        if (a.startsWith('gh pr list --head oakum/version-packages')) {
-          return listing
-            ? { stdout: '62:OPEN 55:MERGED\n' }
-            : { exitCode: 1, stderr: 'gh: timeout' };
-        }
-        return github('oakum/version-packages')(a);
-      },
-    });
-    await say($, 'release when the release PR is ready');
-    listing = false;
-    await say($, 'Ok, lets release once main and the release PR are ready');
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 62 --auto'), 'Run the same command again')).toBe(true);
-  });
-  test('a release asked for once main and the release PR are ready waits on main', async ($, on) => {
-    let rollup = 'PENDING';
-    fakeWorld(on, {
-      git: (a) => {
-        if (a.startsWith('gh api graphql')) return { stdout: `main ${rollup}\n` };
-        if (a.startsWith('gh pr list --head oakum/version-packages')) {
-          return { stdout: '62:OPEN 55:MERGED\n' };
-        }
-        return github('oakum/version-packages')(a);
-      },
-    });
-    await say($, 'Ok, lets release once main and the release PR are ready');
-    await say($, 'While we wait on that lets plan out our next bit of work');
-    await say($, 'pr-watch: #62 is ready to merge', 'plugin');
-    expect(denied(await bash($, 'gh pr merge 62 --auto'), 'Run the same command again')).toBe(true);
-    rollup = 'SUCCESS';
-    expect(ran(await bash($, 'gh pr merge 62 --auto'))).toBe(true);
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 62 --auto'), 'release')).toBe(true);
-  });
-  test('a standing release ask is refused behind a pipe, and still stands', async ($, on) => {
-    fakeWorld(on, {
-      git: (a) => {
-        if (a.startsWith('gh api graphql')) return { stdout: 'main SUCCESS\n' };
-        if (a.startsWith('gh pr list --head oakum/version-packages')) {
-          return { stdout: '62:OPEN 55:MERGED\n' };
-        }
-        return github('oakum/version-packages')(a);
-      },
-    });
-    await say($, 'Ok, lets release once main and the release PR are ready');
-    await say($, 'thanks');
-    const r = await bash($, 'gh pr merge 62 --auto 2>&1 | tail -4');
-    expect(denied(r, "reports the filter's exit status")).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 62 --auto'))).toBe(true);
-  });
-  test('a queued message keeps what the earlier one pointed at, until it retracts', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: onMain });
-    await endTurn($, 'answer', farUp);
-    await say($, 'merge it');
-    await queue($, 'thanks');
-    expect(ran(await bash($, 'gh pr merge 40 --squash'))).toBe(true);
-    await say($, 'merge 41');
-    await queue($, "actually, don't merge it");
-    await queue($, 'merge it');
-    expect(denied(await bash($, 'gh pr merge 41 --squash'), 'named #41')).toBe(true);
-  });
-  test('a merge naming no pull request asks when the branch read fails', async ($, on) => {
-    const w = fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    w.reject = (a) => a === 'git symbolic-ref --quiet --short HEAD';
-    await say($, 'merge it');
-    const r = await bash($, 'gh pr merge 200 --squash');
-    expect(denied(r, 'pointed at #200: reading the current branch failed (')).toBe(true);
-    expect(denied(r, 'The question: Merge #200? The command:')).toBe(true);
-  });
-  test('the pull request the answer named stands for a merge that names none', async ($, on) => {
-    fakeWorld(on, {
-      settings: { local: stops('release') },
-      git: github('fix/x'),
-    });
-    await endTurn($, 'answer', mentioned);
-    await say($, 'ok, lets merge');
-    expect(denied(await bash($, 'gh pr merge 74 --squash'), 'the user asked to merge #52')).toBe(
-      true,
-    );
-  });
-  test('a merge once ready whose lookup fails asks for a release too', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('fail') });
-    await say($, 'merge it when its ready');
-    const r = await bash($, 'gh pr merge 62 --auto');
-    expect(denied(r, 'the gate cannot tell whether this is it')).toBe(true);
-    expect(denied(r, 'looking up the pull request it merges failed')).toBe(true);
-    // A bare --auto merge needs no lookup to point at the branch's pull request.
-    const bare = await bash($, 'gh pr merge --auto');
-    expect(denied(bare, 'the merge may be a release, which the user has not allowed')).toBe(true);
-  });
-  test('a held merge asks; one beside a commit is refused', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
-    await say($, "don't merge yet");
-    expect(
-      denied(
-        await bash($, 'gh pr merge 116'),
-        "held off (they put off a merge) and hasn't asked for a merge since",
-      ),
-    ).toBe(true);
-    await review($);
-    await say($, 'commit it and merge it');
-    expect(
-      denied(await bash($, 'git commit -am x && gh pr merge 116'), '`gh` alongside `git commit`'),
-    ).toBe(true);
   });
   test('a GitHub MCP merge is judged as gh pr merge, under any server name', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
@@ -3108,7 +2671,7 @@ describe('the stop-before setting', () => {
     ).toBe(true);
     const other = 'mcp__gh__work__merge_pull_request';
     expect(denied(await mcp($, other, pr), "doesn't ask for a merge")).toBe(true);
-    await say($, 'merge it');
+    await asked($, 'Merge #116?');
     expect(denied(await mcp($, other, pr), 'review-cycle')).toBe(false);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(view?.argv.slice(3, 6)).toEqual(['116', '--repo', 'o/r']);
@@ -3222,10 +2785,10 @@ describe('the stop-before setting', () => {
     ]);
     const main = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' });
     expect(denied(main, 'it pushes to `main`, the default branch')).toBe(true);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const unnamed = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' });
     expect(denied(unnamed, 'which the request did not name')).toBe(true);
-    await say($, 'push it to main');
+    await asked($, 'Push to `main`?');
     expect(ran(await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' }))).toBe(true);
   });
   for (const rung of ['push', 'open PR']) {
@@ -3300,11 +2863,6 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'Write the branch and repository out in the call')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
   });
-  test('a hold stops a GitHub MCP pull request at every rung', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('never stop') } });
-    await say($, "don't open a PR yet");
-    expect(denied(await mcp($, 'mcp__github__create_pull_request', {}), 'held off')).toBe(true);
-  });
   test('a requested pull request lets no GitHub API push through', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'open a PR');
@@ -3327,14 +2885,13 @@ describe('the stop-before setting', () => {
     expect(denied(await bash($, 'pnpm -r publish'), "doesn't ask for a release")).toBe(true);
     expect(denied(await bash($, 'pnpm exec oakum release'), 'a release')).toBe(true);
     expect(ran(await bash($, 'npm publish --dry-run'))).toBe(true);
-    await say($, 'publish it');
+    await asked($, 'Release #62?');
     expect(ran(await bash($, 'pnpm -r publish'))).toBe(true);
   });
-  test('a publish below the rung runs, noted; a subagent is refused', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('never stop') } });
+  test('a publish asks at every rung; a subagent is refused', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') } });
     await say($, 'fix the parser');
-    const r = await bash($, 'cargo publish');
-    expect(has(contextOf(r), 'ran a release without asking')).toBe(true);
+    expect(denied(await bash($, 'cargo publish'), "doesn't ask for a release")).toBe(true);
     const sub = await bash($, 'npm publish', { agentId: 'sub-1' });
     expect(denied(sub, 'subagents do not commit, push, open, merge')).toBe(true);
   });
@@ -3346,7 +2903,7 @@ describe('the stop-before setting', () => {
     const mcpReady = await mcp($, 'mcp__github__update_pull_request', draft);
     expect(denied(mcpReady, "doesn't ask for a pull request")).toBe(true);
     expect(ran(await bash($, 'gh pr ready 119 --undo'))).toBe(true);
-    await say($, 'open a pr');
+    await asked($, 'Open a pull request?');
     expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
   });
   test('a subagent naming gh as data runs', async ($, on) => {
@@ -3396,14 +2953,15 @@ describe('the stop-before setting', () => {
   }
   test('a forced ref update needs a bare force, not a push request', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
-    await say($, 'push it');
+    await asked($, ASK.push);
     const force = 'gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true -f sha=abc';
     const r = await bash($, force);
     expect(denied(r, "doesn't ask for a bare force")).toBe(true);
     expect(denied(r, '"Force-push `fix/x` to `origin` without a lease?"')).toBe(true);
-    await say($, 'force push it without a lease');
-    expect(denied(await bash($, force), OWN_PARAGRAPH('main'))).toBe(true);
-    await say($, 'force push to main without a lease');
+    await asked($, 'Force-push `fix/x` to `origin` without a lease?');
+    const question = 'Force-push `main` without a lease?';
+    expect(denied(await bash($, force), `The question: ${question} The command:`)).toBe(true);
+    await asked($, question);
     expect(ran(await bash($, force))).toBe(true);
   });
   test('a GitHub MCP merge without a number asks where a release could follow', async ($, on) => {
@@ -3411,16 +2969,6 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const r = await mcp($, 'mcp__github__merge_pull_request', { pullNumber: 5 });
     expect(denied(r, 'does not name the pull request by number and repository')).toBe(true);
-    await say($, 'merge it');
-    expect(
-      denied(
-        await mcp($, 'mcp__github__merge_pull_request', { pullNumber: 5 }),
-        'the gate cannot tell whether this is it',
-      ),
-    ).toBe(true);
-    await endTurn($, 'answer', farUp.replace('#40', '#5'));
-    await say($, 'merge it');
-    expect(ran(await mcp($, 'mcp__github__merge_pull_request', { pullNumber: 5 }))).toBe(true);
     expect(w.calls.some((c) => c.argv.join(' ').startsWith('gh pr view'))).toBe(false);
   });
   test('a GitHub MCP call a newer message overtakes does not run', async ($, on) => {
@@ -3485,73 +3033,6 @@ describe('the stop-before setting', () => {
       denied(await bash($, 'gh pr create'), 'could not read .claude/settings.local.json'),
     ).toBe(true);
   });
-  test('a message with a hold word runs nothing, and holds the step it names', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "push it; don't open a PR yet");
-    expect(denied(await bash($, 'git push'), 'held off (they put off a push)')).toBe(true);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
-    expect([status.stopBefore.held, status.mayPush, status.mayOpenPr]).toEqual([
-      true,
-      false,
-      false,
-    ]);
-  });
-  test('a hold does not stop a commit', async ($, on) => {
-    fakeWorld(on);
-    await review($);
-    await say($, "don't push yet");
-    expect(ran(await bash($, 'git commit -am x'))).toBe(true);
-  });
-  test('a hold makes every step ask until a message asks for one', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "don't push yet");
-    expect(denied(await bash($, 'git push'), 'held off (')).toBe(true);
-    await say($, 'rename the helper');
-    expect(denied(await bash($, 'gh pr create'), 'held off (')).toBe(true);
-    await say($, 'push it');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-    await say($, 'rename it back');
-    expect(ran(await bash($, 'gh pr create'))).toBe(true);
-  });
-  test('a mentioned merge holds no step below it', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, 'Anything else before we merge 77?');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-    expect(ran(await bash($, 'gh pr create'))).toBe(true);
-  });
-  test('a request lifts an earlier hold', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "don't push yet");
-    expect(denied(await bash($, 'git push'), 'held off (')).toBe(true);
-    await say($, 'push it');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-    await say($, 'fix the parser');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-  });
-  test('a later hold of a merge keeps an earlier hold of the push', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "don't push yet");
-    await say($, "don't merge yet");
-    expect(denied(await bash($, 'git push'), 'held off (')).toBe(true);
-  });
-  test('a merge put off holds no push', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await endTurn($, 'answer', 'Merge #77?');
-    await say($, 'not yet');
-    expect(ran(await bash($, 'git push'))).toBe(true);
-  });
-  test('a push and pull request put off hold the push', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await endTurn($, 'answer', 'Push `fix/x` to `origin` and open a pull request?');
-    await say($, 'not yet');
-    expect(denied(await bash($, 'git push'), 'held off (')).toBe(true);
-  });
-  test('a mentioned pull request holds the pull request, not the push', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
-    await say($, "don't open a PR yet");
-    expect(ran(await bash($, 'git push'))).toBe(true);
-    expect(denied(await bash($, 'gh pr create'), 'held off (')).toBe(true);
-  });
   test('a subagent is refused at every rung', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') } });
     await say($, 'ship it');
@@ -3570,19 +3051,14 @@ describe('the stop-before setting', () => {
       heldBy: null,
       mandate: null,
     });
-    await say($, 'anything else before we merge?');
-    const held = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
-    expect(held.stopBefore).toMatchObject({
-      held: true,
-      heldBy: { step: 'merge', how: 'mentioned' },
-    });
-    expect([status.mayCommit, status.mayPush, status.mayOpenPr]).toEqual([true, true, false]);
+    expect([status.mayPush, status.mayOpenPr, status.mayRelease]).toEqual([true, false, false]);
+    expect(status).not.toHaveProperty('mayCommit');
   });
-  test('the status tool says a commit may run at a commit rung, read as push', async ($, on) => {
+  test('a saved "commit" rung reads as push', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('commit') } });
     await say($, 'fix the parser');
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
-    expect([status.mayCommit, status.mayPush]).toEqual([true, false]);
+    expect([status.stopBefore.stopBefore, status.mayPush]).toEqual(['push', false]);
   });
   test('only the user changes it', async ($, on) => {
     fakeWorld(on);

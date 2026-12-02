@@ -4,6 +4,9 @@ import {
   asks,
   configured,
   effective,
+  retiredIn,
+  retiredOf,
+  RUNGS,
   stopBeforeOf,
   where,
   withMandate,
@@ -37,9 +40,18 @@ describe('the configured rung', () => {
       source: 'local',
     });
   });
-  test('commit reads as push: commits need no request', () => {
+  test('a retired rung reads as the nearest one kept', () => {
     expect(stopBeforeOf('commit')).toBe('push');
     expect(configured(entry('commit'))).toBe('push');
+    expect(stopBeforeOf('never stop')).toBe('release');
+    expect(configured(entry('never stop'))).toBe('release');
+  });
+  test('a retired rung is named for the status, a current one is not', () => {
+    expect(retiredOf('commit')).toBe('"commit" read as "push"');
+    expect(retiredIn(entry('never stop'))).toBe('"never stop" read as "release"');
+    expect(retiredOf('merge')).toBeNull();
+    expect(retiredOf('toString')).toBeNull();
+    expect(retiredIn(entry('merge'))).toBeNull();
   });
   test('of two entries, the earlier rung wins', () => {
     expect(configured({ ...entry('merge', 'review-cycle'), ...entry('open PR') })).toBe('open PR');
@@ -63,15 +75,15 @@ describe('the rung in force', () => {
       stopBefore: 'open PR',
       source: 'project',
     });
-    expect(effective('open PR', 'never stop', null)).toEqual({
+    expect(effective('open PR', 'release', null)).toEqual({
       stopBefore: 'open PR',
       source: 'user',
     });
     expect(effective(null, 'merge', null)).toEqual({ stopBefore: 'push', source: 'default' });
   });
   test('the local file sets any rung', () => {
-    expect(effective('push', 'push', 'never stop')).toEqual({
-      stopBefore: 'never stop',
+    expect(effective('push', 'push', 'release')).toEqual({
+      stopBefore: 'release',
       source: 'local',
     });
   });
@@ -84,18 +96,17 @@ describe('which steps ask', () => {
     expect(asks(ladder('open PR'), 'push')).toBe(false);
     expect(asks(ladder('open PR'), 'pr')).toBe(true);
     expect(asks(ladder('merge'), 'pr')).toBe(false);
-    expect(asks(ladder('never stop'), 'pr')).toBe(false);
+    expect(asks(ladder('release'), 'pr')).toBe(false);
+    expect(asks(ladder('release'), 'merge')).toBe(false);
   });
-  test('stopping before a commit asks at every step; the default lets a commit run', () => {
-    expect(asks(ladder('commit'), 'commit')).toBe(true);
-    expect(asks(ladder('commit'), 'push')).toBe(true);
-    expect(asks(ladder('push'), 'commit')).toBe(false);
+  test('a release asks at every rung', () => {
+    for (const rung of RUNGS) expect(asks(ladder(rung), 'release')).toBe(true);
   });
 });
 
 describe('an epic mandate', () => {
-  test('raises a lower rung to merge, so commits, pushes and pull requests run', () => {
-    const raised = withMandate(ladder('commit'), 'cpl-czgp');
+  test('raises a lower rung to merge, so pushes and pull requests run', () => {
+    const raised = withMandate(ladder('push'), 'cpl-czgp');
     expect(raised).toEqual({ stopBefore: 'merge', source: 'mandate' });
     expect(asks(raised, 'push')).toBe(false);
     expect(asks(raised, 'pr')).toBe(false);
@@ -105,10 +116,10 @@ describe('an epic mandate', () => {
   });
   test('leaves a rung at or past merge, and none without a job', () => {
     expect(withMandate(ladder('merge'), 'cpl-czgp')).toEqual(ladder('merge'));
-    expect(withMandate(ladder('never stop'), 'cpl-czgp')).toEqual(ladder('never stop'));
-    expect(withMandate(ladder('commit'), null)).toEqual(ladder('commit'));
+    expect(withMandate(ladder('release'), 'cpl-czgp')).toEqual(ladder('release'));
+    expect(withMandate(ladder('push'), null)).toEqual(ladder('push'));
   });
   test('names where it came from', () => {
-    expect(where('mandate')).toBe('raised by the user\'s "do epic" request');
+    expect(where('mandate')).toBe('raised by the user\'s typed "/pr-kit:do-epic"');
   });
 });

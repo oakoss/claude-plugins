@@ -1,9 +1,9 @@
 import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 
 import { covers, UNGRANTED } from './consent/consent';
-import { stopBeforeOf, where } from './consent/ladder';
+import { retiredOf, stopBeforeOf, where } from './consent/ladder';
 import { countsOf } from './consent/misses';
-import { OFFER_STEPS, OPERATIONS } from './consent/offers';
+import { OFFER_STEPS } from './consent/offers';
 import { prUpdatesOf } from './consent/pr-updates';
 import { onOffer, onPromptSubmit } from './consent/prompt';
 import { MAX_MISSES } from './consent/refusal';
@@ -193,7 +193,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'status',
       description:
-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: asked for in the user's latest message, or below their stop-before setting. `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
+        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting, or granted by their yes to an offered question. `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -240,7 +240,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'offer',
       description:
-        "Returns the one question to ask for a held step you are about to offer the user, or that the gate refused (a commit, finishing a rebase, merge, cherry-pick or revert, a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': the gate reads a yes to that question exactly, and to no other. Reword it and a yes may be held.",
+        "Returns the one question to ask for a step you are about to offer the user, or that the gate refused (a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': only the user's bare yes to that question grants the step, and nothing else they write does.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -254,15 +254,9 @@ async function onSessionStart(
           method: { type: 'string', enum: ['merge', 'squash', 'rebase'] },
           branch: {
             type: 'string',
-            description:
-              'For commit, finish, push, force-push, force-push-bare, delete and push-pr.',
+            description: 'For push, force-push, force-push-bare, delete and push-pr.',
           },
           remote: { type: 'string', description: 'For a push or delete; origin when left out.' },
-          operation: {
-            type: 'string',
-            enum: [...OPERATIONS],
-            description: 'For finish.',
-          },
           version: {
             type: 'string',
             description:
@@ -322,11 +316,7 @@ async function onStatus(
   status.prUpdates = {
     ...updates,
     from: updates.unreadable === undefined ? where(updates.source) : 'unreadable settings',
-    // A fix is a commit first, which only stop-before lets through.
-    ...(updates.prUpdates !== 'ask' &&
-      !may.commit && { waitsOn: 'commits, which stop-before holds' }),
   };
-  status.mayCommit = may.commit;
   status.mayPush = may.push;
   status.mayOpenPr = may.pr;
   status.mayMerge = may.merge;
@@ -444,6 +434,7 @@ async function nudgeSet(
 export const register: Register = (on, options) => {
   state.gateOn = options.enabled !== false;
   state.stopBefore = stopBeforeOf(options.stopBefore);
+  state.stopBeforeRetired = retiredOf(options.stopBefore);
   state.prUpdates = prUpdatesOf(options.prUpdates);
   state.nudge = options.nudge !== false;
   state.unaskedNotice = options.unaskedNotice === true;

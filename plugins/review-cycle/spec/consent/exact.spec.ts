@@ -9,202 +9,36 @@ import {
   holdOf,
   isReply,
   mandateAfter,
-  mandateOf,
   stepsNamed,
   unreadOffer,
 } from '../../hooks/consent/exact';
-import { OFFER_STEPS, offerQuestion, type OfferStep } from '../../hooks/consent/offers';
+import {
+  OFFER_STEPS,
+  offerQuestion,
+  pushQuestion,
+  type OfferStep,
+} from '../../hooks/consent/offers';
 
 const grant = (part: Partial<Grant>): Grant => ({ ...NO_GRANT, ...part });
-const SHIP = { commit: true, push: 'push', pr: true } as const;
-
-describe('a request, read exactly', () => {
-  test.each<[string, Partial<Grant>]>([
-    ['commit', { commit: true }],
-    ['commit the changes', { commit: true }],
-    ['push', { push: 'push' }],
-    ['push it', { push: 'push' }],
-    ['ship it', SHIP],
-    ['open a pr', { pr: true }],
-    ['create the pull request', { pr: true }],
-    ['merge 316', { merge: true, mergeNamed: ['316'] }],
-    ['merge #316', { merge: true, mergeNamed: ['316'] }],
-    ['merge pr 316', { merge: true, mergeNamed: ['316'] }],
-    ['merge 41, 42 and 43', { merge: true, mergeNamed: ['41', '42', '43'] }],
-    ['merge Oakoss/Linesmith#53', { merge: true, mergeNamed: ['oakoss/linesmith#53'] }],
-    ['approve 12', { approve: true }],
-    ['release', { release: true }],
-    ['publish it', { release: true }],
-
-    ['push to main', { push: 'push', pushNamed: ['main'] }],
-    ['push it to feat/x', { push: 'push', pushNamed: ['feat/x'] }],
-    ['push to Main', { push: 'push', pushNamed: ['main'] }],
-    ['push to fix/no-cache', { push: 'push', pushNamed: ['fix/no-cache'] }],
-    ['push it to the wait-for-ci branch', { push: 'push', pushNamed: ['wait-for-ci'] }],
-    ['push to the staging branch', { push: 'push', pushNamed: ['staging'] }],
-    ['push it to origin', { push: 'push' }],
-    ['force push', { push: 'lease' }],
-    ['force-push it with a lease', { push: 'lease' }],
-    ['force push without a lease', { push: 'bare' }],
-    ['force push to main without a lease', { push: 'bare', pushNamed: ['main'] }],
-    ['push the v1 tag', { push: 'push', pushNamed: ['tag:v1'] }],
-    ['delete the branch', { push: 'push' }],
-
-    ['push the stack', { push: 'push' }],
-    ['force push the stack', { push: 'lease' }],
-    ['merge the stack', { mergeStack: ['stack'] }],
-    ['merge up to #42', { mergeStack: ['upto:42'] }],
-    ['merge stack #4', { mergeStack: ['stack:4'] }],
-
-    ['finish the rebase', { finish: ['rebase'] }],
-    ['continue the cherry-pick', { finish: ['cherry-pick'] }],
-
-    ['reply to the review', { comment: true }],
-    ['reply to the review threads on #12', { comment: true }],
-    ['reply to 424', { comment: true }],
-    ['Ok, lets reply to 424', { comment: true }],
-    ['reply to #424', { comment: true }],
-    ['reply to oakoss/claude-plugins#424', { comment: true }],
-
-    ['ship them', SHIP],
-    ['push both', { push: 'push' }],
-
-    ['merge it when it is ready', { autoMerge: true }],
-    ["merge 132 when it's ready", { autoMerge: true, readyNamed: ['132'] }],
-    ['merge it once ci passes', { autoMerge: true }],
-    ['release when the release pull request is ready', { readyRelease: true }],
-    ['release once main and the release PR are ready', { readyRelease: true, readyMain: true }],
-
-    ['commit and push', { commit: true, push: 'push' }],
-    ['push it and open a pr', { push: 'push', pr: true }],
-    ['merge 316, then release', { merge: true, mergeNamed: ['316'], release: true }],
-    [
-      'merge 46, and merge 62 once CI passes',
-      { merge: true, mergeNamed: ['46'], autoMerge: true, readyNamed: ['62'] },
-    ],
-    ["merge it when it's ready, then release it", { autoMerge: true, readyRelease: true }],
-    [
-      'merge 46 once CI passes and release it',
-      { autoMerge: true, readyNamed: ['46'], readyRelease: true },
-    ],
-    [
-      'merge 41 and 42 and then release it',
-      { merge: true, mergeNamed: ['41', '42'], release: true },
-    ],
-  ])('%s', (text, part) => {
-    expect(grantOf(text)).toEqual(grant(part));
-    expect(holdOf(text)).toBeNull();
-  });
-
+describe('only a yes grants', () => {
+  const offer = 'Done.\n\nPush `fix/x` to `origin`?';
   test.each([
-    'ok, lets ship them',
-    'Ok, lets ship it.',
+    'push it',
+    'ship it',
     'yes, ship it',
-    'please ship it',
-    'go ahead and ship it',
-    'you can ship it',
-    'ok, we can ship it',
-    'also ship it',
-    'and ship it',
-    'then ship it',
-    'well, ship it',
-    'hey ship it',
-    'please, ship it',
-    'ok, well, please ship it',
-    'ship it, please',
-    'ship it, now',
-    'ship it please',
-    'Looks good, ship it now!',
-    'ok,  let’s   ship it',
-  ])('%s: an agreeing word, a lead and a tail change nothing', (text) => {
-    expect(grantOf(text)).toEqual(grant(SHIP));
-  });
-
-  test.each([
-    'ship it tomorrow',
-    'ship it, later',
-    'ship it, please and thanks',
-    'lets, ship it',
-    'well ship it tomorrow',
-    'hey, can you ship it',
-    'file the bead then ship',
-    'merge 316 then start on cpl-12',
-    'push the tag',
-    'push first',
-    'can we merge 347?',
-    'push to npm',
-    'push it to tomorrow',
-    'merge 0',
-    'merge the first one',
-    'release 289',
-    'merge it when Bob approves',
-    'merge it when ready, then push, then release',
-    'merge it when ready and push it',
-    'merge 46 once CI passes and merge 47',
-    'merge it when ready and release 289',
-    'release when the release PR is ready, then merge it',
-    'release when the release PR is ready and push',
-    `push to ${'a/'.repeat(200)}x`,
-    'looks good',
-    'thanks',
-    'should I reply to 424?',
-    "I'll reply to 424 myself",
-    'reply to 424 later',
-    'reply to them',
-    '',
-  ])('%s: outside the vocabulary grants nothing', (text) => {
+    'merge 316',
+    'Ok, lets merge them',
+    'release',
+    'reply to the review',
+    'yes, push the tag',
+    'merge it when it is ready',
+  ])('%s grants nothing, whatever the answer offered', (text) => {
     expect(grantOf(text)).toEqual(NO_GRANT);
+    expect(grantOf(text, offer)).toEqual(NO_GRANT);
   });
-
-  test.each([
-    "don't push it",
-    'push it, but not yet',
-    'merge 316 later',
-    'no, ship it',
-    "don't reply to 424",
-  ])('%s: a hold word grants nothing', (text) => {
-    expect(grantOf(text)).toEqual(NO_GRANT);
-    expect(holdOf(text)).not.toBeNull();
-  });
-});
-
-describe('the pull request a merge names', () => {
-  const report = 'Shipped: https://github.com/oakoss/linesmith/pull/53\n\nAll checks pass.';
-
-  test('a bare number is the one pull request the answer links with it', () => {
-    expect(grantOf('merge 53', report).mergeNamed).toEqual(['oakoss/linesmith#53']);
-    expect(grantOf('merge 54', report).mergeNamed).toEqual(['54']);
-  });
-  test('a number two repositories hold, or one beside a named repository, matches no merge', () => {
-    expect(grantOf('merge 53', `${report}\nAlso oakoss/oakum#53.`).mergeNamed).toEqual(['?#53']);
-    expect(grantOf('merge linesmith#53 and 54').mergeNamed).toEqual(['linesmith#53', '?#54']);
-  });
-  test('"merge it" names the question\'s pull request before the closing\'s', () => {
-    expect(grantOf('merge it', '#12 and #13 are green.\nMerge #12?').mergeNamed).toEqual(['12']);
-    expect(grantOf('merge it', '#12 is green.').mergeNamed).toEqual(['12']);
-    expect(grantOf('merge it', '#12 and #13 are green.').mergeNamed).toEqual(['?']);
-    expect(grantOf('merge it', 'Done.').mergeNamed).toEqual([]);
-    expect(grantOf('merge it when ready', '#12 is green.').readyNamed).toEqual(['12']);
-  });
-  test('"merge both" picks the two pull requests offered, the question\'s first', () => {
-    const both = grant({ merge: true, mergeNamed: ['41', '42'] });
-    expect(grantOf('merge both', 'Say "merge #41", "merge #42", or "merge both".')).toEqual(both);
-    expect(grantOf('merge both', 'Fixes issue #9.\nMerge #41 and #42?')).toEqual(both);
-    expect(grantOf('merge both', 'Merge #41, #42 and #43?')).toEqual(NO_GRANT);
-    expect(grantOf('merge them', 'Merge #41, #42 and #43?').mergeNamed).toEqual(['41', '42', '43']);
-    expect(grantOf('merge them', '#41 is green.')).toEqual(NO_GRANT);
-  });
-  test('"merge them" or "merge it" answering a stack question merges that stack', () => {
-    const upTo = 'Both layers are green.\n\nMerge up to oakoss/oakum#402?';
-    expect(grantOf('Ok, lets merge them', upTo).mergeStack).toEqual(['upto:oakoss/oakum#402']);
-    expect(grantOf('merge it', upTo).mergeStack).toEqual(['upto:oakoss/oakum#402']);
-    expect(grantOf('merge all of them', 'Merge up to #42?').mergeStack).toEqual(['upto:42']);
-    expect(grantOf('merge them', 'Merge the stack?').mergeStack).toEqual(['stack']);
-    expect(grantOf('merge both', 'Merge up to #42?')).toEqual(NO_GRANT);
-    expect(grantOf('merge them', 'The stack is green.\nMerge up to #42? Or wait?')).toEqual(
-      NO_GRANT,
-    );
-    expect(grantOf('merge it', 'Merge up to #42?\n\nOr hold off.').mergeStack).toEqual([]);
+  test('a bare yes grants the offered question, and nothing without one', () => {
+    expect(grantOf('yes', offer)).toEqual(grant({ push: 'push', pushNamed: ['fix/x'] }));
+    expect(grantOf('yes', 'Done.')).toEqual(NO_GRANT);
   });
 });
 
@@ -222,7 +56,7 @@ const SAMPLES: Record<OfferStep, readonly [object, Partial<Grant>][]> = {
     [{ pulls: ['Oakoss/Linesmith#53'] }, { merge: true, mergeNamed: ['oakoss/linesmith#53'] }],
   ],
   release: [
-    [{ pulls: ['343'] }, { release: true }],
+    [{ pulls: ['343'] }, { merge: true, mergeNamed: ['343'], release: true }],
     [
       { version: 'review-cycle@0.39.0' },
       {
@@ -275,8 +109,6 @@ const SAMPLES: Record<OfferStep, readonly [object, Partial<Grant>][]> = {
   ],
   'push-pr': [[{ branch: 'feat/x' }, { push: 'push', pushNamed: ['feat/x'], pr: true }]],
   pr: [[{}, { pr: true }]],
-  commit: [[{ branch: 'feat/x' }, { commit: true }]],
-  finish: [[{ branch: 'feat/x', operation: 'rebase' }, { finish: ['rebase'] }]],
   delete: [[{ branch: 'feat/x' }, { push: 'push' }]],
   'force-push-bare': [[{ branch: 'main' }, { push: 'bare', pushNamed: ['main'] }]],
   'stack-push': [[{}, { push: 'lease' }]],
@@ -359,11 +191,41 @@ describe("a yes to the offer tool's question", () => {
     );
   });
 
+  test('a yes to a push question naming several refs covers every one, at its force', () => {
+    for (const [level, targets, question] of [
+      ['push', [{ branch: 'feat/a+b' }], 'Push to `feat/a+b`?'],
+      ['lease', [{ branch: 'feat/a+b' }], 'Force-push `feat/a+b` with a lease?'],
+      ['push', [{ branch: 'Main' }, { tag: 'v1' }], 'Push `Main` and the `v1` tag?'],
+      ['lease', [{ tag: 'v1' }], 'Force-push the `v1` tag with a lease?'],
+      [
+        'bare',
+        [{ branch: 'main' }, { tag: 'v1' }, { tag: 'v2' }],
+        'Force-push `main`, the `v1` tag and the `v2` tag without a lease?',
+      ],
+    ] as const) {
+      expect(pushQuestion(targets, level)).toBe(question);
+      expect(grantOf('yes', `Done.\n\n${question}`)).toEqual(
+        grant({
+          push: level,
+          pushNamed: targets.map((t) => ('tag' in t ? `tag:${t.tag}` : t.branch.toLowerCase())),
+        }),
+      );
+    }
+    for (const near of [
+      'Push `main` and the `v1` tags?',
+      'Push `main` and `v1` tag?',
+      'Force-push the `v1` tag with lease?',
+      'Push the v1 tag?',
+      'Push `main` or the `v1` tag?',
+      'Push `main`, or the `v1` tag?',
+    ]) {
+      expect(grantOf('yes', `Done.\n\n${near}`)).toEqual(NO_GRANT);
+    }
+  });
+
   test('a yes to any other question grants nothing, and says why', () => {
     const answer = 'All green.\n\nWant me to push and open the PR?';
     expect(grantOf('yes', answer)).toEqual(NO_GRANT);
-    // Only a forced tag push without a lease has a question of its own.
-    expect(grantOf('yes', 'Done.\n\nForce-push the `v1` tag with a lease?')).toEqual(NO_GRANT);
     expect(unreadOffer('yes', answer)).toEqual({
       why: expect.stringContaining('"Want me to push and open the PR?"') as string,
       steps: ['push', 'pr'],
@@ -406,13 +268,10 @@ describe('a release by hand', () => {
     pushNamed: ['tag:v0.25.0'],
   });
 
-  test.each(['yes', 'ok, lets release it', 'yes, lets release them', 'release them', 'publish it'])(
-    '%j to a question naming versions covers each tag and the release',
-    (answer) => {
-      expect(grantOf(answer, `Tags are ready.\n\n${THREE}`)).toEqual(all);
-      expect(grantOf(answer, 'Release `v0.25.0`?')).toEqual(one);
-    },
-  );
+  test('a yes to a question naming versions covers each tag and the release', () => {
+    expect(grantOf('yes', `Tags are ready.\n\n${THREE}`)).toEqual(all);
+    expect(grantOf('yes', 'Release `v0.25.0`?')).toEqual(one);
+  });
 
   test('a release naming nothing is never narrowed by one naming versions', () => {
     const v1 = grant({ release: true, releaseNamed: ['v1'] });
@@ -424,21 +283,10 @@ describe('a release by hand', () => {
     expect(combine(v1, NO_GRANT).releaseNamed).toEqual(['v1']);
   });
 
-  test('a release asked with no versions offered names no tag', () => {
-    const bare = grant({ release: true });
-    expect(grantOf('release it', 'The version pull request is green.')).toEqual(bare);
-    expect(grantOf('release it', 'Release #343?')).toEqual(bare);
-    expect(grantOf('yes', 'Release #343?')).toEqual(bare);
-    expect(grantOf('release them', 'Merge #41 and #42?')).toEqual(bare);
-    // Named in prose, not asked: the question is what a release names.
-    expect(grantOf('release it', 'I tagged `v0.25.0` locally.')).toEqual(bare);
-    // Asked earlier in the answer, or not alone in its paragraph, as for a yes.
-    for (const answer of ['release it', 'release them']) {
-      const earlier = 'Release `v0.25.0`?\n\nThat is done; the version pull request is green.';
-      expect(grantOf(answer, earlier), answer).toEqual(bare);
-      expect(grantOf(answer, 'Summary.\nRelease `v0.25.0`?'), answer).toEqual(bare);
-      expect(grantOf(answer, 'If CI passes:\n\nRelease `v0.25.0`?'), answer).toEqual(bare);
-    }
+  test('a yes to a release question naming a pull request merges that one and names no tag', () => {
+    expect(grantOf('yes', 'Release #343?')).toEqual(
+      grant({ merge: true, mergeNamed: ['343'], release: true }),
+    );
   });
 
   test('a no to a release question holds the release, not every push', () => {
@@ -448,22 +296,6 @@ describe('a release by hand', () => {
       how: 'declined',
     });
     expect(holdOf('no', 'Push the `v0.25.0` tag?')).toEqual({ step: 'push', how: 'declined' });
-  });
-
-  test('a release joined to a merge once ready waits with it, tags and all', () => {
-    const standing = grant({ autoMerge: true, readyNamed: ['116'], readyRelease: true });
-    for (const before of ['', 'Release `v1`?', THREE]) {
-      expect(grantOf('merge 116 when ready and release it', before), before).toEqual(standing);
-    }
-  });
-
-  test('"push the tag" is the one tag just asked about', () => {
-    const tag = grant({ push: 'push', pushNamed: ['tag:pr-kit@0.6.1'] });
-    const asked = 'Push the `pr-kit@0.6.1` tag?';
-    for (const answer of ['push the tag', 'Yes, push the tag', 'ok, lets push that tag', 'yes']) {
-      expect(grantOf(answer, asked), answer).toEqual(tag);
-      expect(holdOf(answer, asked), answer).toBeNull();
-    }
   });
 
   test.each([
@@ -607,25 +439,23 @@ describe('holds', () => {
   });
 });
 
+const command = (args: string) => ({ name: 'pr-kit:do-epic', args });
+
 describe('an epic job', () => {
   test.each([
-    ['do epic cpl-12', 'cpl-12'],
-    ['Ok, lets run the epic CPL-12 as drafts.', 'CPL-12'],
-    ['/pr-kit:do-epic cpl-x1y2.3', 'cpl-x1y2.3'],
-    ['/do-epic cpl-12', 'cpl-12'],
-  ])('%s', (text, epic) => expect(mandateOf(text)).toBe(epic));
-
-  test.each([
-    "don't do epic cpl-12 yet",
-    'do epic cpl-12 after lunch',
-    'what does do epic cpl-12 do?',
-  ])('%s starts none', (text) => expect(mandateOf(text)).toBeNull());
-
-  test('a hold ends the job; anything else leaves it running', () => {
+    ['cpl-12', 'cpl-12'],
+    ['CPL-12 as drafts', 'CPL-12'],
+    ['#cpl-x1y2.3', 'cpl-x1y2.3'],
+  ])('the typed command with %j starts one', (args, epic) => {
+    expect(mandateAfter(null, command(args), true)).toEqual({ epic });
+  });
+  test.each(['', 'the parser', 'after lunch'])('%j names no epic and starts none', (args) => {
+    expect(mandateAfter({ epic: 'cpl-12' }, command(args), true)).toBeNull();
+  });
+  test('another command or a message starting a turn ends it; a queued one does not', () => {
     const job = { epic: 'cpl-12' };
-    expect(mandateAfter(job, 'not yet')).toBeNull();
-    expect(mandateAfter(job, 'fix the test')).toEqual(job);
-    expect(mandateAfter(job, 'no worries, rename the helper')).toEqual(job);
-    expect(mandateAfter(job, 'do epic cpl-13')).toEqual({ epic: 'cpl-13' });
+    expect(mandateAfter(job, undefined, true)).toBeNull();
+    expect(mandateAfter(job, { name: 'review-cycle:review', args: '' }, true)).toBeNull();
+    expect(mandateAfter(job, undefined, false)).toEqual(job);
   });
 });

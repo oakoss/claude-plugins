@@ -19,7 +19,7 @@ test('under a job the review never stops to ask', () => {
     "Findings held at the ceiling are deferred at Phase 6's exit with the reason `held at the ceiling`, so Phase 9 records them, and the clean result commits.",
   );
   expect(one).toContain(
-    "Shelve the bead instead of committing, its held findings still deferred, when those findings fall in an area an earlier iteration also fixed or came mostly from this cycle's fixes, when Phase 8 leaves paths uncovered or finds the target contaminated, or when `mayCommit` is false: leave the tree for the job to set aside, and end the summary with `Final state: shelved (<why>)`.",
+    "Shelve the bead instead of committing, its held findings still deferred, when those findings fall in an area an earlier iteration also fixed or came mostly from this cycle's fixes, or when Phase 8 leaves paths uncovered or finds the target contaminated: leave the tree for the job to set aside, and end the summary with `Final state: shelved (<why>)`.",
   );
   expect(phase(text, 4, 'Aggregate').join('\n')).toContain(
     "needs the user's decision, except under a job (Phase 1): stop here,",

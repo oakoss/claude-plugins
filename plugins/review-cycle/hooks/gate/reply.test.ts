@@ -178,13 +178,6 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(0);
   });
 
-  test('"reply to 109" asks for the reply', async ($, on) => {
-    const w = fakeWorld(on, { git: github109() });
-    await say($, 'Ok, lets reply to 109');
-    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
-    expect(posts(w)).toBe(1);
-  });
-
   test('a refused reply the message named is kept as a miss', async ($, on) => {
     fakeWorld(on, { git: github109() });
     await say($, 'should we reply to them?');
@@ -202,14 +195,6 @@ describe('the reply tools', () => {
     expect(await replied($, { replies: [FIXED], preview: true })).toContain('"outcome":"refused"');
     const r = (await $.tool.call({ tool: 'mcp__review-cycle__misses' })) as { result: string };
     expect(JSON.parse(r.result).misses).toEqual([]);
-  });
-
-  test('a request queued after the one that asked keeps the reply asked for', async ($, on) => {
-    const w = fakeWorld(on, { git: github109(threadAnswer({ starter: 'User' })) });
-    await say($, 'reply to the review');
-    await queue($, 'also fix the tests');
-    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
-    expect(posts(w)).toBe(1);
   });
 
   test('push and reply posts unasked on a bot thread of your own pull request, without resolving, and says so', async ($, on) => {
@@ -243,25 +228,6 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(0);
   });
 
-  test('a declined reply stays held across later messages, until the user asks for one', async ($, on) => {
-    const w = fakeWorld(on, {
-      settings: { local: updating('push, reply and resolve') },
-      git: github109(),
-    });
-    await say($, "don't reply yet");
-    expect(await replied($, { replies: [FIXED] })).toContain('the user held off replying');
-    await say($, 'fix the tests');
-    expect(await replied($, { replies: [FIXED] })).toContain('the user held off replying');
-    expect(posts(w)).toBe(0);
-    await say($, 'ok, reply to the review now');
-    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied and resolved"');
-    await say($, 'fix the lint');
-    // The request lifted the hold, so the setting runs again.
-    expect(await replied($, { replies: [{ ...FIXED, thread: 'PRRT_2' }] })).toContain(
-      '"outcome":"replied and resolved"',
-    );
-  });
-
   test('a passing mention of a merge holds no reply, then or later', async ($, on) => {
     const w = fakeWorld(on, {
       settings: { local: updating('push, reply and resolve') },
@@ -274,16 +240,6 @@ describe('the reply tools', () => {
       '"outcome":"replied and resolved"',
     );
     expect([posts(w), resolves(w)]).toEqual([2, 2]);
-  });
-
-  test('a declined push still holds a reply', async ($, on) => {
-    const w = fakeWorld(on, {
-      settings: { local: updating('push, reply and resolve') },
-      git: github109(),
-    });
-    await say($, "don't push yet");
-    expect(await replied($, { replies: [FIXED] })).toContain('the user held off replying');
-    expect(posts(w)).toBe(0);
   });
 
   test('a mention of the review comments holds nothing', async ($, on) => {

@@ -1,15 +1,8 @@
 // What a typed message says to the gate, read once against the answer it
-// follows, and how it moves the consent of the turn it starts or joins.
+// follows, and the consent of the turn it starts.
 
-import {
-  combine,
-  joinPointed,
-  pointedBy,
-  type Grant,
-  type Pointed,
-  type UnreadOffer,
-} from './consent';
-import { dropsGrant, endsReady, grantOf, holdOf, unreadOffer } from './exact';
+import { NOTHING_POINTED, type Grant, type Pointed, type UnreadOffer } from './consent';
+import { grantOf, unreadOffer } from './exact';
 import type { Hold } from './hold';
 
 export type MessageReading = Readonly<{
@@ -29,16 +22,17 @@ const PASTED =
   /(?<=^|\n)<pasted_content id="([0-9a-f]{4})">\n[\s\S]*?\n<\/pasted_content id="\1">(?=\n|$)/g;
 export const ownWords = (text: string): string => text.replaceAll(PASTED, '');
 
+// Only a bare yes to the offered question grants; nothing else typed holds,
+// points or takes back.
 export function readMessage(text: string, before: string): MessageReading {
-  const grant = grantOf(text, before);
   return {
     text,
-    grant,
-    hold: holdOf(text, before),
+    grant: grantOf(text, before),
+    hold: null,
     unread: unreadOffer(text, before),
-    pointed: pointedBy(text, before, grant),
-    drops: dropsGrant(text, before),
-    ends: endsReady(text, before),
+    pointed: NOTHING_POINTED,
+    drops: false,
+    ends: false,
   };
 }
 
@@ -55,15 +49,4 @@ export type Consent = {
 
 export function consentOf(r: MessageReading): Consent {
   return { grant: r.grant, unread: r.unread, said: r.text, pointed: r.pointed };
-}
-
-export function consentJoined(current: Consent, r: MessageReading): Consent {
-  // A retraction takes the reason with the yes it explained.
-  if (r.drops) return { ...consentOf(r), unread: null };
-  return {
-    grant: combine(current.grant, r.grant),
-    unread: current.unread ?? r.unread,
-    said: null,
-    pointed: joinPointed(current.pointed, r.pointed),
-  };
 }

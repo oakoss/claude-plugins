@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   contextOf,
   denied,
@@ -11,7 +13,6 @@ import {
   ran,
   remoteSide,
   review,
-  say,
   stops,
   type Run,
   type World,
@@ -77,7 +78,7 @@ describe('a push publishes only what a reviewer saw', () => {
   test('a committed file no reviewer saw refuses the push, naming it', async ($, on) => {
     const w = branch(on);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'it publishes content no reviewer saw (fix/x: never reviewed: b.ts)')).toBe(
       true,
@@ -88,14 +89,14 @@ describe('a push publishes only what a reviewer saw', () => {
     const w = branch(on);
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('content edited after its review refuses', async ($, on) => {
     const w = branch(on);
     await review($);
     commit(w, { 'a.ts': 'one', 'b.ts': 'changed' });
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(
       denied(await bash($, 'git push origin fix/x'), 'edited after the last review: b.ts'),
     ).toBe(true);
@@ -106,14 +107,14 @@ describe('a push publishes only what a reviewer saw', () => {
       old: { 'a.ts': 'one', 'b.ts': 'new' },
     });
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test("upstream's work a fork's own main lacks is not the branch's", async ($, on) => {
     const w = branch(on, { copies: [BASE, UPSTREAM] });
     await review($);
     commit(w, { 'a.ts': 'one', 'b.ts': 'new', 'u.ts': 'upstream' });
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('a dry run that fails refuses: the gate cannot see what it publishes', async ($, on) => {
@@ -121,7 +122,7 @@ describe('a push publishes only what a reviewer saw', () => {
       on,
       pushing({ settings: { local: stops('merge') }, git: remoteSide({ 'origin fix/x': 'fail' }) }),
     );
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'git push origin fix/x'), 'cannot check that a reviewer saw')).toBe(
       true,
     );
@@ -153,7 +154,7 @@ describe('commit first, then review the branch', () => {
   test('work committed with no review is refused at push, and a review of the clean tree clears it', async ($, on) => {
     const w = branch(on);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: b.ts')).toBe(true);
     await review($);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
@@ -238,7 +239,7 @@ describe('where a review shows the branch from', () => {
     await review($, { during: () => (fetched = true) });
     fetched = false;
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('a review whose base git could not read as it started does not count', async ($, on) => {
@@ -274,7 +275,7 @@ describe('what a push carries besides content', () => {
     const w = branch(on, { extra: subjects('fixup! feat: add b\nfeat: add b\n') });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'fixup commits not yet folded in (fix/x: 1 (fixup! feat: add b))')).toBe(true);
     expect(denied(r, 'GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>')).toBe(true);
@@ -290,7 +291,7 @@ describe('what a push carries besides content', () => {
       const w = branch(on, { extra: subjects(`${subject}\nfeat: add b\n`) });
       await review($);
       commit(w);
-      await say($, 'push it');
+      await asked($, ASK.push);
       expect(denied(await bash($, 'git push origin fix/x'), 'fixup commits not yet folded')).toBe(
         true,
       );
@@ -300,7 +301,7 @@ describe('what a push carries besides content', () => {
     const w = branch(on, { extra: subjects('docs: explain fixup! commits\n') });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('a git log that fails refuses as a git failure', async ($, on) => {
@@ -310,7 +311,7 @@ describe('what a push carries besides content', () => {
     });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'git push origin fix/x'), 'git log: fatal: bad')).toBe(true);
   });
   test(`a push of exactly ${LARGE_PUSH} files has no split note`, async ($, on) => {
@@ -318,7 +319,7 @@ describe('what a push carries besides content', () => {
     w.work = Object.fromEntries(Array.from({ length: LARGE_PUSH }, (_, i) => [`f${i}.ts`, 'new']));
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), 'changed files')).toBe(false);
@@ -331,7 +332,7 @@ describe('what a push carries besides content', () => {
     w.work = many;
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), `publishes ${LARGE_PUSH + 1} changed files`)).toBe(true);
@@ -340,7 +341,7 @@ describe('what a push carries besides content', () => {
     const w = branch(on);
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), 'changed files')).toBe(false);
@@ -352,14 +353,14 @@ describe('what a push publishes when the default branch gives no base', () => {
     const w = branch(on, { extra: empty, base: {} });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('the first push to an empty remote refuses a file no reviewer saw', async ($, on) => {
     const w = branch(on, { extra: empty });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: a.ts')).toBe(true);
   });
   test('with no history shared with the default branch, every file it holds counts', async ($, on) => {
@@ -367,7 +368,7 @@ describe('what a push publishes when the default branch gives no base', () => {
       extra: (a) => (a.startsWith('git merge-base ') ? { exitCode: 1, stdout: '' } : null),
     });
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: a.ts, b.ts')).toBe(true);
     // A review there shows everything the tip holds too, so it covers the push.
     await review($);
@@ -380,7 +381,7 @@ describe('what a push publishes when the default branch gives no base', () => {
     });
     await review($);
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'git failed (fix/x: git merge-base: fatal: bad object x)')).toBe(true);
     expect(denied(r, 'Push again once git answers')).toBe(true);
@@ -396,7 +397,7 @@ describe('what a push publishes when the default branch gives no base', () => {
           ? { exitCode: 128, stderr: 'fatal: bad tree' }
           : (inner?.(a) ?? null)
     )(w.git);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'could not compare 1 reviewed tree(s)')).toBe(true);
     expect(denied(r, '/review-cycle:review')).toBe(false);
@@ -412,7 +413,7 @@ describe('a stack push publishes only what a reviewer saw', () => {
   test('a layer holding a file no reviewer saw refuses, naming it', async ($, hook) => {
     const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
     commit(w);
-    await say($, 'force push it');
+    await asked($, ASK.stackLease);
     expect(
       denied(
         await bash($, 'gh stack push'),
@@ -424,7 +425,7 @@ describe('a stack push publishes only what a reviewer saw', () => {
     const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
     await review($);
     commit(w);
-    await say($, 'force push it');
+    await asked($, ASK.stackLease);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
     const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as { result: string };
     expect(JSON.parse(s.result).roundsSinceCommit).toBe(0);
@@ -432,7 +433,7 @@ describe('a stack push publishes only what a reviewer saw', () => {
   test('a branch in no stack publishes nothing for the check', async ($, hook) => {
     const w = branch(hook, { extra: onStack('other'), files, settings: 'push' });
     commit(w);
-    await say($, 'force push it');
+    await asked($, ASK.stackLease);
     const r = await bash($, 'gh stack push');
     expect(denied(r, 'no reviewer saw')).toBe(false);
     expect(denied(r, 'cannot check that a reviewer saw')).toBe(false);
@@ -459,7 +460,7 @@ describe('gh stack link publishes only what a reviewer saw', () => {
   test('the remote is the one the first named branch pushes to', async ($, on) => {
     const w = branch(on, { extra: remotes(() => true), settings: 'never stop' });
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(denied(await bash($, 'gh stack link feat/a'), 'feat/a: never reviewed: b.ts')).toBe(
       true,
     );
@@ -467,7 +468,7 @@ describe('gh stack link publishes only what a reviewer saw', () => {
   test('a name with no local branch is linked by its pull request, not pushed', async ($, on) => {
     const w = branch(on, { extra: remotes((b) => b !== 'teammate/x'), settings: 'never stop' });
     commit(w);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await bash($, 'gh stack link teammate/x');
     expect(denied(r, 'git failed')).toBe(false);
     expect(denied(r, 'no reviewer saw')).toBe(false);

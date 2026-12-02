@@ -9,6 +9,7 @@ import {
   github,
   keptRecord,
   pushing,
+  queue,
   ran,
   reloadInto,
   remoteSide,
@@ -73,12 +74,21 @@ describe('the question dialog', () => {
 
 const pushRan = async ($: any) => ran(await bash($, 'git push origin fix/x'));
 
-describe('an epic mandate', () => {
-  const START = 'ok, lets do epic cpl-czgp';
+// The typed slash command, as prompt.submit carries it.
+async function doEpic($: any, args = 'cpl-czgp', kind = 'composer', turnId?: string) {
+  await $.prompt.submit({
+    text: `/pr-kit:do-epic ${args}`,
+    origin: { kind },
+    wait: false,
+    command: { name: 'pr-kit:do-epic', args },
+    ...(turnId === undefined ? {} : { turnId }),
+  });
+}
 
-  test('"do epic <id>" lets pushes and pull requests run, never a merge', async ($, on) => {
+describe('an epic mandate', () => {
+  test('the typed /pr-kit:do-epic lets pushes and pull requests run, never a merge', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START);
+    await doEpic($);
     expect(await pushRan($)).toBe(true);
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
     expect(denied(await bash($, 'gh pr merge 5 --squash'), 'merge')).toBe(true);
@@ -89,7 +99,7 @@ describe('an epic mandate', () => {
   test("the session's end ends it", async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
     on('session.end', () => ({ sessionId: 's' }));
-    await say($, START);
+    await doEpic($);
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await say($, 'start on the parser');
     expect(await pushRan($)).toBe(false);
@@ -109,84 +119,59 @@ describe('an epic mandate', () => {
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.mandate).toBeNull();
   });
-  test('it lasts past a message that does not touch it', async ($, on) => {
+  test('the same words typed as prose start nothing', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START);
-    await say($, 'how is the parser coming along?');
-    expect(await pushRan($)).toBe(true);
-  });
-  test('a hold ends it, and it stays ended', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START);
-    await say($, 'hold off on pushing for now');
-    expect(denied(await bash($, 'git push origin fix/x'), 'held off')).toBe(true);
-    // "push it" lifts the hold for itself; the job does not come back.
-    await say($, 'push it');
-    expect(await pushRan($)).toBe(true);
-    await say($, 'how is the parser coming along?');
-    expect(await pushRan($)).toBe(false);
-  });
-  test('a start that holds, declines or waits starts nothing', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
-    for (const text of ["don't do epic cpl-czgp yet", 'do epic cpl-czgp after lunch']) {
+    for (const text of ['do epic cpl-czgp', '/pr-kit:do-epic cpl-czgp']) {
       await say($, text);
       expect(await pushRan($)).toBe(false);
     }
   });
-  test('a decline of the offer it answers starts none', async ($, on) => {
+  test('a message queued into the running turn leaves it running', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await endTurn($, 'answer', 'Push it?');
-    await say($, 'Not yet. Do epic cpl-czgp.');
-    await say($, 'push it');
+    await doEpic($);
+    await queue($, "hold off, don't push yet");
     expect(await pushRan($)).toBe(true);
+  });
+  test('the next message that starts a turn ends it', async ($, on) => {
+    fakeWorld(on, pushing({ git: remoteSide({}) }));
+    await doEpic($);
     await say($, 'how is the parser coming along?');
     expect(await pushRan($)).toBe(false);
   });
-  test('a hold on any step ends it, a merge mentioned beside a stop included', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START);
-    await say($, 'did the merge of 41 go through?');
-    await say($, 'push it');
-    expect(await pushRan($)).toBe(true);
-    await say($, 'how is the parser coming along?');
+  test('an id that is not an epic id starts none, and the agent is told', async ($, on) => {
+    const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
+    await doEpic($, 'the parser');
     expect(await pushRan($)).toBe(false);
-    await say($, START);
-    await say($, 'Stop the epic. Do not merge anything.');
-    await say($, 'push it');
-    await say($, 'how is the parser coming along?');
-    expect(await pushRan($)).toBe(false);
-  });
-  test('a retraction ends it', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START);
-    await say($, 'stop the epic');
-    expect(await pushRan($)).toBe(false);
+    expect((w.contexts ?? []).join('\n')).toContain('"the parser", which is not an epic id');
+    w.contexts = [];
+    await doEpic($);
+    expect(w.contexts.join('\n')).not.toContain('not an epic id');
   });
   test('the Agent SDK starts one, and the agent is told why a step ran', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, START, 'sdk');
+    await doEpic($, 'cpl-czgp as drafts', 'sdk');
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
-    expect(contextOf(r).join('\n')).toContain('raised by the user\'s "do epic" request');
+    expect(contextOf(r).join('\n')).toContain('raised by the user\'s typed "/pr-kit:do-epic"');
   });
   test('a prompt no person typed neither starts nor ends it', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await say($, 'do epic cpl-czgp', 'task-notification');
+    await doEpic($, 'cpl-czgp', 'task-notification');
     expect(await pushRan($)).toBe(false);
-    await say($, START);
+    await doEpic($);
     await say($, 'hold off on pushing', 'task-notification');
     expect(await pushRan($)).toBe(true);
   });
   test('a push to the default branch still asks', async ($, on) => {
     const main = { 'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'] };
     fakeWorld(on, pushing({ git: remoteSide(main) }));
-    await say($, START);
+    await doEpic($);
     const r = await bash($, 'git push origin main');
     expect(denied(r, 'it pushes to `main`, the default branch.')).toBe(true);
   });
   test('a setting that stops later stands', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('release') }, git: remoteSide({}) }));
-    await say($, START);
+    await doEpic($);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore).toMatchObject({ stopBefore: 'release', source: 'local' });
   });
@@ -278,14 +263,6 @@ describe('the offer tool', () => {
     }
   });
 
-  test('"ok, lets release them" to that question covers the same', async ($, on) => {
-    fakeWorld(on, byHand());
-    await endTurn($, 'answer', await offered($, { step: 'release', versions: VERSIONS }));
-    await say($, 'ok, lets release them');
-    expect(ran(await bash($, 'git push origin pr-kit@0.6.1'))).toBe(true);
-    expect(ran(await bash($, 'gh release create pr-watch@0.9.0'))).toBe(true);
-  });
-
   test('a yes to one version’s question pushes that tag alone, and releases', async ($, on) => {
     fakeWorld(on, byHand());
     await endTurn($, 'answer', await offered($, { step: 'release', version: 'pr-kit@0.6.1' }));
@@ -333,13 +310,6 @@ describe('the offer tool', () => {
     expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
   });
 
-  test('a setting that frees releases does not hold one to the versions named', async ($, on) => {
-    fakeWorld(on, { ...byHand(), settings: { local: stops('never stop') } });
-    await endTurn($, 'answer', await offered($, { step: 'release', version: 'pr-kit@0.6.1' }));
-    await say($, 'yes');
-    expect(ran(await bash($, 'gh release create pr-watch@0.9.0'))).toBe(true);
-  });
-
   test('a release that names no version still covers any', async ($, on) => {
     fakeWorld(on, byHand());
     await endTurn($, 'answer', await offered($, { step: 'release', pulls: ['343'] }));
@@ -348,7 +318,7 @@ describe('the offer tool', () => {
     expect(ran(await bash($, 'gh release create "$TAG"'))).toBe(true);
   });
 
-  test('a tag push nobody asked for is refused with the tag’s own question, and "yes, push the tag" answers it', async ($, on) => {
+  test('a tag push nobody asked for is refused with the tag’s own question, and a yes answers it', async ($, on) => {
     fakeWorld(on, byHand());
     await say($, 'fix the parser');
     const command = 'git push --no-follow-tags origin pr-kit@0.6.1';
@@ -358,7 +328,7 @@ describe('the offer tool', () => {
     const question = await offered($, { step: 'push-tag', version: 'pr-kit@0.6.1' });
     expect(question).toBe('Push the `pr-kit@0.6.1` tag?');
     await endTurn($, 'answer', question);
-    await say($, 'Yes, push the tag');
+    await say($, 'yes');
     expect(ran(await bash($, command))).toBe(true);
     // The tag alone: its release is still to ask.
     expect(denied(await bash($, 'gh release create pr-kit@0.6.1'), 'so nothing ran')).toBe(true);
