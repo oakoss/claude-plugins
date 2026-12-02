@@ -2,12 +2,12 @@
 // from git comes through a `Git` runner and the setting through `ladderOf`,
 // which bash.ts passes in.
 
-import { firstLine, messageOf, type Git } from '../base/git';
+import { messageOf, type Git } from '../base/git';
+import { pushTargets } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
 import { covers, type Grant, type UnreadOffer } from '../consent/consent';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from '../consent/pr-updates';
-import { CONFIG_PATH, pushesToDefaultOf } from '../review/witness';
 import {
   askThem,
   notAsked,
@@ -20,14 +20,11 @@ import {
   coveredRefusal,
   neededFor,
   offerThem,
-  parseDryRun,
   pushOutcome,
   refusedTail,
   unasked,
   unnamedTarget,
   type Blocker,
-  type DefaultBranch,
-  type DryRunRef,
   type Needed,
   type Needs,
 } from './push-verdict';
@@ -54,19 +51,6 @@ export const LEASE = '`--force-with-lease --force-if-includes`';
 // answers.
 export type PushConsent = () => Readonly<{ unread: UnreadOffer | null; shown: string }>;
 
-// Git's own credential prompt fails instead of waiting, so the push asks.
-const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0' };
-// Also after the push's options, to beat a -q or --verify; the leading
-// --dry-run is the one no option value can swallow. Measured on git 2.56.
-// A submodule push runs that submodule's hooks, which --no-verify misses.
-const DRY_RUN = [
-  '--dry-run',
-  '--porcelain',
-  '--no-verify',
-  '--no-quiet',
-  '--recurse-submodules=no',
-];
-
 const DELETES = 'it deletes a remote branch';
 
 // Why a push asks whatever the setting, or null. Off the ladder: a push that
@@ -86,111 +70,6 @@ async function alwaysAsks(git: Git, top: string, spec: PushSpec): Promise<string
     return `a dry run of it, which shows what it would push, failed (${targets.failed})`;
   }
   return askingReason(targets.refs, targets.defaults);
-}
-
-export type PushTargets = {
-  refs: DryRunRef[];
-  defaults: Map<string, DefaultBranch>;
-  failed: string | null;
-};
-
-// What `ls-remote --symref` leaves when it answers with no HEAD: an empty
-// remote does (measured on git 2.56.1, CPL-530).
-export const NO_DEFAULT_BRANCH = 'no default branch named';
-
-// One dry run per push judged, shared by every check that reads its targets.
-const targetsRead = new WeakMap<object, Promise<PushTargets>>();
-
-export function pushTargets(
-  git: Git,
-  top: string,
-  argv: NonNullable<PushSpec['argv']>,
-): Promise<PushTargets> {
-  const known = targetsRead.get(argv);
-  if (known !== undefined) return known;
-  const read = readPushTargets(git, top, argv);
-  targetsRead.set(argv, read);
-  return read;
-}
-
-// The refs a push updates, from a dry run with git's own push config applied,
-// and the default branch of each remote it goes to. A dry run that fails
-// still lists the refs it would update: one ref rejected does not stop the rest.
-async function readPushTargets(
-  git: Git,
-  top: string,
-  argv: NonNullable<PushSpec['argv']>,
-): Promise<PushTargets> {
-  const { config, args, end } = argv;
-  const probe = ['--dry-run', ...args.slice(0, end), ...DRY_RUN, ...args.slice(end)];
-  const dry = await git(['git', ...config, 'push', ...probe], { cwd: top, env: NO_PROMPT });
-  const failed = dry.exitCode === 0 ? null : firstLine(dry.stderr) || `exit ${dry.exitCode}`;
-  const refs = parseDryRun(dry.stdout);
-  const defaults = new Map<string, DefaultBranch>();
-  for (const url of new Set(refs.map((r) => r.url))) {
-    const head = await git(['git', 'ls-remote', '--symref', url, 'HEAD'], {
-      cwd: top,
-      env: NO_PROMPT,
-    });
-    const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head.stdout)?.[1];
-    if (head.exitCode === 0 && branch !== undefined) {
-      // SHA-1 and SHA-256 repositories name objects in 40 or 64 hex digits.
-      const tip = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(head.stdout)?.[1] ?? null;
-      defaults.set(url, { branch, ...(await openedAt(git, top, tip)) });
-    } else defaults.set(url, { unreadable: firstLine(head.stderr) || NO_DEFAULT_BRANCH });
-  }
-  return { refs, defaults, failed };
-}
-
-// Whether the remote's default branch, at `tip`, opts in to pushes there
-// following the setting, and why not when its file could not be read. Read
-// from the remote's copy, never the pushed one, so the push that adds the
-// opt-in still asks. Every failure reads as off. A tip not fetched here and a
-// missing file both make `git show` say the path "does not exist" (measured
-// on git 2.56.1), so the tip is looked for first.
-async function openedAt(
-  git: Git,
-  top: string,
-  tip: string | null,
-): Promise<{ opened: boolean; optIn?: string }> {
-  if (tip === null) return { opened: false };
-  try {
-    const held = await git(['git', 'cat-file', '-e', `${tip}^{commit}`], {
-      cwd: top,
-      env: { GIT_NO_LAZY_FETCH: '1' },
-    });
-    if (held.exitCode !== 0) {
-      return {
-        opened: false,
-        optIn: `this clone has not fetched the remote's default branch at ${tip.slice(0, 7)}, so the gate could not check it for a \`pushToDefaultBranch\` opt-in: run \`git fetch\` first`,
-      };
-    }
-    const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], {
-      cwd: top,
-      env: { GIT_NO_LAZY_FETCH: '1', ...NO_PROMPT },
-    });
-    if (r.exitCode !== 0) {
-      // git words a path absent from the tree two ways, by whether it is on disk.
-      return /does not exist|exists on disk, but not in/.test(r.stderr)
-        ? { opened: false }
-        : {
-            opened: false,
-            optIn: `its \`${CONFIG_PATH}\` could not be read (${firstLine(r.stderr)})`,
-          };
-    }
-    const on = pushesToDefaultOf(r.stdout);
-    return on === null
-      ? {
-          opened: false,
-          optIn: `its \`${CONFIG_PATH}\` is not valid JSON, so its \`pushToDefaultBranch\` was not read`,
-        }
-      : { opened: on };
-  } catch (error) {
-    return {
-      opened: false,
-      optIn: `its \`${CONFIG_PATH}\` could not be read (${messageOf(error)})`,
-    };
-  }
 }
 
 // No answer covers a push whose targets a step before it can change.

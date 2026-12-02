@@ -1,15 +1,9 @@
 import type { HookFor } from 'claude-code';
 
 import { gitOf, type $, type Input } from '../base/engine';
-import {
-  coverageOf,
-  messageOf,
-  reviewablePaths,
-  reviewBase,
-  worktreeTree,
-  type Coverage,
-} from '../base/git';
+import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { explain, state } from '../state/gate-state';
+import { coverageOf, type Coverage } from './coverage-git';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
 import { uncoveredOf } from './witness';
 

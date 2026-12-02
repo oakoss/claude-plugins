@@ -1,10 +1,10 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
 import { headOf, messageOf } from '../base/git';
+import { EMPTY_TREE } from '../base/repo-config';
 import { state } from '../state/gate-state';
 import { keep } from '../state/keep';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
 import { summaryText } from './summary';
-import { EMPTY_TREE } from './witness';
 
 export async function registerSummary($: $): Promise<void> {
   try {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import { parseDryRun, type DefaultBranch } from '../../hooks/base/push-targets';
 import { readCommand } from '../../hooks/base/shell/command';
 import type { PushSpec } from '../../hooks/base/shell/git-args';
 import { NO_GRANT, type PushLevel } from '../../hooks/consent/consent';
@@ -8,12 +9,10 @@ import {
   coveredRefusal,
   neededFor,
   refusedTail,
-  parseDryRun,
   namesTag,
   pushOutcome,
   unasked,
   unnamedTarget,
-  type DefaultBranch,
 } from '../../hooks/gate/push-verdict';
 
 function specOf(command: string): PushSpec {

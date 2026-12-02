@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
-  coverageOf,
   headOf,
   repoAt,
   reviewablePaths,
@@ -14,7 +13,8 @@ import {
   worktreeTree,
   type Git,
 } from '../../hooks/base/git';
-import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/review/witness';
+import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/base/repo-config';
+import { coverageOf } from '../../hooks/review/coverage-git';
 
 // Real git in a scratch repository, so the trees and paths the gate compares
 // are git's own. The user's config and global ignore file are kept out, and

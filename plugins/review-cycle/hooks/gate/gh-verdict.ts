@@ -4,6 +4,7 @@
 
 import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
+import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep, type UnreadOffer } from '../consent/consent';
 import { asks, type Ladder, type Step } from '../consent/ladder';
@@ -17,8 +18,6 @@ import {
   refusedTail,
   unnamedTail,
   unnamedTarget,
-  type DefaultBranch,
-  type DryRunRef,
   type Needed,
   type Needs,
   type Unnamed,

@@ -1,5 +1,6 @@
 // Whether the user's request covers a push the gate is judging. Pure.
 
+import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
 import { covers, type Grant, type PushLevel } from '../consent/consent';
 import { pushQuestion, UNLED, type PushTarget } from '../consent/offers';
@@ -11,42 +12,6 @@ export type Needed = Exclude<PushLevel, 'none'>;
 export function neededFor(spec: PushSpec): Needed {
   return spec.force === 'none' ? 'push' : spec.force;
 }
-
-// One remote ref a `git push --dry-run --porcelain` would update: its flag
-// (` ` fast-forward, `+` forced, `-` deleted, `*` new, `!` rejected, `=` up
-// to date), the local source and full destination refs, the remote's URL, and
-// the destination's tip before the push, abbreviated, when it has one.
-export type DryRunRef = { flag: string; from?: string; to: string; url: string; old?: string };
-
-export function parseDryRun(stdout: string): DryRunRef[] {
-  const refs: DryRunRef[] = [];
-  let url = '';
-  for (const line of stdout.split('\n')) {
-    if (line.startsWith('To ')) {
-      url = line.slice(3).trim();
-      continue;
-    }
-    const m = /^(.)\t([^\t]*)\t(.*)$/.exec(line);
-    if (!m) continue;
-    const [, flag = '', refspec = '', summary = ''] = m;
-    const colon = refspec.indexOf(':');
-    const ref: DryRunRef = {
-      flag,
-      from: refspec.slice(0, colon),
-      to: refspec.slice(colon + 1),
-      url,
-    };
-    const old = /^([0-9a-f]+)\.\.\.?[0-9a-f]+/.exec(summary)?.[1];
-    refs.push(old === undefined ? ref : { ...ref, old });
-  }
-  return refs;
-}
-
-// A remote's default branch, or why it could not be read. `opened`: the
-// remote's own copy opts in to `pushToDefaultBranch`; `optIn`: why it was unread.
-export type DefaultBranch =
-  | { branch: string; opened?: boolean; optIn?: string }
-  | { unreadable: string };
 
 const optInNote = (head: { optIn?: string }) =>
   head.optIn === undefined ? '' : ` (${head.optIn})`;

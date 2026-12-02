@@ -1,15 +1,7 @@
 // Git reads the gate makes, through a `Git` the hook supplies (`gitOf` in
 // engine.ts), so they run under plain tests.
 
-import {
-  CONFIG_PATH,
-  EMPTY_TREE,
-  EXCLUDES,
-  coverage,
-  ignoresOf,
-  type Review,
-  type Row,
-} from '../review/witness';
+import { CONFIG_PATH, EMPTY_TREE, EXCLUDES, ignoresOf } from './repo-config';
 
 export type Run = { exitCode: number; stdout: string; stderr: string };
 export type Git = (
@@ -205,7 +197,7 @@ async function pathspecs(git: Git, root: string, tree: string): Promise<string[]
   return ['.', ...EXCLUDES, ...ignoresOf(r.exitCode === 0 ? r.stdout : null)];
 }
 
-function nulList(out: string): string[] {
+export function nulList(out: string): string[] {
   return out.split('\0').filter(Boolean);
 }
 
@@ -290,61 +282,6 @@ export async function worktreeTree(git: Git, root: string): Promise<string> {
   return scratchTree(git, root, async (env) => {
     await must('git add -A', git(['git', 'add', '-A'], { cwd: root, env }));
   });
-}
-
-export type Coverage = { rows: Row[]; unread: number };
-
-// Coverage of the paths `to` changes against `from`. `unread` counts reviewed
-// trees git could not compare, which then cover nothing.
-export async function coverageOf(
-  git: Git,
-  root: string,
-  from: string,
-  to: string,
-  reviews: readonly Review[],
-): Promise<Coverage | null> {
-  const changed = await reviewablePaths(git, root, from, to);
-  if (changed === null) return null;
-  return coverageAt(git, root, changed, to, reviews);
-}
-
-// Coverage of `changed`, each as `to` holds it.
-export async function coverageAt(
-  git: Git,
-  root: string,
-  changed: readonly string[],
-  to: string,
-  reviews: readonly Review[],
-): Promise<Coverage> {
-  if (changed.length === 0) return { rows: [], unread: 0 };
-  // A review shown none of the changed paths covers none of them, so its trees
-  // need no comparing.
-  const shown = new Set(changed);
-  const relevant = reviews.filter((r) => r.reviewedPaths.some((p) => shown.has(p)));
-  let unread = 0;
-  const differing = new Map<string, Set<string>>();
-  for (const tree of new Set(relevant.flatMap((r) => r.trees))) {
-    // Changed paths are literal file names here, never pathspec magic.
-    const d = await git(
-      [
-        'git',
-        '--literal-pathspecs',
-        'diff-tree',
-        '-r',
-        '-z',
-        '--no-renames',
-        '--name-only',
-        tree,
-        to,
-        '--',
-        ...changed,
-      ],
-      { cwd: root },
-    );
-    if (d.exitCode === 0) differing.set(tree, new Set(nulList(d.stdout)));
-    else unread++;
-  }
-  return { rows: coverage(changed, relevant, differing), unread };
 }
 
 export type Refs = Map<string, string>;

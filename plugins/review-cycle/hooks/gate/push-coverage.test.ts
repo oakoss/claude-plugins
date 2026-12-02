@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
+import { EMPTY_TREE } from '../base/repo-config';
 import {
   ASK,
   asked,
@@ -17,7 +18,6 @@ import {
   type Run,
   type World,
 } from '../fixtures';
-import { EMPTY_TREE } from '../review/witness';
 import { LARGE_PUSH } from './push-coverage';
 
 const BASE = 'b'.repeat(40);

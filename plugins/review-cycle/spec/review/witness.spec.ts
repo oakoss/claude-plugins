@@ -4,7 +4,6 @@ import {
   coverage,
   describeUncovered,
   hasReceipt,
-  ignoresOf,
   isReviewerType,
 } from '../../hooks/review/witness';
 
@@ -127,10 +126,4 @@ describe('what counts as a review', () => {
     const buried = `${'finding\n'.repeat(8)}**execution:** none\n**attempted-but-failed:** none`;
     expect(hasReceipt(buried)).toBe(false);
   });
-});
-
-test('ignore patterns from the config', () => {
-  expect(ignoresOf('{"ignore": ["dist/**", 3, ""]}')).toEqual([':(exclude,glob)dist/**']);
-  expect(ignoresOf('not json')).toEqual([]);
-  expect(ignoresOf(null)).toEqual([]);
 });

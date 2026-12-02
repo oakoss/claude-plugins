@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Lookup } from '../../hooks/base/engine';
+import type { DryRunRef } from '../../hooks/base/push-targets';
 import {
   configuredPrUpdates,
   effectivePrUpdates,
@@ -8,7 +9,6 @@ import {
   prUpdatesOf,
   type PrReads,
 } from '../../hooks/consent/pr-updates';
-import type { DryRunRef } from '../../hooks/gate/push-verdict';
 
 const URL = 'git@github.com:oakoss/oakterm.git';
 const ref = (branch: string, url = URL): DryRunRef => ({

@@ -3,7 +3,7 @@
 // the GitHub reads a caller passes in.
 
 import type { Lookup } from '../base/engine';
-import type { DryRunRef } from '../gate/push-verdict';
+import type { DryRunRef } from '../base/push-targets';
 
 // Ordered: each value allows what the ones before it do.
 export const PR_UPDATES = [

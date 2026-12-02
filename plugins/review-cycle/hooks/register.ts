@@ -3,13 +3,10 @@ import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 import {
   onBashEdits,
   onEdit,
-  onEditContained,
   onEditError,
   onMonitor,
   onMonitorError,
-  onNotebookEdit,
   onWrite,
-  onWriteContained,
   onWriteError,
 } from './base/edits/hooks';
 import {
@@ -22,14 +19,7 @@ import {
   type NextOf,
   type Output,
 } from './base/engine';
-import {
-  coverageOf,
-  headOf,
-  messageOf,
-  reviewBaseRead,
-  snapshotOf,
-  worktreeTree,
-} from './base/git';
+import { headOf, messageOf, reviewBaseRead, snapshotOf, worktreeTree } from './base/git';
 import { MCP_GITHUB } from './base/github';
 import { readOwnAliases } from './base/shell/aliases-io';
 import { covers, UNGRANTED } from './consent/consent';
@@ -43,7 +33,9 @@ import { ladderOf, prUpdatesInForce } from './gate/judge';
 import { onReply, onThreads, registerReply } from './gate/reply';
 import { onLedger, onLedgerRecord, registerLedger } from './ledger/tools';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
+import { coverageOf } from './review/coverage-git';
 import { readCycles, rollupOf } from './review/cycles';
+import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { onAgentSpawn, onTurnComplete } from './review/legs';
 import { nudgeWanted } from './review/nudge-io';
 import { ownWorkFor } from './review/own-work-io';

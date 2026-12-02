@@ -2,19 +2,13 @@
 // when the branch changed it since it left the default branch, and is covered
 // when a review saw that content or the destination already holds it.
 
-import {
-  basesWith,
-  coverageAt,
-  defaultBases,
-  failure,
-  reviewablePaths,
-  sha,
-  type Git,
-} from '../base/git';
+import { basesWith, defaultBases, failure, reviewablePaths, sha, type Git } from '../base/git';
+import { NO_DEFAULT_BRANCH, pushTargets } from '../base/push-targets';
+import { EMPTY_TREE } from '../base/repo-config';
 import type { PushSpec } from '../base/shell/git-args';
 import { remoteTips, stackPushed, type LeaseIo } from '../base/shell/stack';
-import { describeUncovered, EMPTY_TREE, uncoveredOf, type Review } from '../review/witness';
-import { NO_DEFAULT_BRANCH, pushTargets } from './push-judge';
+import { coverageAt } from '../review/coverage-git';
+import { describeUncovered, uncoveredOf, type Review } from '../review/witness';
 
 export const REVIEW_FIRST =
   'Run `/review-cycle:review` on the branch, then push again; content already on the destination branch needs nothing.';
