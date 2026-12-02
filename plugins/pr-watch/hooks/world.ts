@@ -83,8 +83,8 @@ export type Gh = {
   stopBefore?: Partial<Record<'policy' | 'user' | 'project' | 'local', string>>;
   // review-cycle is not loaded, or its Review gate is switched off.
   reviewCycle?: 'absent' | 'off';
-  // review-cycle's Publish gate as set in /config; unset, the row is "".
-  publishGate?: boolean;
+  // review-cycle's Publish gate as /config holds it; unset, its default.
+  publish?: 'follow' | 'on' | 'off';
   settingsFail?: boolean;
   configFails?: boolean;
   // Runs once as review-cycle's /config rows are read, before they answer.
@@ -251,7 +251,7 @@ export function world(
     return {
       value: [
         { key: 'review-cycle.enabled', value: gh.reviewCycle !== 'off' },
-        { key: 'review-cycle.publishGate', value: gh.publishGate ?? '' },
+        { key: 'review-cycle.publish', value: gh.publish ?? 'follow' },
         { key: 'review-cycle.stopBefore', value: stopBefore },
       ],
     };

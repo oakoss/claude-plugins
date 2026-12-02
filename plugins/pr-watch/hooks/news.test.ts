@@ -464,14 +464,14 @@ describe('ready to merge, while merges need asking', () => {
       pr: prJson(),
       view: OPEN,
       stopBefore,
-      publishGate: false,
+      publish: 'off',
     });
     expect(seen.wakes).toEqual([]);
   });
 
   test('hands it to Claude with the Review gate off and the Publish gate on', async ($, on) => {
     const stopBefore = { user: 'release', local: 'release' };
-    const opts = { pr: prJson(), stopBefore, reviewCycle: 'off' as const, publishGate: true };
+    const opts = { pr: prJson(), stopBefore, reviewCycle: 'off' as const, publish: 'on' as const };
     const { seen } = await readyIn($, on, opts);
     expect(seen.wakes).toHaveLength(1);
   });
