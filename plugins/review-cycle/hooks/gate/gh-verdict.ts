@@ -4,7 +4,7 @@
 
 import { covers, NAMED_ELSEWHERE, type Grant, type UnreadOffer } from '../consent/consent';
 import { holds, settingLets, type Hold, type HoldReason, type HoldStep } from '../consent/hold';
-import { asks, type Ladder, type Step } from '../consent/ladder';
+import type { Ladder, Step } from '../consent/ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
 import { type MergeSet, mergeSet, type readStack } from '../shell/stack';
 import type { GhAction, PushRef, Unlookable } from './github';
@@ -101,7 +101,6 @@ type Allowed = Readonly<Record<Step, boolean>>;
 export function permitted(granted: Grant, ladder: Ladder, held: Hold): Allowed {
   const free = (step: Step) => settingLets(step, ladder, held);
   return {
-    commit: granted.commit || !asks(ladder, 'commit'),
     push: covers(granted, 'push') || free('push'),
     pr: granted.pr || free('pr'),
     merge: granted.merge || free('merge'),
@@ -158,7 +157,7 @@ function unreadFor(unread: UnreadOffer | null, step: HoldStep | 'commit'): strin
   return named ? unread.why : null;
 }
 
-export const ASKED_FOR: Record<Step | 'comment', string> = { commit: 'a commit', ...STEP_NAME };
+export const ASKED_FOR: Record<Step | 'comment', string> = STEP_NAME;
 
 // Why the user's latest message does not cover the step, the setting
 // included when its files could not be read.
@@ -893,14 +892,13 @@ export async function judgeGh(
           release: anyRelease || readyRelease,
         };
         const mayHere = permitted(asked, ladder, held);
-        // A merge the user asked for covers oakum's version pull request too:
-        // merging it is the only way to release, so "merge it" asks for that,
-        // unless the same message held off a release ("merge 131. don't release yet")
-        // or named other pull requests ("merge 131" never merges #130).
+        // A release always asks its own question, so a merge yes covers the
+        // merge alone: one that may be oakum's version pull request is looked
+        // up below ("merge 131" never merges #130 either way).
         const covered =
           granted.mergeNamed.length === 0 ||
           (target !== null && namedIn(nowNamed, target) !== undefined);
-        if (covers.now && !holds(held, 'release') && covered) break;
+        if (covers.now && covered && anyRelease) break;
         // Allowed either way, a merge needs no lookup to run, except one run
         // now on readiness alone: a release there is noted. One that runs
         // unasked is looked up only so its note names the step it is.

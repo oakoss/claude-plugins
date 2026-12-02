@@ -35,7 +35,7 @@ describe('liftsHold', () => {
 });
 
 describe('holds', () => {
-  const STEPS = ['commit', 'push', 'pr', 'merge', 'approve', 'release', 'comment'] as const;
+  const STEPS = ['push', 'pr', 'merge', 'approve', 'release', 'comment'] as const;
   // The steps each hold holds; approval shares merge's rung. A mention holds a
   // reply only when it named one.
   const HELD: Record<HoldStep, readonly string[]> = {

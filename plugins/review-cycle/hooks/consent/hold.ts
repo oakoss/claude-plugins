@@ -16,7 +16,6 @@ export type HoldState = Readonly<{ floor: HoldReason; declined: HoldReason | nul
 
 // The ladder's order: a reply on GitHub sits above every rung.
 function reaches(held: HoldReason, step: Step | 'comment'): boolean {
-  if (step === 'commit') return false;
   if (step === 'comment') return true;
   return held.step !== 'comment' && atOrAbove(step, held.step);
 }

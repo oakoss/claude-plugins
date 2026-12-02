@@ -37,7 +37,7 @@ export type Leg = {
 export const LEG_BUDGET_MS = 30 * 60_000;
 
 // What the user's latest message settled: a fresh message replaces it, a
-// prompt queued into the running turn joins it (consentJoined).
+// prompt queued into the running turn leaves it alone.
 export type Message = Consent & {
   // The working tree when it arrived; null when unreadable.
   tree: string | null;

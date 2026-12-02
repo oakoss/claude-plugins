@@ -3,7 +3,7 @@ import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 import { covers, UNGRANTED } from './consent/consent';
 import { stopBeforeOf, where } from './consent/ladder';
 import { countsOf } from './consent/misses';
-import { OFFER_STEPS, OPERATIONS } from './consent/offers';
+import { OFFER_STEPS } from './consent/offers';
 import { prUpdatesOf } from './consent/pr-updates';
 import { onOffer, onPromptSubmit } from './consent/prompt';
 import { MAX_MISSES } from './consent/refusal';
@@ -240,7 +240,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'offer',
       description:
-        "Returns the one question to ask for a held step you are about to offer the user, or that the gate refused (a commit, finishing a rebase, merge, cherry-pick or revert, a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': the gate reads a yes to that question exactly, and to no other. Reword it and a yes may be held.",
+        "Returns the one question to ask for a step you are about to offer the user, or that the gate refused (a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': only the user's bare yes to that question grants the step, and nothing else they write does.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -254,15 +254,9 @@ async function onSessionStart(
           method: { type: 'string', enum: ['merge', 'squash', 'rebase'] },
           branch: {
             type: 'string',
-            description:
-              'For commit, finish, push, force-push, force-push-bare, delete and push-pr.',
+            description: 'For push, force-push, force-push-bare, delete and push-pr.',
           },
           remote: { type: 'string', description: 'For a push or delete; origin when left out.' },
-          operation: {
-            type: 'string',
-            enum: [...OPERATIONS],
-            description: 'For finish.',
-          },
           version: {
             type: 'string',
             description:
@@ -322,11 +316,7 @@ async function onStatus(
   status.prUpdates = {
     ...updates,
     from: updates.unreadable === undefined ? where(updates.source) : 'unreadable settings',
-    // A fix is a commit first, which only stop-before lets through.
-    ...(updates.prUpdates !== 'ask' &&
-      !may.commit && { waitsOn: 'commits, which stop-before holds' }),
   };
-  status.mayCommit = may.commit;
   status.mayPush = may.push;
   status.mayOpenPr = may.pr;
   status.mayMerge = may.merge;

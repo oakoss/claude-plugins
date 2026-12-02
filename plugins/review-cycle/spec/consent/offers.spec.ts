@@ -44,27 +44,6 @@ describe('a yes to each question, ending an answer, grants exactly its step', ()
       { push: 'push', pushNamed: ['fix/x'], pr: true },
     ],
     [{ step: 'pr' }, 'Open a pull request?', { pr: true }],
-    [{ step: 'commit', branch: 'fix/x' }, 'Commit the changes to `fix/x`?', { commit: true }],
-    [
-      { step: 'finish', branch: 'fix/x', operation: 'rebase' },
-      'Commit the resolution to `fix/x` and finish the rebase?',
-      { finish: ['rebase'] },
-    ],
-    [
-      { step: 'finish', branch: 'fix/x', operation: 'cherry-pick' },
-      'Commit the resolution to `fix/x` and finish the cherry-pick?',
-      { finish: ['cherry-pick'] },
-    ],
-    [
-      { step: 'finish', branch: 'fix/x', operation: 'merge' },
-      'Commit the resolution to `fix/x` and finish the merge?',
-      { finish: ['merge'] },
-    ],
-    [
-      { step: 'finish', branch: 'fix/x', operation: 'revert' },
-      'Commit the resolution to `fix/x` and finish the revert?',
-      { finish: ['revert'] },
-    ],
     [{ step: 'delete', branch: 'fix/x' }, 'Delete `fix/x` from `origin`?', { push: 'push' }],
     [
       { step: 'force-push-bare', branch: 'fix/x' },
@@ -165,9 +144,8 @@ describe('an offer with no question', () => {
     [{ step: 'push' }],
     [{ step: 'push', branch: 'fix/`x`' }],
     [{ step: 'push', branch: 'fix/x', remote: 'a b' }],
-    [{ step: 'commit' }],
-    [{ step: 'finish', branch: 'fix/x' }],
-    [{ step: 'finish', branch: 'fix/x', operation: 'squash' }],
+    [{ step: 'commit', branch: 'fix/x' }],
+    [{ step: 'finish', branch: 'fix/x', operation: 'rebase' }],
     [{ step: 'merge', pulls: ['o/-r#5'] }],
     [{ step: 'merge', pulls: ['o/...#5'] }],
     [{ step: 'delete' }],
@@ -221,9 +199,7 @@ describe('an offer with no question', () => {
   ])('%j names the key it does not read, and the ones it does', (input, said) => {
     const error = errorOf(input);
     expect(error).toContain(said);
-    expect(error).toContain(
-      'The keys are step, pulls, branch, remote, method, operation, version, versions.',
-    );
+    expect(error).toContain('The keys are step, pulls, branch, remote, method, version, versions.');
     expect(error).toContain(PULLS);
   });
 

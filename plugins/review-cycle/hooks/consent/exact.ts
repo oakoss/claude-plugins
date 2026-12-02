@@ -1,9 +1,10 @@
-// The consent reader: a closed vocabulary, read exactly. A message outside it
-// grants nothing, and the refusal hands the agent the question to ask.
+// The consent reader: a bare yes grants the offered question it answers, and
+// nothing else a message says grants. The refusal hands the agent the question.
 
 import { FINISHES, type Finishes } from '../shell/git-args';
 import {
   combine,
+  EPIC_ID,
   EPIC_NAME,
   NAMED_ELSEWHERE,
   NO_GRANT,
@@ -380,11 +381,6 @@ const QUESTIONS = whole([
     (m) => ({ push: 'bare', pushNamed: refsIn(m[1] ?? '') }),
   ],
   [String.raw`Open a pull request\?`, () => ({ pr: true })],
-  [String.raw`Commit the changes to ${TICKED}\?`, () => ({ commit: true })],
-  [
-    String.raw`Commit the resolution to ${TICKED} and finish the (${OPERATION})\?`,
-    (m) => ({ finish: [m[1] as Finishes] }),
-  ],
   [String.raw`Delete ${TICKED} from ${TICKED}\?`, () => ({ push: 'push' })],
   [String.raw`Force-push the stack with a lease\?`, () => ({ push: 'lease' })],
   [
@@ -415,7 +411,14 @@ export function isReply(text: string): boolean {
 
 const unplaced = (n: string): string => n.replace(/^(upto:)?(\d+)$/, '$1?#$2');
 
+// A message grants only as a bare yes to the offered question it answers.
 export function grantOf(prompt: string, previousAnswer = ''): Grant {
+  return isReply(prompt) ? (offered(previousAnswer) ?? NO_GRANT) : NO_GRANT;
+}
+
+// The request a message makes in the reader's vocabulary, which grants nothing
+// now; holdOf and besideOf still read it.
+function requestOf(prompt: string, previousAnswer = ''): Grant {
   const text = spoken(prompt);
   if (holds(text)) return NO_GRANT;
   if (YES.test(text)) return offered(previousAnswer) ?? NO_GRANT;
@@ -481,7 +484,7 @@ export function holdOf(prompt: string, previousAnswer = ''): Hold {
   const text = spoken(prompt);
   const named = stepsNamed(text);
   if (!holds(text)) {
-    return asksAny(grantOf(prompt, previousAnswer)) ? null : lowest(named, 'mentioned');
+    return asksAny(requestOf(prompt, previousAnswer)) ? null : lowest(named, 'mentioned');
   }
   const declined: HoldStep[] = REPLY_WORD.test(text) ? [...named, 'comment'] : named;
   if (!declines(text)) return lowest(declined, 'declined');
@@ -501,7 +504,7 @@ export function holdOf(prompt: string, previousAnswer = ''): Hold {
 // that then merge 358". It grants nothing; the agent is told to ask.
 export function besideOf(prompt: string, previousAnswer = ''): HoldStep[] {
   const text = spoken(prompt);
-  if (text.length > 300 || holds(text) || asksAny(grantOf(prompt, previousAnswer))) return [];
+  if (text.length > 300 || holds(text) || asksAny(requestOf(prompt, previousAnswer))) return [];
   const named = new Set<HoldStep>();
   for (const cut of text.matchAll(JOIN)) {
     for (const side of [text.slice(0, cut.index), text.slice(cut.index + cut[0].length)]) {
@@ -573,14 +576,18 @@ export function mandateOf(typed: string): string | null {
 
 export type Mandate = Readonly<{ epic: string }>;
 
-// The job a typed message leaves running: a hold or a retraction ends it
-// rather than pausing it, and "do epic <id>" starts or replaces it.
+// The job a typed message leaves running. Only the typed /pr-kit:do-epic
+// starts one: prompt.submit carries a slash command as `command`, prose as
+// none (measured on 2.1.334). Any other message that starts a turn ends it; one
+// queued into the running turn does not.
 export function mandateAfter(
   current: Mandate | null,
-  prompt: string,
-  previousAnswer = '',
+  command: { name: string; args: string } | undefined,
+  startsTurn: boolean,
 ): Mandate | null {
-  if (dropsGrant(prompt, previousAnswer)) return null;
-  const epic = mandateOf(prompt);
-  return epic === null ? current : { epic };
+  if (command?.name === 'pr-kit:do-epic') {
+    const epic = /^#?(\S+)/.exec(command.args.trim())?.[1] ?? '';
+    return EPIC_ID.test(epic) ? { epic } : null;
+  }
+  return startsTurn ? null : current;
 }

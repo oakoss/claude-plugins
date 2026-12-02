@@ -1,4 +1,4 @@
 {
-  "description": "review-cycle: refuses a commit unless a reviewer saw exactly what it records; refuses a push, pull request, merge, release or GitHub comment the user did not ask for, by gh, gh api or a GitHub MCP tool, unless their stop-before setting allows it.",
+  "description": "review-cycle: refuses a push of content no reviewer saw; refuses a push, pull request, merge, release or GitHub comment, by git, gh, gh api or a GitHub MCP tool, that the user's stop-before setting does not allow and no yes to the agent's offered question covers.",
   "modules": ["./register.ts"]
 }
