@@ -23,6 +23,7 @@ import { headOf, messageOf, reviewBaseRead, snapshotOf, worktreeTree } from './b
 import { MCP_GITHUB } from './base/github';
 import { readOwnAliases } from './base/shell/aliases-io';
 import { baseState, HUMAN } from './base/state';
+import { gatesOf } from './base/switches';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './bash';
 import { covers, UNGRANTED } from './publish/consent';
 import { permitted } from './publish/gh-verdict';
@@ -64,15 +65,17 @@ async function keep($: $): Promise<void> {
   await Promise.all([keepReview($), keepPublish($)]);
 }
 
-// Once per load, before a hook reads what either gate remembered.
+// Once per load, before a hook reads what either gate remembered. The publish
+// record stays while either gate is on: the core steps still need a yes.
 async function recallOnce($: $): Promise<void> {
   await recallPublish($);
-  await recallReview($);
+  if (baseState.gates.review) await recallReview($);
 }
 
-async function clearOffGate($: $): Promise<void> {
-  await clearReview($);
-  await clearPublish($);
+async function clearOffGates($: $): Promise<void> {
+  const { review, publish } = baseState.gates;
+  if (!review) await clearReview($);
+  if (!review && !publish) await clearPublish($);
 }
 
 // The gate watches Bash with a function hook, not the classic PreToolUse
@@ -86,6 +89,7 @@ type ConfigHook = MatchedHook<
   {
     key:
       | 'review-cycle.enabled'
+      | 'review-cycle.publishGate'
       | 'review-cycle.stopBefore'
       | 'review-cycle.prUpdates'
       | 'review-cycle.nudge'
@@ -136,8 +140,13 @@ async function onPromptSubmit(
   await recallOnce($);
   if (!HUMAN.has(typedEvent.origin.kind)) return next(typedEvent);
   const { e, typed, before } = heardPrompt(typedEvent);
+  const { review } = baseState.gates;
   if (e.turnId !== undefined) {
-    queuedTurn();
+    if (review) queuedTurn();
+    return next(e);
+  }
+  if (!review) {
+    answerPrompt(typed, before);
     return next(e);
   }
   const tree = await turnTree($);
@@ -171,7 +180,7 @@ async function keptTurnComplete(
   // One turn.complete hook per module: the engine refuses a second without a matcher.
   answeredTurn(e);
   try {
-    return await onTurnComplete($, e, next);
+    return baseState.gates.review ? await onTurnComplete($, e, next) : await next(e);
   } finally {
     void keep($);
   }
@@ -216,10 +225,8 @@ async function onSessionStart(
   await registerSummary($);
   // A new session owes no reminder for an old one's turns.
   reviewState.owed = null;
-  if (!baseState.gateOn) {
-    await clearOffGate($);
-    return next(e);
-  }
+  await clearOffGates($);
+  if (!baseState.gates.review && !baseState.gates.publish) return next(e);
   await recallOnce($);
   // What callbacks outside a hook change (a nudge, a capped leg) is kept here.
   ticker?.cancel();
@@ -329,6 +336,8 @@ async function onStatus(
     ),
     reviewerChanges: reviewState.reviewerChanges,
     shellAliases: baseState.aliasError ?? baseState.shellAliases.size,
+    review: gateStatus('review'),
+    publish: gateStatus('publish'),
     pushRequested: covers(publishState.answer.grant, 'push'),
     prRequested: publishState.answer.grant.pr,
     error: null,
@@ -400,6 +409,25 @@ async function onStatus(
   return { result: JSON.stringify(status, null, 2) };
 }
 
+// Which fields each gate enforces, so a reader can tell coverage reported from
+// coverage refused.
+function gateStatus(gate: 'review' | 'publish'): Record<string, unknown> {
+  const { review, publish, publishFollows } = baseState.gates;
+  if (gate === 'review') {
+    return {
+      on: review,
+      enforces: review ? 'coverage at push, reviewer containment, the nudge' : 'nothing',
+    };
+  }
+  return {
+    on: publish,
+    ...(publishFollows && { follows: 'Review gate' }),
+    enforces: publish
+      ? 'the stop-before setting and the steps that always ask'
+      : 'a release, a force push, a remote delete and --admin only',
+  };
+}
+
 function onStatusOff(
   _$: $,
   _e: Input<StatusHook>,
@@ -407,7 +435,7 @@ function onStatusOff(
 ): ReturnType<StatusHook> {
   return {
     result:
-      "review-cycle's commit gate is switched off in /config (review-cycle.enabled), so nothing is gated.",
+      "review-cycle's Review gate and Publish gate are both switched off in /config, so nothing is gated.",
   };
 }
 
@@ -433,13 +461,15 @@ async function nudgeSet(
 }
 
 export const register: Register = (on, options) => {
-  baseState.gateOn = options.enabled !== false;
+  const gates = gatesOf(options);
+  baseState.gates = gates;
   publishState.stopBefore = stopBeforeOf(options.stopBefore);
   publishState.stopBeforeRetired = retiredOf(options.stopBefore);
   publishState.prUpdates = prUpdatesOf(options.prUpdates);
   reviewState.nudge = options.nudge !== false;
   publishState.unaskedNotice = options.unaskedNotice === true;
   on('config.set', { key: 'review-cycle.enabled' }, onConfigSet);
+  on('config.set', { key: 'review-cycle.publishGate' }, onConfigSet);
   on('config.set', { key: 'review-cycle.stopBefore' }, onConfigSet);
   on('config.set', { key: 'review-cycle.prUpdates' }, onConfigSet);
   on('config.set', { key: 'review-cycle.nudge' }, onConfigSet);
@@ -448,7 +478,7 @@ export const register: Register = (on, options) => {
   // `/clear` and a resume end the session without a fresh session.start.
   on('session.end', async ($, e, next) => {
     // After a reload, take the record back first, or it would restore what this clears.
-    if (baseState.gateOn) await recallOnce($);
+    if (baseState.gates.review || baseState.gates.publish) await recallOnce($);
     reviewState.reviewing = null;
     // A new turn object, as a new message makes: nudgeReview tells them apart by identity.
     reviewState.turn = { ...reviewState.turn };
@@ -477,38 +507,43 @@ export const register: Register = (on, options) => {
   on('skill.prompt', { skill: 'review-cycle:review' }, onReviewSkill);
   on('skill.prompt', { skill: 'review-cycle:review-pr' }, onReviewSkill);
   on('session.compact', onCompact);
-  if (options.enabled === false) {
+  const { review, publish } = gates;
+  if (!review && !publish) {
     // The status tool stays registered from before the switch; say why it is idle.
     on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatusOff);
     return;
   }
   on('prompt.submit', keptPromptSubmit);
-  on('agent.spawn', keptAgentSpawn);
-  // A leg's notification reports only its final context; its spend is each
-  // step's usage, summed here.
-  on('turn.step', async function* ($, e, next) {
-    const r = yield* next(e);
-    const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
-    const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
-    // A count off the API's shape would make the kept record one isKept refuses.
-    if (leg && spent && isSpend(spent)) {
-      leg.spend = spent;
-      void keep($);
-    }
-    return r;
-  });
+  if (review) {
+    on('agent.spawn', keptAgentSpawn);
+    // A leg's notification reports only its final context; its spend is each
+    // step's usage, summed here.
+    on('turn.step', async function* ($, e, next) {
+      const r = yield* next(e);
+      const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
+      const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
+      // A count off the API's shape would make the kept record one isKept refuses.
+      if (leg && spent && isSpend(spent)) {
+        leg.spend = spent;
+        void keep($);
+      }
+      return r;
+    });
+  }
   on('turn.complete', keptTurnComplete);
-  on('tool.call', { tool: 'Skill' }, keptSkill);
+  if (review) on('tool.call', { tool: 'Skill' }, keptSkill);
   on('tool.call', { tool: 'Bash' }, keptBash).catch(onBashError);
   on('tool.call', { tool: MCP_GITHUB }, keptGithubTool).catch(onGithubToolError);
   on('tool.call', { tool: 'Bash' }, ($, e, next) =>
     onBashEdits($, e, next, (agentId) => runningLeg(agentId) !== null),
   );
-  on('tool.call', { tool: 'Edit' }, onEditContained);
-  on('tool.call', { tool: 'Write' }, onWriteContained);
+  if (review) {
+    on('tool.call', { tool: 'Edit' }, onEditContained);
+    on('tool.call', { tool: 'Write' }, onWriteContained);
+  }
   on('tool.call', { tool: 'Edit' }, onEdit).catch(onEditError);
   on('tool.call', { tool: 'Write' }, onWrite).catch(onWriteError);
-  on('tool.call', { tool: 'NotebookEdit' }, onNotebookEdit);
+  if (review) on('tool.call', { tool: 'NotebookEdit' }, onNotebookEdit);
   on('tool.call', { tool: 'Monitor' }, onMonitor).catch(onMonitorError);
   on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatus);
   on('tool.call', { tool: 'mcp__review-cycle__offer' }, onOffer);

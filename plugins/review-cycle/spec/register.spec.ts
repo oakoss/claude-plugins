@@ -82,6 +82,27 @@ describe('with the gate switched off', () => {
   });
 });
 
+describe('each switch registers its own hooks', () => {
+  test('the Review gate off keeps the settings guard and drops reviewer containment', () => {
+    const hooks = load(false, undefined, { publishGate: true });
+    expect(hooks.get('tool.call:Edit')).toHaveLength(1);
+    expect(hooks.get('tool.call:Write')).toHaveLength(1);
+    expect(hooks.has('tool.call:NotebookEdit')).toBe(false);
+    expect(hooks.has('agent.spawn:')).toBe(false);
+    expect(hooks.has('tool.call:Bash')).toBe(true);
+    expect(hooks.has('tool.call:mcp__review-cycle__offer')).toBe(true);
+  });
+  test('the Publish gate off keeps the review hooks and the offer tool', () => {
+    const hooks = load(true, undefined, { publishGate: false });
+    expect(hooks.get('tool.call:Edit')).toHaveLength(2);
+    expect(hooks.has('agent.spawn:')).toBe(true);
+    expect(hooks.has('tool.call:mcp__review-cycle__offer')).toBe(true);
+  });
+  test('only the user changes the Publish gate', () => {
+    expect(load(true).has('config.set:review-cycle.publishGate')).toBe(true);
+  });
+});
+
 describe('the findings ledger with the gate off', () => {
   test('its tools and the scratch tools are served and registered, and nothing of the gate starts', async () => {
     const hooks = load(false);

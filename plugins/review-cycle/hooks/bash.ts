@@ -54,12 +54,13 @@ export async function onGithubTool(
 ): Promise<Output<GithubHook>> {
   const action = mcpAction(e.tool, e);
   if (action === null) return next(e);
-  if (e.agentId) return deny(SUBAGENT);
+  const { publish } = baseState.gates;
+  if (publish && e.agentId) return deny(SUBAGENT);
   const message = publishState.messages;
   const shown = shownCall(e.tool, e);
   const gh = await judgeGh(shown, [action], ghConsent(publishState.answer.grant), lookupsOf($));
   if ('deny' in gh) return deny(gh.deny);
-  const stale = overtaken(message, next.signal, 'call');
+  const stale = publish ? overtaken(message, next.signal, 'call') : null;
   if (stale !== null) return stale;
   const r = await next(e);
   if (r.deny !== undefined) return r;
@@ -124,6 +125,7 @@ async function judgeBash(
   // A newer message overtakes anything decided from this one.
   const message = publishState.messages;
   const granted = publishState.answer.grant;
+  const { review, publish } = baseState.gates;
   await loadShellAliases($);
   const reading = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
   if (reading.touchesGate) return deny(SWITCHED_BY_USER);
@@ -134,7 +136,7 @@ async function judgeBash(
     const actions = reading.gh;
     // A call the gate cannot read may be a read: judgeGh refuses it with how
     // to write it out.
-    if (e.agentId && actions.some((a) => a.kind !== 'unread')) return deny(SUBAGENT);
+    if (publish && e.agentId && actions.some((a) => a.kind !== 'unread')) return deny(SUBAGENT);
     // It replays commits as `git rebase` does, so it is watched as history,
     // and alone, so no commit beside it goes unchecked.
     const rewrite = reading.stackRewrite;
@@ -187,13 +189,13 @@ async function judgeBash(
       `this commits or pushes from another worktree of this repository (${target.top}). Do it from ${root.top}, where the gate can check it.`,
     );
   }
-  if (e.agentId) return deny(SUBAGENT);
+  if (publish && e.agentId) return deny(SUBAGENT);
 
   // A commit needs no review and no request: it stays local, and the push
   // checks what it publishes. That check reads the push's dry run, taken
   // before the command runs, so a commit or rewrite beside the push would
   // publish what it never saw.
-  if (cls.push && (cls.commit !== null || cls.history !== null)) {
+  if (review && cls.push && (cls.commit !== null || cls.history !== null)) {
     return deny(
       `this ${cls.commit !== null ? 'commits' : 'rewrites history'} and pushes in one command, so the push's check cannot see what it publishes, and nothing ran. Run the push on its own afterwards. The command: ${quote(e.command)}`,
     );
@@ -212,10 +214,14 @@ async function judgeBash(
       prUpdating($),
     );
     if ('deny' in verdict) return deny(verdict.deny);
-    const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews);
+    const coverage = review
+      ? await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews)
+      : { note: null };
     if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
-    const layer = await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root));
+    const layer = publish
+      ? await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root))
+      : null;
     if (layer !== null) {
       return deny(
         `\`${layer}\` is a layer of a gh-stack stack, and a plain \`git push\` of it leaves gh-stack's record of the stack behind, so nothing ran. Push the stack with \`gh stack push\`, which runs on the user's push request while each of its branches is where this agent last pushed it. The command: ${quote(e.command)}`,
@@ -276,7 +282,8 @@ async function watch(
       startError = error;
     }
   }
-  const stale = message === null ? null : overtaken(message, next.signal, 'command');
+  const { review, publish } = baseState.gates;
+  const stale = message === null || !publish ? null : overtaken(message, next.signal, 'command');
   if (stale !== null) return stale;
   const r = await next(e);
   const notes = r.deny === undefined ? unaskedNotes($, ran) : [];
@@ -299,7 +306,7 @@ async function watch(
       notePushed(root, pushed);
       // A push the gate judged was told already; one from a script was not.
       const judged = ran.some((step) => step.step === 'push');
-      if (pushed.length > 0 && !covers(granted, 'push') && !judged) {
+      if (publish && pushed.length > 0 && !covers(granted, 'push') && !judged) {
         const ladder = await ladderOf($);
         notes.push(
           permitted(granted, ladder).push
@@ -307,7 +314,7 @@ async function watch(
             : `review-cycle: this command pushed to ${pushed.map((p) => p.name).join(', ')} without the user asking for a push. Tell the user.`,
         );
       }
-      if (pushed.length > 0 && checked === 'push') {
+      if (review && pushed.length > 0 && checked === 'push') {
         // Kept with the rounds' reset, not only once the call ends.
         void keepPublish($);
         try {
@@ -317,7 +324,7 @@ async function watch(
             `review-cycle could not record this push's review rounds (${messageOf(error)}).`,
           );
         }
-      } else if (pushed.length > 0) {
+      } else if (review && pushed.length > 0) {
         const before = start.refs;
         try {
           const unseen = await pushedUnreviewed(

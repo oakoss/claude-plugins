@@ -7,7 +7,7 @@ import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep, type UnreadOffer } from './consent';
-import { asks, type Ladder, type Step } from './ladder';
+import { asks, isCore, type Ladder, type Step } from './ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from './offers';
 import {
   askingReason,
@@ -45,7 +45,10 @@ export function parsePullRequest(out: string, what: string): PullRequest | { ask
 export type Coverage = { deny: string } | { note: string | null };
 
 // The review gate's checks of gh-stack's pushes, which the root supplies.
-export type CoverageLookups = Pick<GhLookups, 'stackUnreviewed' | 'branchesUnreviewed'>;
+export type CoverageLookups = Pick<
+  GhLookups,
+  'stackUnreviewed' | 'branchesUnreviewed' | 'reviewOn'
+>;
 
 export type GhLookups = {
   ladder: () => Promise<InForce>;
@@ -80,6 +83,8 @@ export type GhLookups = {
     branches: readonly string[],
     defaultBranch: string | null,
   ) => Promise<Coverage>;
+  // The Review gate is on: a write no review could cover is refused.
+  reviewOn: boolean;
 };
 
 // A read's text without surrounding space; one that printed nothing names
@@ -341,10 +346,10 @@ async function mergeStep(
 
 // Why a push the ladder lets through asks anyway, or null: one to the
 // default branch, or one whose branch the gate cannot tell.
-async function pushAsks(lookups: GhLookups, ref: PushRef): Promise<string | null> {
+async function pushAsks(lookups: GhLookups, ref: PushRef, core: boolean): Promise<string | null> {
   const t = await branchOf(lookups, ref);
   if ('asks' in t) return t.asks;
-  return askingReason([t.ref], t.defaults);
+  return askingReason([t.ref], t.defaults, core);
 }
 
 // The branch a GitHub write updates and its repository's default branch.
@@ -504,6 +509,7 @@ export async function judgeGh(
         break;
       }
       case 'unreviewed': {
+        if (!lookups.reviewOn) break;
         return {
           deny: `${action.why}, so no reviewer sees what it publishes, and nothing ran. Make the change here, run \`/review-cycle:review\`, and push it with git. The command: ${shown}`,
         };
@@ -516,7 +522,7 @@ export async function judgeGh(
       }
       case 'comment': {
         // A top-level comment beside a thread action still needs the offer question.
-        if (!granted.comment) return refuse('comment', null, threadsOf(actions));
+        if (!granted.comment && !isCore(ladder)) return refuse('comment', null, threadsOf(actions));
         break;
       }
       case 'approve': {
@@ -554,7 +560,9 @@ export async function judgeGh(
           }
           return { deny: coveredRefusal(c, shown) };
         }
-        const outcome = await pushOutcome(needed, may.push, () => pushAsks(lookups, ref));
+        const outcome = await pushOutcome(needed, may.push, () =>
+          pushAsks(lookups, ref, isCore(ladder)),
+        );
         if (outcome.kind === 'unasked' && may.push) ran.push({ step: 'push', ladder });
         if (outcome.kind !== 'refused') break;
         if (outcome.missing === 'bare') {
@@ -792,7 +800,7 @@ export async function judgeGh(
           break;
         }
         // A sync's rebased trees do not exist yet, so nothing can be checked.
-        if (action.step === 'sync') {
+        if (action.step === 'sync' && lookups.reviewOn) {
           return {
             deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
           };

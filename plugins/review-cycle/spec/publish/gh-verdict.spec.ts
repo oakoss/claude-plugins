@@ -39,6 +39,7 @@ function world(
   };
   const pr = answers.pullRequest ?? { out: 'false https://github.com/o/r/pull/7 fix/x' };
   const lookups: GhLookups = {
+    reviewOn: true,
     ladder: () => answer('ladder', ladder),
     // Not ready unless a test says so.
     mergeTarget: (lookup) =>
