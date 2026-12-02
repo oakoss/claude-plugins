@@ -22,19 +22,23 @@ import {
 import { headOf, messageOf, reviewBaseRead, snapshotOf, worktreeTree } from './base/git';
 import { MCP_GITHUB } from './base/github';
 import { readOwnAliases } from './base/shell/aliases-io';
+import { baseState } from './base/state';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './bash';
 import { covers, UNGRANTED } from './publish/consent';
 import { permitted } from './publish/gh-verdict';
 import { ladderOf, prUpdatesInForce } from './publish/judge';
+import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf, where } from './publish/ladder';
 import { OFFER_STEPS } from './publish/offers';
 import { prUpdatesOf } from './publish/pr-updates';
 import { onOffer, onPromptSubmit } from './publish/prompt';
 import { onReply, onThreads, registerReply } from './publish/reply';
+import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
 import { coverageOf } from './review/coverage-git';
 import { readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
+import { clearReview, keepReview, recallReview } from './review/keep';
 import { onLedger, onLedgerRecord, registerLedger } from './review/ledger/tools';
 import { onAgentSpawn, onTurnComplete } from './review/legs';
 import { nudgeWanted } from './review/nudge-io';
@@ -43,11 +47,26 @@ import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
+import { reviewState, runningLeg } from './review/state';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { uncoveredOf } from './review/witness';
-import { state } from './state/gate-state';
-import { clearOffGate, keep, recallOnce } from './state/keep';
+
+// Each gate keeps its own record; a hook that changes either keeps both.
+async function keep($: $): Promise<void> {
+  await Promise.all([keepReview($), keepPublish($)]);
+}
+
+// Once per load, before a hook reads what either gate remembered.
+async function recallOnce($: $): Promise<void> {
+  await recallPublish($);
+  await recallReview($);
+}
+
+async function clearOffGate($: $): Promise<void> {
+  await clearReview($);
+  await clearPublish($);
+}
 
 // The gate watches Bash with a function hook, not the classic PreToolUse
 // bridge. While any `tool.call { tool: "Bash" }` hook is loaded, Bash inside an
@@ -117,6 +136,7 @@ async function keptTurnComplete(
   e: Args<typeof onTurnComplete>[1],
   next: Args<typeof onTurnComplete>[2],
 ) {
+  if (!e.agentId) publishState.lastAnswer = e.answer;
   try {
     return await onTurnComplete($, e, next);
   } finally {
@@ -162,8 +182,8 @@ async function onSessionStart(
   await registerCodexLog($);
   await registerSummary($);
   // A new session owes no reminder for an old one's turns.
-  state.owed = null;
-  if (!state.gateOn) {
+  reviewState.owed = null;
+  if (!baseState.gateOn) {
     await clearOffGate($);
     return next(e);
   }
@@ -177,7 +197,7 @@ async function onSessionStart(
     // Resolved again on first use; a gated command refuses if it still fails.
   }
   // Not awaited: the first Bash call waits on it instead of the session start.
-  state.ownRead ??= readOwnAliases($);
+  baseState.ownRead ??= readOwnAliases($);
   try {
     await $.tool.register({
       name: 'status',
@@ -263,28 +283,28 @@ async function onStatus(
   e: Input<StatusHook>,
   _next: NextOf<StatusHook>,
 ): Promise<Output<StatusHook>> {
-  const last = state.reviews.at(-1);
+  const last = reviewState.reviews.at(-1);
   const status: Record<string, unknown> = {
     // The tree the latest counting reviewer was given: the delta from it is
     // everything that reviewer may not have read.
     lastReviewedTree: last?.trees[0] ?? null,
-    reviews: state.reviews.length,
-    droppedReviews: state.dropped.map((d) => d.text),
-    cappedReviews: state.capped,
-    legSpend: [...state.legs].flatMap(([agentId, l]) =>
+    reviews: reviewState.reviews.length,
+    droppedReviews: reviewState.dropped.map((d) => d.text),
+    cappedReviews: reviewState.capped,
+    legSpend: [...reviewState.legs].flatMap(([agentId, l]) =>
       l.spend === undefined ? [] : [{ agentId, type: l.type, ...l.spend }],
     ),
-    reviewerChanges: state.reviewerChanges,
-    shellAliases: state.aliasError ?? state.shellAliases.size,
-    pushRequested: covers(state.message.grant, 'push'),
-    prRequested: state.message.grant.pr,
+    reviewerChanges: reviewState.reviewerChanges,
+    shellAliases: baseState.aliasError ?? baseState.shellAliases.size,
+    pushRequested: covers(publishState.answer.grant, 'push'),
+    prRequested: publishState.answer.grant.pr,
     error: null,
     worktreeTree: null,
   };
   const ladder = await ladderOf($);
-  const may = permitted(state.message.grant, ladder);
+  const may = permitted(publishState.answer.grant, ladder);
   const from = ladder.unreadable === undefined ? where(ladder.source) : 'unreadable settings';
-  status.stopBefore = { ...ladder, from, mandate: state.mandate };
+  status.stopBefore = { ...ladder, from, mandate: publishState.mandate };
   const updates = await prUpdatesInForce($);
   status.prUpdates = {
     ...updates,
@@ -294,7 +314,7 @@ async function onStatus(
   status.mayOpenPr = may.pr;
   status.mayMerge = may.merge;
   status.mayRelease = may.release;
-  status.commentRequested = state.message.grant.comment;
+  status.commentRequested = publishState.answer.grant.comment;
   try {
     const root = await ensureRoot($);
     if (!root) return { result: 'Not in a git repository; review-cycle gates nothing here.' };
@@ -306,7 +326,7 @@ async function onStatus(
     let c: Awaited<ReturnType<typeof coverageOf>> = null;
     try {
       const { base, fallback } = await reviewBaseRead(gitOf($), root.top);
-      c = await coverageOf(gitOf($), root.top, base, tree, state.reviews);
+      c = await coverageOf(gitOf($), root.top, base, tree, reviewState.reviews);
       status.reviewBase = base;
       if (fallback !== null) status.reviewBaseNote = fallback;
     } catch (error) {
@@ -318,7 +338,7 @@ async function onStatus(
     status.changed = c?.rows.length ?? null;
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
-    status.roundsSinceCommit = roundsOf(state.reviews.slice(state.roundsFrom));
+    status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
     // The newest last: how many rounds each recent push took to converge.
     // Unreadable, it is null with the reason; the rest of the status still holds.
     try {
@@ -374,18 +394,18 @@ async function nudgeSet(
 ): Promise<Output<ConfigHook>> {
   const r = await next(e);
   if (r.deny !== undefined) return r;
-  state.nudge = r.value !== false;
-  if (state.owed !== null && !(await nudgeWanted($))) state.owed = null;
+  reviewState.nudge = r.value !== false;
+  if (reviewState.owed !== null && !(await nudgeWanted($))) reviewState.owed = null;
   return r;
 }
 
 export const register: Register = (on, options) => {
-  state.gateOn = options.enabled !== false;
-  state.stopBefore = stopBeforeOf(options.stopBefore);
-  state.stopBeforeRetired = retiredOf(options.stopBefore);
-  state.prUpdates = prUpdatesOf(options.prUpdates);
-  state.nudge = options.nudge !== false;
-  state.unaskedNotice = options.unaskedNotice === true;
+  baseState.gateOn = options.enabled !== false;
+  publishState.stopBefore = stopBeforeOf(options.stopBefore);
+  publishState.stopBeforeRetired = retiredOf(options.stopBefore);
+  publishState.prUpdates = prUpdatesOf(options.prUpdates);
+  reviewState.nudge = options.nudge !== false;
+  publishState.unaskedNotice = options.unaskedNotice === true;
   on('config.set', { key: 'review-cycle.enabled' }, onConfigSet);
   on('config.set', { key: 'review-cycle.stopBefore' }, onConfigSet);
   on('config.set', { key: 'review-cycle.prUpdates' }, onConfigSet);
@@ -395,14 +415,16 @@ export const register: Register = (on, options) => {
   // `/clear` and a resume end the session without a fresh session.start.
   on('session.end', async ($, e, next) => {
     // After a reload, take the record back first, or it would restore what this clears.
-    if (state.gateOn) await recallOnce($);
-    state.reviewing = null;
-    state.message = { ...state.message, ...UNGRANTED, unread: null, said: null };
+    if (baseState.gateOn) await recallOnce($);
+    reviewState.reviewing = null;
+    // A new turn object, as a new message makes: nudgeReview tells them apart by identity.
+    reviewState.turn = { ...reviewState.turn };
+    publishState.answer = { ...UNGRANTED, unread: null, said: null };
     // The last offer does not outlast the conversation it was made in.
-    state.said = { text: '', before: '', origin: null };
-    state.lastAnswer = '';
+    publishState.said = { text: '', before: '', origin: null };
+    publishState.lastAnswer = '';
     // A fresh conversation may start something else, so an epic job ends here too.
-    state.mandate = null;
+    publishState.mandate = null;
     void keep($);
     return next(e);
   });
@@ -433,7 +455,7 @@ export const register: Register = (on, options) => {
   // step's usage, summed here.
   on('turn.step', async function* ($, e, next) {
     const r = yield* next(e);
-    const leg = e.agentId === undefined ? undefined : state.legs.get(e.agentId);
+    const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
     const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
     // A count off the API's shape would make the kept record one isKept refuses.
     if (leg && spent && isSpend(spent)) {
@@ -446,7 +468,9 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Skill' }, keptSkill);
   on('tool.call', { tool: 'Bash' }, keptBash).catch(onBashError);
   on('tool.call', { tool: MCP_GITHUB }, keptGithubTool).catch(onGithubToolError);
-  on('tool.call', { tool: 'Bash' }, onBashEdits);
+  on('tool.call', { tool: 'Bash' }, ($, e, next) =>
+    onBashEdits($, e, next, (agentId) => runningLeg(agentId) !== null),
+  );
   on('tool.call', { tool: 'Edit' }, onEditContained);
   on('tool.call', { tool: 'Write' }, onWriteContained);
   on('tool.call', { tool: 'Edit' }, onEdit).catch(onEditError);

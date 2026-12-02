@@ -1,6 +1,6 @@
-import { state } from '../../state/gate-state';
 import type { $ } from '../engine';
 import { firstLine } from '../git';
+import { baseState } from '../state';
 import { aliasScript, aliasShell, parseShellAliases, readAliases } from './shell';
 
 // Claude Code writes its shell snapshot only once the session's first Bash
@@ -25,8 +25,8 @@ export async function readOwnAliases($: $): Promise<string | null> {
     }
     const aliases = readAliases(r.stdout, tag);
     if (aliases === null) return 'the shell stopped before printing its aliases';
-    state.shellAliases = aliases;
-    state.aliasesLoaded = true;
+    baseState.shellAliases = aliases;
+    baseState.aliasesLoaded = true;
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -36,10 +36,10 @@ export async function readOwnAliases($: $): Promise<string | null> {
 // Failing both reads leaves the aliases unknown, not empty: the snapshot is
 // retried on the next Bash call, and the first unchecked command says so.
 export async function loadShellAliases($: $): Promise<void> {
-  if (state.aliasesLoaded) return;
-  state.ownRead ??= readOwnAliases($);
-  const own = await state.ownRead;
-  if (state.aliasesLoaded) return;
+  if (baseState.aliasesLoaded) return;
+  baseState.ownRead ??= readOwnAliases($);
+  const own = await baseState.ownRead;
+  if (baseState.aliasesLoaded) return;
   try {
     const home = await $.env.get('HOME');
     const config = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home ? `${home}/.claude` : null);
@@ -48,14 +48,14 @@ export async function loadShellAliases($: $): Promise<void> {
     const dir = `${config}/shell-snapshots`;
     const newest = newestSnapshot(await $.fs.list(dir), shell);
     if (newest === null) throw new Error(`no shell snapshot in ${dir} yet`);
-    state.shellAliases = parseShellAliases(await $.fs.read(`${dir}/${newest}`), true);
-    state.aliasError = null;
-    state.aliasesLoaded = true;
+    baseState.shellAliases = parseShellAliases(await $.fs.read(`${dir}/${newest}`), true);
+    baseState.aliasError = null;
+    baseState.aliasesLoaded = true;
   } catch (error) {
     // Another Bash call's read may have succeeded while this one waited.
-    if (state.aliasesLoaded) return;
+    if (baseState.aliasesLoaded) return;
     const snapshot = error instanceof Error ? error.message : String(error);
-    state.aliasError = `reading them from the shell failed (${own}); ${snapshot}`;
+    baseState.aliasError = `reading them from the shell failed (${own}); ${snapshot}`;
   }
 }
 

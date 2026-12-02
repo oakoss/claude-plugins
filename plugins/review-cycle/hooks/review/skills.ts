@@ -1,20 +1,20 @@
 import type { HookFor, MatchedHook } from 'claude-code';
 
 import type { $, Input, NextOf, Output } from '../base/engine';
-import { state } from '../state/gate-state';
-import { keep } from '../state/keep';
+import { keepReview } from './keep';
 import { isReviewSkill, resumed } from './resume';
 import { reviewPr } from './scratch';
+import { reviewState } from './state';
 
 type SkillHook = MatchedHook<'tool.call', { tool: 'Skill' }>;
 
 export function onSkill($: $, e: Input<SkillHook>, next: NextOf<SkillHook>): ReturnType<SkillHook> {
-  if (!e.agentId && e.skill === 'review-cycle:review-pr') state.message.prWindow = true;
+  if (!e.agentId && e.skill === 'review-cycle:review-pr') reviewState.turn.prWindow = true;
   if (!e.agentId && e.skill === 'review-cycle:review') {
-    state.message.prWindow = false;
+    reviewState.turn.prWindow = false;
     // A review already under way needs no reminder to start one.
-    state.message.nudged = true;
-    state.owed = null;
+    reviewState.turn.nudged = true;
+    reviewState.owed = null;
   }
   return next(e);
 }
@@ -46,9 +46,9 @@ export async function onReviewSkill(
   const r = await next(e);
   if (e.pluginName === 'review-cycle' && subagentSkills === 0) {
     // The text the model reads, which is what the engine re-attaches and cuts.
-    state.reviewing = r.text;
+    reviewState.reviewing = r.text;
     reviewPr.open = e.skill === 'review-cycle:review-pr';
-    void keep($);
+    void keepReview($);
   }
   return r;
 }
@@ -60,7 +60,7 @@ export async function onCompact(
 ): Promise<Output<HookFor<'session.compact'>>> {
   const r = await next(e);
   if (e.agentId !== undefined || r.messages === undefined) return r;
-  const messages = resumed(r.messages, state.reviewing, (text) => ({
+  const messages = resumed(r.messages, reviewState.reviewing, (text) => ({
     role: 'user' as const,
     text,
     toolUses: [],

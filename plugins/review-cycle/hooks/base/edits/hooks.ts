@@ -1,6 +1,5 @@
 import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
-import { runningLeg, state } from '../../state/gate-state';
 import {
   currentText,
   ensureRoot,
@@ -22,6 +21,7 @@ import {
 } from '../settings';
 import { loadShellAliases } from '../shell/aliases-io';
 import { readCommand } from '../shell/command';
+import { baseState } from '../state';
 import { editsSkipped, mayWrite, measureEdits } from './edits';
 
 export type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;
@@ -94,7 +94,7 @@ export async function onMonitor(
 ): Promise<Output<MonitorHook>> {
   if (e.command === undefined) return next(e);
   await loadShellAliases($);
-  const r = readCommand(e.command, state.shellAliases, marketplaceOf($.plugin.root));
+  const r = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
   const judged =
     r.touchesGate ||
     r.classification.kind !== 'none' ||
@@ -125,11 +125,12 @@ export async function onBashEdits(
   $: $,
   e: Input<BashHook>,
   next: NextOf<BashHook>,
+  isReviewerLeg: (agentId: string | undefined) => boolean,
 ): Promise<Output<BashHook>> {
   const skip =
-    runningLeg(e.agentId) !== null ||
+    isReviewerLeg(e.agentId) ||
     e.run_in_background === true ||
-    !mayWrite(e.command, state.shellAliases);
+    !mayWrite(e.command, baseState.shellAliases);
   if (skip) return next(e);
   let root: Repo | null;
   // onBash, registered first, has already looked the root up; this guards a

@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
-import { NO_GRANT, UNGRANTED } from '../../hooks/publish/consent';
-import { isKept, keptOf, offKept, restoredOf, type KeptSource } from '../../hooks/state/kept';
-import type { Kept } from '../../types';
-
-const SHA = 'a'.repeat(40);
+import {
+  isKeptReview,
+  keptReviewOf,
+  offKeptReview,
+  restoredReviewOf,
+  type KeptReviewSource,
+} from '../../hooks/review/kept';
+import type { KeptReview } from '../../types';
 
 const leg = (done: boolean, capped = false) => ({
   type: 'review-cycle:code-reviewer',
@@ -18,7 +21,7 @@ const leg = (done: boolean, capped = false) => ({
 
 const SPEND = { steps: 2, input: 4, cacheWrite: 10, cacheRead: 80, output: 6 };
 
-function source(): KeptSource & { message: { unread: null; said: string } } {
+function source(): KeptReviewSource {
   return {
     reviews: [{ type: 'codex', trees: ['t0', 't1'], reviewedPaths: ['a.ts'] }],
     legs: new Map([
@@ -32,97 +35,89 @@ function source(): KeptSource & { message: { unread: null; said: string } } {
       ],
       ['finished', { ...leg(true), timer: null }],
     ]),
-    message: {
-      tree: 't1',
-      nudged: true,
-      prWindow: false,
-      grant: { ...NO_GRANT, pr: true, pushNamed: ['main'] },
-      unread: null,
-      said: 'push it',
-    },
-    messages: 3,
-    lastAnswer: 'Pushed.',
+    turn: { tree: 't1', nudged: true, prWindow: false },
     dropped: [{ agentId: 'x', text: 'no receipt', old: false }],
     capped: ['y'],
     scratch: ['/tmp/s'],
     reviewerChanges: ['git add'],
-    mandate: { epic: 'cpl-7ktn' },
     roundsFrom: 1,
-    pushed: [['/repo/.git\torigin/main', SHA]],
     reviewing: '# Review cycle',
   };
 }
 
 // What a reload reads back: a copy, sharing nothing with the state it came from.
-const roundTrip = (k: Kept): unknown => structuredClone(k);
+const roundTrip = (k: KeptReview): unknown => structuredClone(k);
 
-describe('keptOf', () => {
-  test('drops each leg timer and the message fields a reload starts over', () => {
-    const k = keptOf(source());
+describe('keptReviewOf', () => {
+  test('drops each leg timer', () => {
+    const k = keptReviewOf(source());
     expect(k.legs).toEqual([
       ['running', { ...leg(false), spend: SPEND }],
       ['finished', leg(true)],
     ]);
-    expect(Object.keys(k.message).toSorted()).toEqual(
-      ['grant', 'nudged', 'prWindow', 'tree'].toSorted(),
-    );
+    expect(Object.keys(k.turn).toSorted()).toEqual(['nudged', 'prWindow', 'tree']);
   });
 
   test('copies each field from its own source field', () => {
     const s = source();
-    expect(keptOf(s)).toMatchObject({
+    expect(keptReviewOf(s)).toMatchObject({
       reviews: s.reviews,
+      turn: s.turn,
       dropped: s.dropped,
       capped: ['y'],
       scratch: ['/tmp/s'],
       reviewerChanges: ['git add'],
-      messages: 3,
-      lastAnswer: 'Pushed.',
-      mandate: s.mandate,
       roundsFrom: 1,
-      pushed: s.pushed,
       reviewing: '# Review cycle',
     });
   });
 
-  test('keeps only the fields a kept leg declares', () => {
+  test('keeps only the fields a kept leg or turn declares', () => {
     const s = source();
     s.legs = new Map([['l', { ...leg(false), timer: null, abort: 'not kept' } as never]]);
-    expect(keptOf(s).legs).toEqual([['l', leg(false)]]);
+    s.turn = { ...s.turn, grant: 'not kept' } as never;
+    const k = keptReviewOf(s);
+    expect(k.legs).toEqual([['l', leg(false)]]);
+    expect(k.turn).toEqual({ tree: 't1', nudged: true, prWindow: false });
   });
 
-  test('writes a record isKept takes back', () => {
-    expect(isKept(roundTrip(keptOf(source())))).toBe(true);
+  test('writes a record isKeptReview takes back', () => {
+    expect(isKeptReview(roundTrip(keptReviewOf(source())))).toBe(true);
   });
 });
 
-describe('restoredOf', () => {
-  test('takes back every kept field, legs without a timer and the message without its text', () => {
+describe('restoredReviewOf', () => {
+  test('takes back every kept field, legs without a timer', () => {
     const s = source();
-    const r = restoredOf(keptOf(s));
-    expect(r).toEqual({
+    expect(restoredReviewOf(keptReviewOf(s))).toEqual({
       ...s,
       legs: new Map([
         ['running', { ...leg(false), spend: SPEND, timer: null }],
         ['finished', { ...leg(true), timer: null }],
       ]),
-      message: { ...s.message, said: null },
     });
   });
 
   test('takes back no key a record carries beyond the kept fields', () => {
-    const k = { ...keptOf(source()), gateOn: false, stopBefore: 'never stop' };
-    expect(isKept(k)).toBe(true);
-    expect(Object.keys(restoredOf(k)).toSorted()).toEqual(Object.keys(keptOf(source())).toSorted());
+    const k = { ...keptReviewOf(source()), gateOn: false, grant: 'not kept' };
+    expect(isKeptReview(k)).toBe(true);
+    expect(Object.keys(restoredReviewOf(k)).toSorted()).toEqual(
+      Object.keys(keptReviewOf(source())).toSorted(),
+    );
+  });
+
+  test('takes back a turn of its own, not the record’s', () => {
+    const k = keptReviewOf(source());
+    expect(restoredReviewOf(k).turn).not.toBe(k.turn);
   });
 
   test('keeps again what it took back', () => {
-    const k = keptOf(source());
-    expect(keptOf(restoredOf(k))).toEqual(k);
+    const k = keptReviewOf(source());
+    expect(keptReviewOf(restoredReviewOf(k))).toEqual(k);
   });
 });
 
-describe('isKept', () => {
+describe('isKeptReview', () => {
   type Mutate = (k: Record<string, any>) => void;
   // One field wrong at a time; every other field stays valid.
   const broken: [string, Mutate][] = [
@@ -133,21 +128,15 @@ describe('isKept', () => {
     ['a leg flag that is not boolean', (k) => (k.legs[0][1].counted = 'no')],
     ['a leg spend with a negative count', (k) => (k.legs[0][1].spend.output = -1)],
     ['a leg spend missing a count', (k) => delete k.legs[0][1].spend.steps],
-    ['a message tree that is a number', (k) => (k.message.tree = 1)],
-    ['a message flag that is missing', (k) => delete k.message.prWindow],
-    ['a grant missing a field', (k) => delete k.message.grant.pr],
-    ['a grant with an unknown push', (k) => (k.message.grant.push = 'force')],
-    ['a message count that is a string', (k) => (k.messages = '3')],
+    ['a turn tree that is a number', (k) => (k.turn.tree = 1)],
+    ['a turn flag that is missing', (k) => delete k.turn.prWindow],
     ['a dropped review without its text', (k) => delete k.dropped[0].text],
     ['a capped leg that is not a string', (k) => (k.capped = [1])],
-    ['a mandate that is not an epic id', (k) => (k.mandate = { epic: 'not an id' })],
     ['rounds counted past the reviews', (k) => (k.roundsFrom = 2)],
     ['negative rounds', (k) => (k.roundsFrom = -1)],
-    ['a push target without its tab', (k) => (k.pushed[0][0] = 'origin/main')],
-    ['a pushed commit that is not an object id', (k) => (k.pushed[0][1] = 'abc')],
     ['a review skill text that is a number', (k) => (k.reviewing = 1)],
-    ['no message', (k) => delete k.message],
-    ['a message that is a list', (k) => (k.message = [])],
+    ['no turn', (k) => delete k.turn],
+    ['a turn that is a list', (k) => (k.turn = [])],
     ['a review type that is not a string', (k) => (k.reviews[0].type = 1)],
     ['a review tree that is not a string', (k) => (k.reviews[0].trees = ['t0', 1])],
     ['review trees that are not a list', (k) => (k.reviews[0].trees = { 0: 't0', 1: 't1' })],
@@ -160,66 +149,56 @@ describe('isKept', () => {
       `a leg ${flag} flag that is a string`,
       (k) => (k.legs[0][1][flag] = 'no'),
     ]),
-    ['a nudged flag that is a string', (k) => (k.message.nudged = 'no')],
-    ['a last answer that is a number', (k) => (k.lastAnswer = 1)],
+    ['a nudged flag that is a string', (k) => (k.turn.nudged = 'no')],
     ['a dropped review whose agent is a number', (k) => (k.dropped[0].agentId = 1)],
     ['a dropped review whose age is a string', (k) => (k.dropped[0].old = 'no')],
     ['a scratch directory that is a number', (k) => (k.scratch = [1])],
     ['a reviewer change that is a number', (k) => (k.reviewerChanges = [1])],
-    ['a mandate epic in a list', (k) => (k.mandate = { epic: ['cpl-7ktn'] })],
     ['fractional rounds', (k) => (k.roundsFrom = 0.5)],
-    ['a push entry with one part', (k) => (k.pushed[0] = ['/repo/.git\torigin/main'])],
-    ['a push target that is a number', (k) => (k.pushed[0][0] = 1)],
-    ['a pushed commit in a list', (k) => (k.pushed[0][1] = [SHA])],
-    ['a pushed commit with a prefix', (k) => (k.pushed[0][1] = `x${SHA}`)],
-    ['a pushed commit with a suffix', (k) => (k.pushed[0][1] = `${SHA}x`)],
-    ['a pushed commit in upper case', (k) => (k.pushed[0][1] = SHA.toUpperCase())],
-    ['a push entry with three parts', (k) => k.pushed[0].push(SHA)],
     ['review trees that are null', (k) => (k.reviews[0].trees = null)],
     // A record whose lists are missing or hold null is refused, not thrown on.
-    ...(['reviews', 'legs', 'dropped', 'pushed'] as const).flatMap((list): [string, Mutate][] => [
+    ...(['reviews', 'legs', 'dropped'] as const).flatMap((list): [string, Mutate][] => [
       [`a record without ${list}`, (k) => delete k[list]],
       [`${list} holding null`, (k) => (k[list] = [null])],
     ]),
   ];
 
   test.each(broken)('refuses %s', (_, mutate) => {
-    const k = roundTrip(keptOf(source())) as Record<string, any>;
+    const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
     mutate(k);
-    expect(isKept(k)).toBe(false);
+    expect(isKeptReview(k)).toBe(false);
   });
 
-  test('takes a record with no mandate and no review running', () => {
-    const k = roundTrip(keptOf(source())) as Record<string, any>;
-    Object.assign(k, { mandate: null, reviewing: null, legs: [], roundsFrom: 0 });
-    expect(isKept(k)).toBe(true);
+  test('takes a record with no review running', () => {
+    const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
+    Object.assign(k, { reviewing: null, legs: [], roundsFrom: 0 });
+    expect(isKeptReview(k)).toBe(true);
   });
 
-  test('takes a leg whose tree was unreadable and a SHA-256 push', () => {
-    const k = roundTrip(keptOf(source())) as Record<string, any>;
+  test('takes a leg whose tree was unreadable', () => {
+    const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
     k.legs[0][1].spawnTree = null;
-    k.pushed[0][1] = 'b'.repeat(64);
-    expect(isKept(k)).toBe(true);
+    expect(isKeptReview(k)).toBe(true);
   });
 
   test('refuses what is not a record', () => {
-    for (const x of [null, [], 'gate', 1]) expect(isKept(x)).toBe(false);
+    for (const x of [null, [], 'gate', 1]) expect(isKeptReview(x)).toBe(false);
   });
 });
 
-describe('offKept', () => {
-  test('keeps settled legs and reviews, and drops what an answer while off settles', () => {
-    const off = offKept(keptOf(source()));
+describe('offKeptReview', () => {
+  test('keeps settled legs and reviews, and drops what only watching kept true', () => {
+    const off = offKeptReview(keptReviewOf(source()));
     expect(off.legs.map(([id]) => id)).toEqual(['finished']);
     expect(off.reviews).toHaveLength(1);
-    expect(off.message).toEqual({ tree: null, nudged: false, prWindow: false, ...UNGRANTED });
-    expect(off).toMatchObject({ lastAnswer: '', mandate: null, reviewing: null });
-    expect(isKept(roundTrip(off))).toBe(true);
+    expect(off.turn).toEqual({ tree: null, nudged: false, prWindow: false });
+    expect(off.reviewing).toBeNull();
+    expect(isKeptReview(roundTrip(off))).toBe(true);
   });
 
   test('keeps a capped leg that never finished', () => {
     const s = source();
     s.legs = new Map([['capped', { ...leg(false, true), timer: null }]]);
-    expect(offKept(keptOf(s)).legs.map(([id]) => id)).toEqual(['capped']);
+    expect(offKeptReview(keptReviewOf(s)).legs.map(([id]) => id)).toEqual(['capped']);
   });
 });

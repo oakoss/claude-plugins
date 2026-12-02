@@ -2,7 +2,7 @@ import type { MatchedHook } from 'claude-code';
 
 import { run, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
-import { state } from '../state/gate-state';
+import { reviewState } from './state';
 import { madeByAnother, ownerOf, scratchNamed, sweep } from './sweep';
 
 type ScratchHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__scratch' }>;
@@ -29,7 +29,7 @@ export async function registerScratch($: $): Promise<void> {
         'Ends every process still running in, or naming a path inside, a scratch directory mcp__review-cycle__scratch made in this conversation, before a resume or fork included, then removes the directory. Call it once the cycle ends, after every leg reported, was dropped, or was stopped. Reports per directory how many processes it ended, whether it removed the directory, and any errors; a directory it could not remove stays listed for the next sweep.',
       inputSchema: { type: 'object', properties: {} },
     });
-    state.sweepServed = true;
+    reviewState.sweepServed = true;
   } catch {
     // Without the sweep, scratch refuses, and legs fall back to their own mktemp -d.
   }
@@ -42,11 +42,11 @@ export async function onScratch(
 ): Promise<Output<ScratchHook>> {
   // A new cycle starts here, whether or not it gets a directory, so the capped
   // legs listed from now on are this cycle's.
-  state.capped = [];
+  reviewState.capped = [];
   const fallback =
     'Legs use their own mktemp -d instead, and nothing sweeps them; say so in the summary.';
   // A directory nothing can sweep would only pile up.
-  if (!state.sweepServed) {
+  if (!reviewState.sweepServed) {
     return {
       result: `review-cycle's sweep tool is not registered, so it made no scratch directory. ${fallback}`,
     };
@@ -59,7 +59,7 @@ export async function onScratch(
         result: `review-cycle could not make a scratch directory (${firstLine(r.stderr) || `exit ${r.exitCode}`}). ${fallback}`,
       };
     }
-    state.scratch.push(dir);
+    reviewState.scratch.push(dir);
     // So a sweep reading it back can tell whether its maker still runs; ps
     // prints the time in the caller's zone and language (measured), so pinned.
     await run($, [
@@ -89,7 +89,7 @@ async function tmpRoot($: $): Promise<string> {
 // $.session.messages() answers at most this many (claude-code.d.ts).
 const TRANSCRIPT_READ = 4096;
 
-// A resumed or forked session starts with an empty `state.scratch`; its
+// A resumed or forked session starts with an empty `reviewState.scratch`; its
 // transcript keeps the scratch tool's answers, which name each directory.
 export async function scratchFromTranscript($: $): Promise<{ dirs: string[]; why?: string }> {
   try {
@@ -105,7 +105,9 @@ export async function scratchFromTranscript($: $): Promise<{ dirs: string[]; why
         u.tool === 'mcp__review-cycle__scratch' && typeof u.text === 'string' ? [u.text] : [],
       ),
     );
-    const named = scratchNamed(texts, await tmpRoot($)).filter((d) => !state.scratch.includes(d));
+    const named = scratchNamed(texts, await tmpRoot($)).filter(
+      (d) => !reviewState.scratch.includes(d),
+    );
     const dirs: string[] = [];
     for (const dir of named) {
       const there = await run($, ['test', '-d', dir]);
@@ -123,7 +125,7 @@ export async function onSweep(
   _next: NextOf<SweepHook>,
 ): Promise<Output<SweepHook>> {
   if (reviewPr.open && e.agentId === undefined) {
-    state.reviewing = null;
+    reviewState.reviewing = null;
     reviewPr.open = false;
   }
   return { result: await sweepScratch($) };
@@ -160,13 +162,13 @@ async function sweepScratch($: $): Promise<string> {
     earlier.why === undefined
       ? ''
       : ` Directories made before a resume or fork may not all have been looked for: ${earlier.why}.`;
-  const dirs = [...state.scratch, ...earlier.dirs];
+  const dirs = [...reviewState.scratch, ...earlier.dirs];
   if (dirs.length === 0) return `No scratch directory to sweep.${unread}`;
   const swept = [];
   for (const dir of dirs) {
     let r;
     try {
-      const own = state.scratch.includes(dir);
+      const own = reviewState.scratch.includes(dir);
       // A fork shares its parent's transcript, so the parent may still be
       // working in a directory read from it, between rounds as well as during.
       const runner = own ? null : await ownerStillRunning($, dir);
@@ -184,7 +186,7 @@ async function sweepScratch($: $): Promise<string> {
       r = { dir, stopped: 0, removed: false, errors: [messageOf(error)] };
     }
     // Kept until it is gone, so a failed sweep can be tried again.
-    if (r.removed) state.scratch = state.scratch.filter((d) => d !== dir);
+    if (r.removed) reviewState.scratch = reviewState.scratch.filter((d) => d !== dir);
     swept.push(r);
   }
   return `${JSON.stringify(swept, null, 2)}${unread}`;

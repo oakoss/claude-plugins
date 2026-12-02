@@ -1,7 +1,7 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import { state } from '../state/gate-state';
 import { firstLine, messageOf, repoAt, type Git, type Repo, type Run } from './git';
+import { baseState } from './state';
 import type { Store } from './store';
 
 export type $ = EngineInterface;
@@ -50,11 +50,11 @@ export function gitOf($: $): Git {
 }
 
 export async function ensureRoot($: $): Promise<Repo | null> {
-  if (state.root === undefined) {
+  if (baseState.root === undefined) {
     const repo = await repoAt(gitOf($), null, await $.session.cwd());
-    state.root = repo === 'none' ? null : repo;
+    baseState.root = repo === 'none' ? null : repo;
   }
-  return state.root;
+  return baseState.root;
 }
 
 export async function currentText($: $, path: string): Promise<string | null> {

@@ -12,7 +12,7 @@ import { firstLine, messageOf, type Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
 import { branchesUnreviewed, stackUnreviewed } from '../review/push-coverage';
-import { state } from '../state/gate-state';
+import { reviewState } from '../review/state';
 import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
 import {
   configured,
@@ -30,6 +30,7 @@ import {
   type PrUpdates,
   type PrUpdatesInForce,
 } from './pr-updates';
+import { publishState } from './state';
 
 // Why a judged call does not run after all: a newer message than the one its
 // grant was read at (`message`), or an abort, past which nothing would report
@@ -39,7 +40,7 @@ export function overtaken(
   signal: AbortSignal,
   what: string,
 ): { deny: string } | null {
-  if (state.messages !== message) {
+  if (publishState.messages !== message) {
     return deny(
       `the user sent a new message while the gate was checking this ${what}, so it did not run. Act on their message.`,
     );
@@ -58,7 +59,7 @@ export const SUBAGENT =
 export async function ladderOf($: $): Promise<InForce> {
   const rungs: Partial<Record<'project' | 'local', StopBefore | null>> = {};
   const retired: Partial<Record<'user' | 'project' | 'local', string | null>> = {
-    user: state.stopBeforeRetired,
+    user: publishState.stopBeforeRetired,
   };
   for (const source of ['project', 'local'] as const) {
     try {
@@ -70,8 +71,8 @@ export async function ladderOf($: $): Promise<InForce> {
       return { stopBefore: STRICTEST, source: 'default', unreadable };
     }
   }
-  const set = effective(state.stopBefore, rungs.project ?? null, rungs.local ?? null);
-  const ladder = withMandate(set, state.mandate?.epic ?? null);
+  const set = effective(publishState.stopBefore, rungs.project ?? null, rungs.local ?? null);
+  const ladder = withMandate(set, publishState.mandate?.epic ?? null);
   const from = set.source === 'default' || set.source === 'mandate' ? null : retired[set.source];
   return from === null || from === undefined ? ladder : { ...ladder, retired: from };
 }
@@ -89,8 +90,14 @@ export async function prUpdatesInForce($: $): Promise<PrUpdatesInForce & { unrea
       return { prUpdates: DEFAULT_PR_UPDATES, source: 'default', unreadable };
     }
   }
-  const set = effectivePrUpdates(state.prUpdates, values.project ?? null, values.local ?? null);
-  return state.said.origin === 'sdk' ? { prUpdates: DEFAULT_PR_UPDATES, source: 'default' } : set;
+  const set = effectivePrUpdates(
+    publishState.prUpdates,
+    values.project ?? null,
+    values.local ?? null,
+  );
+  return publishState.said.origin === 'sdk'
+    ? { prUpdates: DEFAULT_PR_UPDATES, source: 'default' }
+    : set;
 }
 
 // The gh reads GitHub judging needs, each failing into a reason to ask.
@@ -158,7 +165,7 @@ export function ghLookups($: $): GhLookups {
     stackUnreviewed: async (remote) => {
       const root = await ensureRoot($);
       if (root === null) return { deny: 'the gate cannot find the repository, so nothing ran.' };
-      return stackUnreviewed(gitOf($), root.top, leaseIoOf($, root), remote, state.reviews);
+      return stackUnreviewed(gitOf($), root.top, leaseIoOf($, root), remote, reviewState.reviews);
     },
     branchesUnreviewed: async (remote, branches, defaultBranch) => {
       const root = await ensureRoot($);
@@ -170,7 +177,7 @@ export function ghLookups($: $): GhLookups {
         remote,
         branches,
         defaultBranch,
-        state.reviews,
+        reviewState.reviews,
       );
     },
   };
@@ -205,7 +212,7 @@ export function leaseIoOf($: $, root: Repo): LeaseIo {
   };
   const prefix = `${root.common}\t`;
   const pushed = new Map(
-    state.pushed
+    publishState.pushed
       .filter(([k]) => k.startsWith(prefix))
       .map(([k, id]) => [k.slice(prefix.length), id]),
   );

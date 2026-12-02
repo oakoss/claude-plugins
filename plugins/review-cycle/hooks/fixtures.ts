@@ -157,12 +157,16 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
   // The kit keeps one store for a file's tests, where a save an earlier test
   // left running can land after this one starts, so the load's first read of
   // the gate's record answers from the world.
+  const read = new Set<string>();
   on('state.get', ($: unknown, e: { key: string }, next: any) => {
-    if (e.key !== 'gate' || w.keptRead) return next(e);
+    if (!(e.key in KEPT_SHAPES) || read.has(e.key)) return next(e);
+    read.add(e.key);
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-17', value: w.kept.record }, version: 1 } };
+    const key = e.key as keyof typeof KEPT_SHAPES;
+    const value = keptHalves(w.kept.record)[key];
+    return { value: { value: { shape: KEPT_SHAPES[key], value }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -585,6 +589,21 @@ export function keptRecord(over: Record<string, unknown>) {
     pushed: [],
     reviewing: null,
     ...over,
+  };
+}
+
+// The shape each gate's atom is kept under, by state key.
+const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-1' } as const;
+
+// A keptRecord as the two gates keep it: the review gate under `gate`, the
+// publish gate under `publish`.
+export function keptHalves(record: any): { gate: unknown; publish: unknown } {
+  if (typeof record !== 'object' || record === null) return { gate: record, publish: record };
+  const { message, messages, lastAnswer, mandate, pushed, ...review } = record;
+  const { grant, ...turn } = message ?? {};
+  return {
+    gate: { ...review, turn: message === undefined ? undefined : turn },
+    publish: { grant, messages, lastAnswer, mandate, pushed },
   };
 }
 

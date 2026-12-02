@@ -2,9 +2,9 @@ import type { MatchedHook } from 'claude-code';
 
 import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
-import { state } from '../state/gate-state';
 import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
 import { offerQuestion, UNLED } from './offers';
+import { publishState } from './state';
 import {
   MAX_REPLIES,
   OPEN_THREADS_QUERY,
@@ -110,7 +110,7 @@ export async function onReply(
   next: NextOf<ReplyHook>,
 ): Promise<Output<ReplyHook>> {
   if (e.agentId) return { result: `review-cycle: ${SUBAGENT}` };
-  const message = state.messages;
+  const message = publishState.messages;
   const input = e as { replies?: unknown; preview?: unknown };
   const items = replyItemsOf(input.replies);
   if ('why' in items) return { result: `review-cycle: ${items.why}` };
@@ -126,7 +126,7 @@ export async function onReply(
   const { prUpdates, unreadable } = await prUpdatesInForce($);
   const context = {
     // The turn's grant, so a message queued after the request keeps it.
-    asked: state.message.grant.comment,
+    asked: publishState.answer.grant.comment,
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,

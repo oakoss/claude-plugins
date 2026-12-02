@@ -30,6 +30,7 @@ import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import { committingAlias, readCommand, shownCommand } from './base/shell/command';
 import type { Finishes } from './base/shell/git-args';
+import { baseState } from './base/state';
 import { covers, type Grant } from './publish/consent';
 import { ASKED_FOR, judgeGh, permitted, type GhConsent } from './publish/gh-verdict';
 import {
@@ -40,6 +41,7 @@ import {
   prUpdatesInForce,
   SUBAGENT,
 } from './publish/judge';
+import { keepPublish } from './publish/keep';
 import { where } from './publish/ladder';
 import { OPEN_PULL_FIELDS } from './publish/pr-updates';
 import {
@@ -49,11 +51,12 @@ import {
   type PushConsent,
   type Unasked,
 } from './publish/push-judge';
+import { publishState } from './publish/state';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './review/containment';
+import { keepReview } from './review/keep';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
 import { recordRounds, roundsOf } from './review/rounds';
-import { runningLeg, state } from './state/gate-state';
-import { keep } from './state/keep';
+import { reviewState, runningLeg } from './review/state';
 
 type GithubHook = MatchedHook<'tool.call', { tool: RegExp }>;
 
@@ -66,9 +69,9 @@ export async function onGithubTool(
   const action = mcpAction(e.tool, e);
   if (action === null) return next(e);
   if (e.agentId) return deny(SUBAGENT);
-  const message = state.messages;
+  const message = publishState.messages;
   const shown = shownCall(e.tool, e);
-  const gh = await judgeGh(shown, [action], ghConsent(state.message.grant), ghLookups($));
+  const gh = await judgeGh(shown, [action], ghConsent(publishState.answer.grant), ghLookups($));
   if ('deny' in gh) return deny(gh.deny);
   const stale = overtaken(message, next.signal, 'call');
   if (stale !== null) return stale;
@@ -139,7 +142,7 @@ export async function onBash(
       background: e.run_in_background === true,
       capped: leg.capped,
     });
-    state.reviewerChanges.push(...records);
+    reviewState.reviewerChanges.push(...records);
     return notes;
   };
   let r: Output<BashHook>;
@@ -159,11 +162,11 @@ export async function onBash(
 
 // The consent a GitHub call is judged against.
 function ghConsent(grant: Grant): GhConsent {
-  return { grant, unread: state.message.unread };
+  return { grant, unread: publishState.answer.unread };
 }
 
 function pushConsent(command: string): PushConsent {
-  return () => ({ unread: state.message.unread, shown: quote(command) });
+  return () => ({ unread: publishState.answer.unread, shown: quote(command) });
 }
 
 async function judgeBash(
@@ -172,10 +175,10 @@ async function judgeBash(
   next: NextOf<BashHook>,
 ): Promise<Output<BashHook>> {
   // A newer message overtakes anything decided from this one.
-  const message = state.messages;
-  const granted = state.message.grant;
+  const message = publishState.messages;
+  const granted = publishState.answer.grant;
   await loadShellAliases($);
-  const reading = readCommand(e.command, state.shellAliases, marketplaceOf($.plugin.root));
+  const reading = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
   if (reading.touchesGate) return deny(SWITCHED_BY_USER);
   const cls = reading.classification;
   if (cls.kind === 'refuse') return deny(cls.reason);
@@ -216,13 +219,14 @@ async function judgeBash(
       notes.length === 0 || ran.deny !== undefined
         ? ran
         : { ...ran, context: [...(ran.context ?? []), ...notes] };
-    if (state.aliasError === null || state.aliasErrorShown || r.deny !== undefined) return r;
-    state.aliasErrorShown = true;
+    if (baseState.aliasError === null || baseState.aliasErrorShown || r.deny !== undefined)
+      return r;
+    baseState.aliasErrorShown = true;
     return {
       ...r,
       context: [
         ...(r.context ?? []),
-        `review-cycle could not read the user's shell aliases (${state.aliasError}), so an aliased git commit or push is not checked. Tell the user.`,
+        `review-cycle could not read the user's shell aliases (${baseState.aliasError}), so an aliased git commit or push is not checked. Tell the user.`,
       ],
     };
   }
@@ -261,7 +265,7 @@ async function judgeBash(
       prUpdating($),
     );
     if ('deny' in verdict) return deny(verdict.deny);
-    const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, state.reviews);
+    const coverage = await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews);
     if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
     // Only a push that would run is steered, so its own refusals come first.
     const layer = await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root));
@@ -321,12 +325,12 @@ function ranUnasked($: $, { step, ladder, prUpdate }: Unasked): string {
       : `review-cycle: ran ${ASKED_FOR[step]} without asking, since the stop-before setting is ${ladder.stopBefore} (${where(ladder.source)}).`;
   // A step the setting lets through repeats a choice the user made once; a
   // push to a pull request already open is shown whatever the notice says.
-  if (prUpdate !== undefined || state.unaskedNotice) $.ui.log(line);
+  if (prUpdate !== undefined || publishState.unaskedNotice) $.ui.log(line);
   return line;
 }
 
 function quote(command: string): string {
-  const shown = shownCommand(command, state.shellAliases);
+  const shown = shownCommand(command, baseState.shellAliases);
   return shown.length > MAX_SHOWN ? `${shown.slice(0, MAX_SHOWN)}…` : shown;
 }
 
@@ -345,7 +349,7 @@ async function watch(
   next: NextOf<BashHook>,
   checked: Checked,
   // What the user allowed for this call: their message, or their pick.
-  granted: Grant = state.message.grant,
+  granted: Grant = publishState.answer.grant,
   // The message count `granted` was read at; a newer message stops the call.
   message: number | null = null,
   ran: readonly Unasked[] = [],
@@ -406,7 +410,7 @@ async function watch(
             git,
             root.top,
             pushed.map((p) => ({ ...p, old: before.get(`refs/remotes/${p.name}`) ?? null })),
-            state.reviews,
+            reviewState.reviews,
           );
           if (unseen !== null) notes.push(unseen);
         } catch (error) {
@@ -427,9 +431,9 @@ const PUSHED_MAX = 200;
 function notePushed(root: Repo, pushed: readonly { name: string; id: string }[]): void {
   for (const { name, id } of pushed) {
     const key = `${root.common}\t${name}`;
-    state.pushed = [...state.pushed.filter(([k]) => k !== key), [key, id]];
+    publishState.pushed = [...publishState.pushed.filter(([k]) => k !== key), [key, id]];
   }
-  state.pushed = state.pushed.slice(-PUSHED_MAX);
+  publishState.pushed = publishState.pushed.slice(-PUSHED_MAX);
 }
 
 // Records the rounds reviewed since the last entry, once a push lands; a count
@@ -441,18 +445,20 @@ async function recordPushRounds(
 ): Promise<void> {
   const after = pushed.at(-1)?.id;
   if (after === undefined) return;
-  const from = state.roundsFrom;
-  const rounds = roundsOf(state.reviews.slice(from));
-  state.roundsFrom = state.reviews.length;
-  state.reviewing = null;
+  const from = reviewState.roundsFrom;
+  const rounds = roundsOf(reviewState.reviews.slice(from));
+  reviewState.roundsFrom = reviewState.reviews.length;
+  reviewState.reviewing = null;
   // What the legs dropped or changed describes the cycle this push ends,
   // unless a counted leg still runs: the review skill reads its entries once it
   // finishes. A review-pr leg counts toward nothing, and nothing prunes it.
-  if (![...state.legs.values()].some((l) => l.counts && !l.done)) {
-    state.dropped = [];
-    state.reviewerChanges = [];
+  if (![...reviewState.legs.values()].some((l) => l.counts && !l.done)) {
+    reviewState.dropped = [];
+    reviewState.reviewerChanges = [];
   }
-  void keep($);
+  void keepReview($);
+  // notePushed ran first; its record is kept now too, not only once the call ends.
+  void keepPublish($);
   const now = await $.clock.now();
   roundsAt = Math.max(now, roundsAt + 1);
   const entry = {
@@ -490,7 +496,7 @@ export function onBashError(
     (next.error.kind === 'timeout'
       ? 'it ran out of time; running it again may work'
       : next.error.kind);
-  const r = readCommand(e.command, state.shellAliases);
+  const r = readCommand(e.command, baseState.shellAliases);
   const quiet =
     r.classification.kind === 'none' &&
     r.aliasCalls.length === 0 &&

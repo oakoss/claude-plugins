@@ -3,8 +3,8 @@
 // review was given, which the gate keeps across a reload.
 
 import { ensureRoot, gitOf, type $ } from '../base/engine';
-import { state } from '../state/gate-state';
 import { citedOf, ownWorkOf, parseRanges, type OwnWork } from './own-work';
+import { reviewState } from './state';
 
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
@@ -22,8 +22,8 @@ export async function ownWorkFor(
   if (typeof since !== 'string' || !OBJECT_ID.test(since)) {
     return { error: "since must be the cycle's first spawn tree, as the status tool printed it" };
   }
-  const latest = state.reviews.at(-1)?.trees[0];
-  if (latest === undefined || !state.reviews.some((r) => r.trees[0] === since)) {
+  const latest = reviewState.reviews.at(-1)?.trees[0];
+  if (latest === undefined || !reviewState.reviews.some((r) => r.trees[0] === since)) {
     return { error: `no reviewer this session was given ${since}; count by hand` };
   }
   const root = await ensureRoot($);

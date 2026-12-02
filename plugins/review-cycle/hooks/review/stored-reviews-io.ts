@@ -1,7 +1,7 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
 import { heldTrees, messageOf, type Repo } from '../base/git';
 import { entryName } from '../base/journal';
-import { state } from '../state/gate-state';
+import { reviewState } from './state';
 import { readReviews, recordReview } from './stored-reviews';
 import type { Review } from './witness';
 
@@ -41,8 +41,8 @@ export async function recallStoredReviews($: $): Promise<void> {
       );
     }
     const usable = stored.filter((r) => r.trees.every((t) => held.has(t)));
-    state.reviews = [...usable, ...state.reviews];
-    state.roundsFrom += usable.length;
+    reviewState.reviews = [...usable, ...reviewState.reviews];
+    reviewState.roundsFrom += usable.length;
   } catch (error) {
     $.ui.toast(
       `review-cycle could not take back the reviews kept from earlier sessions, so that work is reviewed again: ${messageOf(error)}`,

@@ -2265,7 +2265,7 @@ describe('the stop-before setting', () => {
     });
     let kept: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
-      if (e.key === 'gate') kept = e.value;
+      if (e.key === 'publish') kept = e.value;
       return next(e);
     });
     await startSession($);
@@ -2285,7 +2285,7 @@ describe('the stop-before setting', () => {
     });
     let kept: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
-      if (e.key === 'gate') kept = e.value;
+      if (e.key === 'publish') kept = e.value;
       return next(e);
     });
     await startSession($);

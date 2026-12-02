@@ -8,6 +8,7 @@ import {
   fakeStore,
   fakeWorld,
   finishLeg,
+  keptHalves,
   keptRecord,
   NO_GRANT_KEPT,
   NOW,
@@ -24,30 +25,29 @@ import {
   statusOf,
   treeId,
   type World,
-} from '../fixtures';
+} from './fixtures';
 
 describe('a reload of the module', () => {
   test('keeps what reviewers saw in the host state', async ($, on) => {
     fakeWorld(on);
     let kept: any = null;
+    let published: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
       if (e.key === 'gate') kept = e.value;
+      if (e.key === 'publish') published = e.value;
       return next(e);
     });
     await startSession($);
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-17');
+    expect(kept?.shape).toBe('gate-18');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
-    expect(kept?.value.message).toMatchObject({
-      tree: expect.any(String),
-      nudged: false,
-      prWindow: false,
-      grant: { push: 'push' },
-    });
-    expect(kept?.value.mandate).toBeNull();
+    expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
+    expect(published?.shape).toBe('publish-1');
+    expect(published?.value.grant).toMatchObject({ push: 'push' });
+    expect(published?.value.mandate).toBeNull();
     await $.prompt.submit({
       text: '/pr-kit:do-epic cpl-czgp',
       origin: { kind: 'composer' },
@@ -55,7 +55,7 @@ describe('a reload of the module', () => {
       command: { name: 'pr-kit:do-epic', args: 'cpl-czgp' },
     });
     await settle();
-    expect(kept?.value.mandate).toEqual({ epic: 'cpl-czgp' });
+    expect(published?.value.mandate).toEqual({ epic: 'cpl-czgp' });
   });
 
   test('a save before the session start keeps what the reload left', async ($, on) => {
@@ -180,16 +180,16 @@ describe('a reload of the module', () => {
     fakeWorld(on);
     let kept: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
-      if (e.key === 'gate') kept = e.value;
+      if (e.key === 'publish') kept = e.value;
       return next(e);
     });
     await startSession($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.value.message.grant.push).toBe('push');
+    expect(kept?.value.grant.push).toBe('push');
     await say($, 'not yet');
     await settle();
-    expect(kept?.value.message.grant.push).toBe('none');
+    expect(kept?.value.grant.push).toBe('none');
   });
 
   test("a session's end clears the kept grant", async ($, on) => {
@@ -197,16 +197,16 @@ describe('a reload of the module', () => {
     on('session.end', () => ({ sessionId: 's' }));
     let kept: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
-      if (e.key === 'gate') kept = e.value;
+      if (e.key === 'publish') kept = e.value;
       return next(e);
     });
     await startSession($);
     await asked($, ASK.ship);
     await settle();
-    expect(kept?.value.message.grant.pr).toBe(true);
+    expect(kept?.value.grant.pr).toBe(true);
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await settle();
-    expect(kept?.value.message.grant).toEqual(NO_GRANT_KEPT);
+    expect(kept?.value.grant).toEqual(NO_GRANT_KEPT);
   });
 
   test('takes back an epic mandate, so the job keeps pushing', async ($, on) => {
@@ -281,30 +281,10 @@ describe('a reload of the module', () => {
 
   for (const [name, fields] of [
     ['a review without its paths', { reviews: [{ type: 'code-reviewer', trees: ['a', 'b'] }] }],
-    ['a mandate on no epic', { mandate: { epic: '' } }],
-    ['a mandate that is not one', { mandate: 'cpl-czgp' }],
     ['a message without its flags', { message: {} }],
-    [
-      'a grant that is not one',
-      {
-        message: {
-          tree: null,
-          nudged: true,
-          prWindow: false,
-          grant: { ...NO_GRANT_KEPT, push: 'everything' },
-        },
-      },
-    ],
     ['a rounds index past its reviews', { roundsFrom: 2 }],
     ['a rounds index below zero', { roundsFrom: -1 }],
     ['no rounds index', { roundsFrom: undefined }],
-    ['no pushes', { pushed: undefined }],
-    ['a push that names no commit', { pushed: [['/repo/.git\torigin/x', 'zz']] }],
-    [
-      'a push whose commit is not a string',
-      { pushed: [['/repo/.git\torigin/x', ['a'.repeat(40)]]] },
-    ],
-    ['a push keyed without its repository', { pushed: [['origin/x', 'a'.repeat(40)]] }],
     ['a review skill that is not a path', { reviewing: 1 }],
   ] as const) {
     test(`sets aside a record holding ${name}`, async ($, on) => {
@@ -323,6 +303,48 @@ describe('a reload of the module', () => {
       );
       const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
       expect(status.reviews).toBe(0);
+    });
+  }
+
+  // The publish gate's record is set aside on its own: the reviews still come back.
+  for (const [name, fields] of [
+    ['a mandate on no epic', { mandate: { epic: '' } }],
+    ['a mandate that is not one', { mandate: 'cpl-czgp' }],
+    [
+      'a grant that is not one',
+      {
+        message: {
+          tree: null,
+          nudged: true,
+          prWindow: false,
+          grant: { ...NO_GRANT_KEPT, push: 'everything' },
+        },
+      },
+    ],
+    ['no pushes', { pushed: undefined }],
+    ['a push that names no commit', { pushed: [['/repo/.git\torigin/x', 'zz']] }],
+    [
+      'a push whose commit is not a string',
+      { pushed: [['/repo/.git\torigin/x', ['a'.repeat(40)]]] },
+    ],
+    ['a push keyed without its repository', { pushed: [['origin/x', 'a'.repeat(40)]] }],
+  ] as const) {
+    test(`sets aside a publish record holding ${name}`, async ($, on) => {
+      const w = fakeWorld(on);
+      const toasts: string[] = [];
+      on('ui.toast', ($$: unknown, e: { text: string }) => {
+        toasts.push(e.text);
+        return { value: undefined };
+      });
+      const tree = treeId(w, w.work);
+      const review = { type: 'review-cycle:code-reviewer', trees: [tree, tree], reviewedPaths: [] };
+      reloadInto(on, { ...keptRecord({ reviews: [review] }), ...fields });
+      await startSession($);
+      expect(toasts).toEqual([
+        "review-cycle could not read the user's grant it kept, so it starts this load with none",
+      ]);
+      const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+      expect(status.reviews).toBe(1);
     });
   }
 
@@ -385,7 +407,7 @@ describe('a reload of the module', () => {
     const landed: number[] = [];
     const held: (() => void)[] = [];
     on('state.set', ($$: unknown, e: { key: string; value: any }, next: any) => {
-      if (e.key !== 'gate') return next(e);
+      if (e.key !== 'publish') return next(e);
       const go = async () => {
         const out = await next(e);
         if (out?.value?.isSet) landed.push(e.value.value.messages);
@@ -413,7 +435,7 @@ describe('a reload of the module', () => {
     const saved: any[] = [];
     const held: (() => void)[] = [];
     on('state.set', ($$: unknown, e: { key: string; value: any }, next: any) => {
-      if (e.key !== 'gate') return next(e);
+      if (e.key !== 'publish') return next(e);
       saved.push(e.value.value);
       if (saved.length > 1) return next(e);
       return new Promise((resolve) => {
@@ -463,13 +485,13 @@ describe('a reload of the module', () => {
           roundsFrom: 1,
         }),
       );
-      const saved: any[] = [];
+      const saved: Record<string, any[]> = { gate: [], publish: [] };
       on('state.set', ($$: unknown, e: { key: string; value: any }, next: any) => {
-        if (e.key === 'gate') saved.push(e.value?.value);
+        saved[e.key]?.push(e.value?.value);
         return next(e);
       });
       await startSession($);
-      expect(saved.at(-1)).toEqual(
+      const left = keptHalves(
         keptRecord({
           reviews: [review],
           legs: [
@@ -487,6 +509,8 @@ describe('a reload of the module', () => {
           roundsFrom: 1,
         }),
       );
+      expect(saved.gate?.at(-1)).toEqual(left.gate);
+      expect(saved.publish?.at(-1)).toEqual(left.publish);
     },
   );
 
