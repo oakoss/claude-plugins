@@ -33,17 +33,11 @@ export type KeptSpend = {
 
 // What the user's latest message granted, as consent.ts's Grant.
 export type KeptGrant = Readonly<{
-  commit: boolean;
-  finish: readonly ('merge' | 'cherry-pick' | 'revert' | 'rebase')[];
   push: 'none' | 'push' | 'lease' | 'bare';
   pushNamed: readonly string[];
   pr: boolean;
   merge: boolean;
   mergeNamed: readonly string[];
-  autoMerge: boolean;
-  readyNamed: readonly string[];
-  readyRelease: boolean;
-  readyMain: boolean;
   mergeStack: readonly string[];
   approve: boolean;
   release: boolean;
@@ -60,7 +54,6 @@ export type Kept = {
     nudged: boolean;
     prWindow: boolean;
     grant: KeptGrant;
-    pointed: { named: readonly string[]; answer: readonly string[]; unplaced: boolean };
   };
   messages: number;
   lastAnswer: string;
@@ -78,12 +71,7 @@ export type Kept = {
   capped: string[];
   scratch: string[];
   reviewerChanges: string[];
-  // `HoldState` in hooks/consent/hold.ts.
-  hold: Readonly<{
-    floor: Readonly<{ step: KeptStep; how: 'mentioned' | 'declined' }>;
-    declined: Readonly<{ step: KeptStep; how: 'mentioned' | 'declined' }> | null;
-  }> | null;
-  // The epic a "do epic <id>" message started a job on, until a hold ends it.
+  // The epic a typed /pr-kit:do-epic started a job on, until the next turn.
   mandate: Readonly<{ epic: string }> | null;
   roundsFrom: number;
   pushed: [string, string][];

@@ -1,14 +1,12 @@
 import type { PromptOrigin, Timer } from 'claude-code';
 
 import type { Kept, KeptSpend } from '../../types';
-import { NO_GRANT, NOTHING_POINTED } from '../consent/consent';
+import { NO_GRANT, type NamedStep } from '../consent/consent';
 import type { Mandate } from '../consent/exact';
-import type { Hold, HoldState, HoldStep } from '../consent/hold';
 import type { StopBefore } from '../consent/ladder';
 import type { MissKind } from '../consent/misses';
 import type { PrUpdates } from '../consent/pr-updates';
 import type { Consent } from '../consent/reading';
-import { NO_STANDING, type Standing } from '../gate/gh-verdict';
 import type { Coverage, Repo } from '../gate/git';
 import { describeUncovered, uncoveredOf, type Review } from '../review/witness';
 import type { Restored } from './kept';
@@ -51,7 +49,7 @@ export type Message = Consent & {
 export type Miss = {
   message: string;
   offer: string;
-  steps: HoldStep[];
+  steps: NamedStep[];
   refusal: string;
   kind: MissKind;
   saved: boolean;
@@ -106,10 +104,8 @@ export type GateState = {
   nudge: boolean;
   // The user's /config value for showing a step the setting ran unasked.
   unaskedNotice: boolean;
-  hold: HoldState;
   // A typed /pr-kit:do-epic raises the ladder to merge until the next turn.
   mandate: Kept['mandate'];
-  standing: Standing;
   // Where in `reviews` the next push's rounds start counting.
   roundsFrom: number;
   // `<git common dir>\t<remote>/<branch>` and the commit this agent last
@@ -134,7 +130,6 @@ export const state: GateState = {
     prWindow: false,
     unread: null,
     said: null,
-    pointed: NOTHING_POINTED,
   },
   owed: null,
   messages: 0,
@@ -157,16 +152,12 @@ export const state: GateState = {
   prUpdates: null,
   nudge: true,
   unaskedNotice: false,
-  hold: null,
   mandate: null,
-  standing: NO_STANDING,
   roundsFrom: 0,
   pushed: [],
   reviewing: null,
   codexRead: new Map(),
 };
-
-export const held = (): Hold => state.hold?.floor ?? null;
 
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
@@ -189,12 +180,10 @@ type Unkept =
   | 'nudge'
   | 'owed'
   | 'unaskedNotice'
-  | 'standing'
   | 'codexRead';
 const _keptFields: Equal<Exclude<keyof GateState, Unkept>, keyof Kept> = true;
 const _keptLeg: Equal<Omit<Leg, 'timer'>, Kept['legs'][number][1]> = true;
 const _keptReview: Equal<Review, Kept['reviews'][number]> = true;
-const _keptHold: Equal<HoldState, Kept['hold']> = true;
 const _keptMandate: Equal<Mandate | null, Kept['mandate']> = true;
 const _keptMiss: Equal<Miss, Kept['misses'][number]> = true;
 const _keptMessage: Equal<Omit<Message, 'unread' | 'said'>, Kept['message']> = true;

@@ -5,7 +5,7 @@
 
 import type { Store } from '../ledger/ledger-store';
 import { prune, readJournal, writeEntry } from '../state/journal';
-import { HOLD_STEPS, type HoldStep } from './hold';
+import { NAMED_STEPS as HOLD_STEPS, type NamedStep as HoldStep } from './consent';
 
 // 'refused': the gate refused the step. 'model' is read from records kept by
 // earlier versions, where a model check granted the step; nothing writes it.

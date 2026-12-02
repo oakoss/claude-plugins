@@ -1,6 +1,5 @@
 import type { Kept, KeptLeg } from '../../types';
-import { EPIC_ID, isGrant, isPointed, isStrings, UNGRANTED } from '../consent/consent';
-import { HOLD_STEPS } from '../consent/hold';
+import { EPIC_ID, isGrant, isStrings, NAMED_STEPS, UNGRANTED } from '../consent/consent';
 import { isSpend } from '../review/spend';
 
 // A SHA-1 or SHA-256 object name.
@@ -13,7 +12,7 @@ export type KeptSource = Omit<Kept, 'legs'> & {
 };
 
 export function keptOf(s: KeptSource): Kept {
-  const { tree, nudged, prWindow, grant, pointed } = s.message;
+  const { tree, nudged, prWindow, grant } = s.message;
   return {
     reviews: s.reviews,
     legs: [...s.legs].map(([id, l]) => [
@@ -30,10 +29,7 @@ export function keptOf(s: KeptSource): Kept {
         spend: l.spend,
       } satisfies Record<keyof KeptLeg, unknown>,
     ]),
-    message: { tree, nudged, prWindow, grant, pointed } satisfies Record<
-      keyof Kept['message'],
-      unknown
-    >,
+    message: { tree, nudged, prWindow, grant } satisfies Record<keyof Kept['message'], unknown>,
     messages: s.messages,
     lastAnswer: s.lastAnswer,
     misses: s.misses,
@@ -41,7 +37,6 @@ export function keptOf(s: KeptSource): Kept {
     capped: s.capped,
     scratch: s.scratch,
     reviewerChanges: s.reviewerChanges,
-    hold: s.hold,
     mandate: s.mandate,
     roundsFrom: s.roundsFrom,
     pushed: s.pushed,
@@ -71,7 +66,6 @@ export function restoredOf(k: Kept): Restored {
     capped: k.capped,
     scratch: k.scratch,
     reviewerChanges: k.reviewerChanges,
-    hold: k.hold,
     mandate: k.mandate,
     roundsFrom: k.roundsFrom,
     pushed: k.pushed,
@@ -83,7 +77,7 @@ const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
 const flags = (o: Record<string, unknown>, keys: readonly string[]) =>
   keys.every((key) => typeof o[key] === 'boolean');
-const isStep = (x: unknown) => HOLD_STEPS.some((step) => step === x);
+const isStep = (x: unknown) => NAMED_STEPS.some((step) => step === x);
 
 function isReview(r: unknown): boolean {
   return (
@@ -109,29 +103,14 @@ function isLeg(entry: unknown): boolean {
   );
 }
 
-function isReason(r: unknown): boolean {
-  return isRecord(r) && isStep(r.step) && (r.how === 'mentioned' || r.how === 'declined');
-}
-
-function isHold(h: unknown): boolean {
-  if (h === null) return true;
-  return (
-    isRecord(h) &&
-    isReason(h.floor) &&
-    (h.declined === null ||
-      (isReason(h.declined) && (h.declined as { how: string }).how === 'declined'))
-  );
-}
-
-// While off, a running leg finishes and a hold or question is answered unseen;
-// a finished or capped leg is already settled.
+// While off, a running leg finishes and a question is answered unseen; a
+// finished or capped leg is already settled.
 export function offKept(k: Kept): Kept {
   return {
     ...k,
     legs: k.legs.filter(([, leg]) => leg.done || leg.capped),
     message: { tree: null, nudged: false, prWindow: false, ...UNGRANTED },
     lastAnswer: '',
-    hold: null,
     mandate: null,
     reviewing: null,
   };
@@ -151,7 +130,6 @@ export function isKept(k: unknown): k is Kept {
     (m.tree === null || typeof m.tree === 'string') &&
     flags(m, ['nudged', 'prWindow']) &&
     isGrant(m.grant) &&
-    isPointed(m.pointed) &&
     Number.isFinite(k.messages) &&
     typeof k.lastAnswer === 'string' &&
     Array.isArray(k.misses) &&
@@ -178,7 +156,6 @@ export function isKept(k: unknown): k is Kept {
     isStrings(k.capped) &&
     isStrings(k.scratch) &&
     isStrings(k.reviewerChanges) &&
-    isHold(k.hold) &&
     (k.mandate === null ||
       (isRecord(k.mandate) &&
         typeof k.mandate.epic === 'string' &&

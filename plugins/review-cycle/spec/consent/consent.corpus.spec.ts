@@ -16,11 +16,10 @@ function steps(g: Grant): string[] {
   return [
     ...(g.push === 'none' ? [] : ['push']),
     ...(g.pr ? ['pr'] : []),
-    ...(g.merge || g.autoMerge ? ['merge'] : []),
+    ...(g.merge ? ['merge'] : []),
     ...(g.approve ? ['approve'] : []),
     ...(g.release ? ['release'] : []),
     ...(g.comment ? ['comment'] : []),
-    ...(g.finish.length > 0 ? ['finish'] : []),
   ];
 }
 

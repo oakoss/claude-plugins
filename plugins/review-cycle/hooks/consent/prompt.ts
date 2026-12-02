@@ -1,6 +1,5 @@
 import type { HookFor, MatchedHook } from 'claude-code';
 
-import { NO_STANDING } from '../gate/gh-verdict';
 import { worktreeTree } from '../gate/git';
 import { reminderFor } from '../review/nudge-io';
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../state/engine';
@@ -8,7 +7,7 @@ import { HUMAN, state } from '../state/gate-state';
 import { recallOnce } from '../state/keep';
 import { mandateAfter } from './exact';
 import { offerQuestion, UNLED } from './offers';
-import { consentOf, ownWords, readMessage } from './reading';
+import { consentOf, ownWords } from './reading';
 
 type OfferHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__offer' }>;
 
@@ -30,10 +29,8 @@ export async function onPromptSubmit(
   if (HUMAN.has(e.origin.kind)) {
     state.messages++;
     const typed = ownWords(e.text);
-    const reading = readMessage(typed, state.lastAnswer);
-    state.said = { text: typed, before: state.lastAnswer, origin: e.origin.kind };
-    state.hold = null;
-    state.standing = NO_STANDING;
+    const before = state.lastAnswer;
+    state.said = { text: typed, before, origin: e.origin.kind };
     state.mandate = mandateAfter(state.mandate, e.command, e.turnId === undefined);
     if (e.command?.name === 'pr-kit:do-epic' && state.mandate === null) {
       const note = `review-cycle: /pr-kit:do-epic was typed with ${JSON.stringify(e.command.args.trim())}, which is not an epic id, so no job started and pushes and pull requests follow the stop-before setting. Tell the user.`;
@@ -59,7 +56,12 @@ export async function onPromptSubmit(
       // A slash command may never reach the agent, so the reminder waits for
       // the next message; typing the review skill is the review itself.
       const waits = owed !== null && e.command !== undefined && !reviews;
-      state.message = { ...consentOf(reading), tree, nudged: waits || reviews, prWindow: false };
+      state.message = {
+        ...consentOf(typed, before),
+        tree,
+        nudged: waits || reviews,
+        prWindow: false,
+      };
       if (owed === null || waits) return next(e);
       const reminder = reviews ? null : await reminderFor($, owed.since, tree);
       const r = await next(

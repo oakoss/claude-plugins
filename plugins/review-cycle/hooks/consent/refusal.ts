@@ -23,18 +23,15 @@ function questionOf(closing: string): string {
 
 function grants(grant: Grant, step: MissStep): boolean {
   if (step === 'push') return covers(grant, 'push');
-  if (step === 'merge') return grant.merge || grant.autoMerge || grant.mergeStack.length > 0;
-  // A merge the user asked for covers the version pull request too, and a
-  // release once it is ready was read, though it waits.
-  if (step === 'release') {
-    return grant.release || grant.readyRelease || grant.merge || grant.mergeStack.length > 0;
-  }
+  if (step === 'merge') return grant.merge || grant.mergeStack.length > 0;
+  // A merge the user asked for covers the version pull request too.
+  if (step === 'release') return grant.release || grant.merge || grant.mergeStack.length > 0;
   if (step === 'comment') return grant.comment;
   return grant.pr;
 }
 
-// Not a hold step's word: "fix the comment in foo.ts" holds nothing, but a
-// refused comment that message named is still worth keeping.
+// Not a step's word: "fix the comment in foo.ts" names nothing, but a refused
+// comment that message named is still worth keeping.
 const COMMENT_NAMED = /\b(?:comment|reply|replies|respond|post)(?:s|ed|ing)?\b/i;
 
 export function noteMiss(refusal: string, step: MissStep): void {

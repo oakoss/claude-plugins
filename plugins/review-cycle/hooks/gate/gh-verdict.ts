@@ -2,9 +2,8 @@
 // the refusals when they may not. Pure: what it needs from gh or the settings
 // comes through `GhLookups`, which judge.ts builds.
 
-import { covers, NAMED_ELSEWHERE, type Grant, type UnreadOffer } from '../consent/consent';
-import { holds, settingLets, type Hold, type HoldReason, type HoldStep } from '../consent/hold';
-import type { Ladder, Step } from '../consent/ladder';
+import { covers, type Grant, type NamedStep, type UnreadOffer } from '../consent/consent';
+import { asks, type Ladder, type Step } from '../consent/ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from '../consent/offers';
 import { type MergeSet, mergeSet, type readStack } from '../shell/stack';
 import type { GhAction, PushRef, Unlookable } from './github';
@@ -28,8 +27,7 @@ import {
 // `retired` names a retired rung the setting in force was read from.
 export type InForce = Ladder & { unreadable?: string; retired?: string };
 // A step that runs without the user asking for it directly, by the ladder.
-// `ready` says why a merge asked for once the pull request is ready ran now.
-export type Unasked = { step: Step; ladder: Ladder; ready?: string };
+export type Unasked = { step: Step; ladder: Ladder };
 
 // What a gh read printed, or why the step asks instead; `slow` when gh never
 // answered, so running the step again may get through.
@@ -58,11 +56,6 @@ export type GhLookups = {
   repoUrl: () => Promise<Lookup>;
   // The branch the checkout is on, empty when HEAD is on none.
   branch: () => Promise<Lookup>;
-  // The default branch and the rolled-up state of its head commit's checks and
-  // statuses: "<branch> <SUCCESS|PENDING|EXPECTED|FAILURE|ERROR|NONE>".
-  mainChecks: () => Promise<Lookup>;
-  // This repository's version pull requests, newest first: "<n>:<STATE> …".
-  versionPulls: () => Promise<Lookup>;
   // The pull request `gh pr view <lookup>` names, `what` saying which in a failure.
   pullRequest: (
     lookup: readonly string[],
@@ -100,8 +93,8 @@ function read(r: Lookup, what: string): Lookup {
 
 // What may run: what the user asked for, and what the ladder lets through.
 type Allowed = Readonly<Record<Step, boolean>>;
-export function permitted(granted: Grant, ladder: Ladder, held: Hold): Allowed {
-  const free = (step: Step) => settingLets(step, ladder, held);
+export function permitted(granted: Grant, ladder: Ladder): Allowed {
+  const free = (step: Step) => !asks(ladder, step);
   return {
     push: covers(granted, 'push') || free('push'),
     pr: granted.pr || free('pr'),
@@ -126,7 +119,7 @@ function askMerge(t: Pick<Target, 'number' | 'repo' | 'home' | 'github'>, shown:
   return askFor({ step: 'merge', pulls: [t.home ? t.number : `${t.repo}#${t.number}`] }, shown);
 }
 
-const STEP_NAME: Record<HoldStep, string> = {
+const STEP_NAME: Record<NamedStep, string> = {
   push: 'a push',
   pr: 'a pull request',
   merge: 'a merge',
@@ -135,24 +128,9 @@ const STEP_NAME: Record<HoldStep, string> = {
   comment: 'a comment on GitHub',
 };
 
-// For a message that asks for steps beside other work (`besideOf`): what the
-// agent does about a request the gate did not grant.
-export function besideNote(steps: readonly HoldStep[]): string {
-  const named = steps.map((s) => STEP_NAME[s]).join(' and ');
-  return `review-cycle: this message seems to ask for ${named} beside other work, which the gate reads as no request, so it granted nothing. If the user asked for it, do the other work, then end your reply with the question mcp__review-cycle__offer gives for it, or for the first of them when no one question covers them all, on a line of its own ${UNLED}, and run a step only once they answer; do not try it first. If they were only talking about it, carry on.`;
-}
-
-// What held the steps, so the agent can tell the user.
-function heldWhy(held: HoldReason): string {
-  const step = STEP_NAME[held.step];
-  return held.how === 'mentioned'
-    ? `their message mentioned ${step} without asking for one`
-    : `they put off ${step}`;
-}
-
 // Why a reply granted nothing, when the refused step is one its offer named;
 // merging the version pull request is the release a merge offer covers.
-function unreadFor(unread: UnreadOffer | null, step: HoldStep | 'commit'): string | null {
+function unreadFor(unread: UnreadOffer | null, step: NamedStep): string | null {
   if (unread === null) return null;
   const named =
     unread.steps.includes(step) || (step === 'release' && unread.steps.includes('merge'));
@@ -166,32 +144,22 @@ export const ASKED_FOR: Record<Step | 'comment', string> = STEP_NAME;
 export function notAsked(
   step: Step | 'comment',
   ladder: InForce,
-  held: Hold,
   offered: UnreadOffer | null = null,
 ): string {
-  const what = ASKED_FOR[step];
   const unread = unreadFor(offered, step);
   const offer = unread === null ? '' : ` (${unread})`;
-  const why =
-    held !== null && holds(held, step)
-      ? `the user held off (${heldWhy(held)}) and hasn't asked for ${what} since`
-      : `the user's latest message doesn't ask for ${what}${offer}`;
+  const why = `the user's latest message doesn't ask for ${ASKED_FOR[step]}${offer}`;
   return ladder.unreadable === undefined
     ? why
     : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
 }
 
-function prRefusal(shown: string, ladder: InForce, held: Hold, unread: UnreadOffer | null): string {
-  return `${notAsked('pr', ladder, held, unread)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
+function prRefusal(shown: string, ladder: InForce, unread: UnreadOffer | null): string {
+  return `${notAsked('pr', ladder, unread)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
 }
 
-function submitRefusal(
-  shown: string,
-  ladder: InForce,
-  held: Hold,
-  unread: UnreadOffer | null,
-): string {
-  return `${notAsked('pr', ladder, held, unread)}, and \`gh stack submit\` also pushes every active branch of the stack with --force-with-lease, so nothing ran. To run it, ${askFor({ step: 'stack-submit' }, shown)}`;
+function submitRefusal(shown: string, ladder: InForce, unread: UnreadOffer | null): string {
+  return `${notAsked('pr', ladder, unread)}, and \`gh stack submit\` also pushes every active branch of the stack with --force-with-lease, so nothing ran. To run it, ${askFor({ step: 'stack-submit' }, shown)}`;
 }
 
 // The branch oakum's version pull request comes from: merging it is the release.
@@ -203,10 +171,6 @@ const CANNOT: Record<'elsewhere' | 'unnamed', string> = {
   unnamed:
     'it does not name the pull request by number and repository, so the gate cannot tell a release from a merge',
 };
-
-// The merge states GitHub merges at once, which is all `--auto` waits for:
-// required checks passed and nothing blocks (pr-watch reads ready the same).
-const READY = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
 
 // `repo` is `<owner>/<name>`, on this repository's host; `home` whether it is
 // this repository, whose owner is `homeOwner`.
@@ -271,13 +235,6 @@ async function stackSetOf(
   return mergeSet(target, read);
 }
 
-// The pull requests the user named to merge now and once ready. One the gate
-// cannot tell (`?`) names none.
-function namedOf(granted: Grant): { now: string[]; ready: string[] } {
-  return { now: knownOf(granted.mergeNamed), ready: knownOf(granted.readyNamed) };
-}
-const knownOf = (named: readonly string[]) => named.filter((n) => n !== NAMED_ELSEWHERE);
-
 // A merge the user asked for whose lookup GitHub was too slow to answer is
 // retried, not put back to them.
 const SLOW =
@@ -338,35 +295,13 @@ async function targetOf(
   return { number, state, mergeState, repo, home: there === here, homeOwner, github };
 }
 
-// Whether a merge asked for once the pull request is ready may run now: why
-// not, or why it may.
-function readyNow(t: Target): { asks: string; closed?: true } | { ready: string } {
-  // GitHub reports a merged pull request UNKNOWN for good.
-  if (t.state !== 'OPEN') return { asks: `#${t.number} is ${t.state.toLowerCase()}`, closed: true };
-  if (t.mergeState === 'UNKNOWN') {
-    return {
-      asks: `GitHub has not worked out yet whether #${t.number} can merge; try again shortly`,
-    };
-  }
-  if (!READY.has(t.mergeState)) {
-    return { asks: `GitHub reports #${t.number}'s merge state as ${t.mergeState}` };
-  }
-  return {
-    ready: `GitHub reports #${t.number} ${t.mergeState}, which is all \`--auto\` waits for`,
-  };
-}
-
-// Whether a merge that named no pull request reaches one the conversation
-// pointed at: a number the messages or the answer named, or one from this
-// repository headed by the current branch or oakum's version branch; a fork's
-// branch can share either name. A lookup that fails says why.
+// Whether a merge that named no pull request reaches one from this repository
+// headed by the current branch or oakum's version branch; a fork's branch can
+// share either name. A lookup that fails says why.
 async function pointedAt(
   lookups: GhLookups,
   lookup: readonly string[],
-  target: Target,
-  pointed: readonly string[],
 ): Promise<boolean | { asks: string; remedy: string | null }> {
-  if (pointed.includes(target.number)) return true;
   const pr = await lookups.pullRequest(lookup, MERGED);
   if ('asks' in pr) return { asks: pr.asks, remedy: pr.slow ? SLOW : null };
   if (pr.cross) return false;
@@ -378,48 +313,6 @@ async function pointedAt(
 }
 
 const MERGED = 'the pull request it merges';
-
-// Whether `t` is the version pull request a standing release covers: the one
-// open when the user asked, or the first opened after the newest then. A read
-// that fails covers nothing.
-async function releaseMatches(
-  lookups: GhLookups,
-  lookup: readonly string[],
-  t: Target,
-  release: NonNullable<Standing['release']>,
-): Promise<boolean> {
-  const which = await mergeStep(lookups, lookup);
-  if (!('step' in which) || which.step !== 'release') return false;
-  if ('pr' in release) return t.number === release.pr;
-  const listed = await lookups.versionPulls();
-  if (listed.asks !== undefined) return false;
-  const after = listed.out
-    .split(/\s+/)
-    .map((x) => Number.parseInt(x, 10))
-    .filter((n) => Number.isInteger(n) && n > release.after);
-  return after.length > 0 && t.number === String(Math.min(...after));
-}
-
-// Why the default branch is not done yet ("when main is done") and whether a
-// retry may clear it, or null when every check on its head commit succeeded.
-async function mainNotDone(lookups: GhLookups): Promise<{ asks: string; retry: boolean } | null> {
-  const r = read(await lookups.mainChecks(), "the default branch's checks");
-  if (r.asks !== undefined) return { asks: r.asks, retry: false };
-  const [branch = '', state = ''] = r.out.split(' ');
-  const on = `the checks on \`${branch}\``;
-  if (state === 'SUCCESS') return null;
-  if (state === 'PENDING' || state === 'EXPECTED') {
-    return { asks: `${on} have not finished`, retry: true };
-  }
-  if (state === 'FAILURE' || state === 'ERROR') return { asks: `${on} failed`, retry: false };
-  if (state === 'NONE') {
-    return {
-      asks: `\`${branch}\` reports no checks, so the gate cannot tell it is done`,
-      retry: false,
-    };
-  }
-  return { asks: `looking up ${on} printed \`${r.out}\``, retry: false };
-}
 
 // One verdict reads a pull request at most once: pointing and the release
 // check both ask for it.
@@ -535,7 +428,6 @@ function ghRefusal(
   kind: GhKind,
   ladder: InForce,
   always: string | null,
-  held: Hold,
   unread: UnreadOffer | null,
   thread: Threads = null,
   then: string | null = null,
@@ -544,11 +436,11 @@ function ghRefusal(
   const unreviewed =
     kind === 'push' ? ' It writes to GitHub directly, so no review covers it.' : '';
   if (thread === 'reply') {
-    return `${notAsked(kind, ladder, held, unread)}, so nothing ran. ${REPLY_TOOL} The command: ${shown}`;
+    return `${notAsked(kind, ladder, unread)}, so nothing ran. ${REPLY_TOOL} The command: ${shown}`;
   }
   const resolves = thread === 'resolve' ? ` ${RESOLVE_TOOL}` : '';
   const ask = kind === 'comment' ? askComment(shown) : askThem(GH_ASK[kind], shown);
-  return `${notAsked(kind, ladder, held, unread)}, so nothing ran.${asksAnyway}${unreviewed}${resolves} ${then ?? `To go ahead, ${ask}`}`;
+  return `${notAsked(kind, ladder, unread)}, so nothing ran.${asksAnyway}${unreviewed}${resolves} ${then ?? `To go ahead, ${ask}`}`;
 }
 
 // The thread actions of a refused call: replies alone, which the reply tool
@@ -580,26 +472,7 @@ export type MissStep = 'push' | 'pr' | 'merge' | 'release' | 'comment';
 // `notes` tell the agent what ran unchecked.
 export type GhVerdict =
   | { deny: string; step?: MissStep }
-  | { ran: Unasked[]; notes?: readonly string[]; used?: Used };
-
-// The asks for once ready that a merge allowed here fulfils, so they end.
-export type Used = { ready: readonly string[]; release: boolean };
-
-// Asks for once ready that outlast their message, covering no merge now.
-// `release` is the version pull request open when asked, or the first after.
-// `main` lists the asks that also wait on the default branch: numbers, and
-// RELEASE_ASK for the version pull request.
-export type Standing = Readonly<{
-  ready: readonly string[];
-  release: { pr: string } | { after: number } | null;
-  main: readonly string[];
-}>;
-
-export const RELEASE_ASK = 'release';
-export const NO_STANDING: Standing = Object.freeze({ ready: [], release: null, main: [] });
-
-export const standsFor = (s: Pick<Standing, 'ready' | 'release'>): boolean =>
-  s.ready.length > 0 || s.release !== null;
+  | { ran: Unasked[]; notes?: readonly string[] };
 
 // What the GitHub writes in a call may run, or the refusal of the first one
 // that may not. A comment is off the ladder: it needs the user's request. A
@@ -611,11 +484,10 @@ export async function judgeGh(
   consent: GhConsent,
   given: GhLookups,
 ): Promise<GhVerdict> {
-  const { grant: asked, held, unread, pointed, standing } = consent;
+  const { grant: asked, unread } = consent;
   const lookups = pullRequestOnce(given);
   const ran: Unasked[] = [];
   const notes: string[] = [];
-  const used = { ready: [] as string[], release: false };
   if (actions.length === 0) return { ran };
   const ladder = await lookups.ladder();
   const refuse = (
@@ -624,7 +496,7 @@ export async function judgeGh(
     thread: Threads = null,
     then: string | null = null,
   ) => ({
-    deny: ghRefusal(shown, kind, ladder, always, held, unread, thread, then),
+    deny: ghRefusal(shown, kind, ladder, always, unread, thread, then),
     ...(kind !== 'approve' && { step: kind }),
   });
   // A stack merge is judged as the merges it expands to, in its place, each
@@ -633,10 +505,10 @@ export async function judgeGh(
   for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
     const { action } = item;
     const granted = item.granted ?? asked;
-    const may = permitted(granted, ladder, held);
+    const may = permitted(granted, ladder);
     switch (action.kind) {
       case 'pr': {
-        if (!may.pr) return { deny: prRefusal(shown, ladder, held, unread), step: 'pr' };
+        if (!may.pr) return { deny: prRefusal(shown, ladder, unread), step: 'pr' };
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
       }
@@ -665,11 +537,7 @@ export async function judgeGh(
         if (!may.release) return refuse('release', null);
         const named = granted.releaseNamed;
         const { tag } = action;
-        if (
-          named.length > 0 &&
-          !settingLets('release', ladder, held) &&
-          (tag === null || !named.includes(tag))
-        ) {
+        if (named.length > 0 && asks(ladder, 'release') && (tag === null || !named.includes(tag))) {
           const asked = named.map((v) => `\`${v}\``).join(', ');
           const which = tag === null ? 'a release the gate cannot name' : `\`${tag}\``;
           const ask =
@@ -722,48 +590,26 @@ export async function judgeGh(
           };
         }
         // Named pull requests bind by the repository and number GitHub
-        // resolves (namesTarget), whatever the setting. One the gate cannot
-        // tell (`?`) binds `--auto` to none.
-        const { now: nowNamed, ready: readyNamed } = namedOf(granted);
-        // An unnamed merge now never covers one named for once ready ("merge
-        // it, and merge 62 once CI passes").
+        // resolves (namesTarget), whatever the setting.
+        const nowNamed = granted.mergeNamed;
         const nowAny = granted.merge && nowNamed.length === 0;
-        const readyAny =
-          granted.autoMerge &&
-          (action.auto ? readyNamed.length === 0 : granted.readyNamed.length === 0);
-        let covers = { now: nowAny, ready: readyAny };
+        let coversNow = nowAny;
         let target: Target | null = null;
-        // A bare merge reaches this branch's pull request, but not beside
-        // `gh pr checkout 62`, so an unlookable one must name a pointed number.
-        const unlookable = 'cannot' in action.lookup ? action.lookup : null;
+        // A bare merge reaches this branch's pull request.
         const bare =
           !('cannot' in action.lookup) &&
           (action.lookup[0] === undefined || action.lookup[0] === '--repo');
-        const besidePointed =
-          unlookable !== null &&
-          unlookable.cannot !== 'elsewhere' &&
-          unlookable.selector !== undefined &&
-          pointed.includes(unlookable.selector);
-        const unnamedMay = nowAny || readyAny;
-        const free =
-          (bare || besidePointed) &&
-          ((nowAny && readyNamed.length === 0) || (readyAny && action.auto));
-        // An unnamed merge of one nothing pointed at, or whose lookup failed,
+        const free = bare && nowAny;
+        // An unnamed merge whose target nothing named, or whose lookup failed,
         // is judged as if unasked, so it is never stricter than the setting;
         // a refusal there still names the failure (`lost`).
-        const settingMay = unnamedMay && settingLets('merge', ladder, held);
+        const settingMay = nowAny && !asks(ladder, 'merge');
         let unasked = false;
         let lost: string | null = null;
-        // "release when the PR is ready" covers oakum's version pull request
-        // once ready, and the release that merging it is.
-        let readyRelease = false;
-        // The standing ask that covers the merge, when one does.
-        let byStanding: string | null = null;
-        const isAsked = granted.merge || granted.autoMerge || granted.readyRelease;
-        if ((isAsked || standsFor(standing)) && !free) {
+        if (granted.merge && !free) {
           const t = await targetOf(lookups, action.lookup);
           if ('asks' in t) {
-            const named = [...nowNamed, ...readyNamed].map((n) => shownNamed(n)).join(', ');
+            const named = nowNamed.map((n) => shownNamed(n)).join(', ');
             const remedy =
               t.remedy === null
                 ? `To go ahead, ${askThem(GH_ASK.merge, shown)}`
@@ -772,27 +618,20 @@ export async function judgeGh(
               'unread' in t
                 ? `GitHub could not be read (${t.asks}), so the gate cannot tell which pull request this merges or rule out oakum's version pull request, and nothing ran. ${remedy}`
                 : `the user asked to merge ${named || 'a pull request'}, and the gate cannot tell whether this is it: ${t.asks}, so nothing ran. ${remedy}`;
-            // It may be one they named, and one merged now on readiness alone
-            // waits on GitHub whatever the setting.
-            unasked = settingMay && named === '' && (nowAny || (readyAny && action.auto));
+            unasked = settingMay && named === '';
             if (!unasked) return { deny: lost };
-            covers = { now: false, ready: false };
-          } else if (
-            !t.home &&
-            [nowNamed, readyNamed, standing.ready].every((l) => namedIn(l, t) === undefined)
-          ) {
+            coversNow = false;
+          } else if (!t.home && namedIn(nowNamed, t) === undefined) {
             return {
               deny: `it merges #${t.number} in ${t.repo}, not this repository, and the user has not named it with its repository, so nothing ran. To go ahead, ${askMerge(t, shown)}`,
             };
           } else {
             const nowHere = namedIn(nowNamed, t);
-            const readyHere = namedIn(readyNamed, t);
-            const unnamedHere = nowHere === undefined && readyHere === undefined;
-            unasked = settingMay && unnamedHere;
-            // A merge naming no pull request covers one the conversation pointed at.
+            unasked = settingMay && nowHere === undefined;
+            // A merge naming no pull request covers this branch's or the version one.
             const pointing =
-              t.home && unnamedMay && unnamedHere && !('cannot' in action.lookup)
-                ? await pointedAt(lookups, action.lookup, t, pointed)
+              t.home && nowAny && !('cannot' in action.lookup)
+                ? await pointedAt(lookups, action.lookup)
                 : false;
             if (typeof pointing === 'object') {
               const remedy =
@@ -802,88 +641,18 @@ export async function judgeGh(
               lost = `the user named no pull request, and the gate cannot tell whether the conversation pointed at #${t.number}: ${pointing.asks}, so nothing ran. ${remedy}`;
               if (!unasked) return { deny: lost };
             }
-            const isPointed = pointing === true;
             target = t;
-            covers = {
-              now:
-                granted.merge &&
-                (nowAny ? isPointed && readyHere === undefined : nowHere !== undefined),
-              ready: granted.autoMerge && (readyAny ? isPointed : readyHere !== undefined),
-            };
-            const lookable = !('cannot' in action.lookup) && t.home ? action.lookup : null;
-            if (granted.readyRelease && !covers.now && lookable !== null) {
-              const which = await mergeStep(lookups, lookable);
-              readyRelease = 'step' in which && which.step === 'release';
-              if (readyRelease) covers = { ...covers, ready: true };
-            }
-            // Any merge allowed of a pull request a standing ask names ends that
-            // ask, now or once ready; it covers only once ready.
-            const standingRelease =
-              standing.release !== null &&
-              lookable !== null &&
-              (await releaseMatches(lookups, lookable, t, standing.release));
-            const standingNamed = namedIn(standing.ready, t);
-            const standingHere = standingNamed !== undefined || standingRelease;
-            if (standingHere && !covers.now && !covers.ready) {
-              covers = { ...covers, ready: true };
-              byStanding = standingRelease ? RELEASE_ASK : (standingNamed ?? t.number);
-              readyRelease ||= standingRelease;
-            }
-            if (standingNamed !== undefined) used.ready.push(standingNamed);
-            else if (covers.ready && !covers.now && readyHere !== undefined) {
-              used.ready.push(readyHere);
-            }
-            if (standingRelease || (readyRelease && !covers.now)) used.release = true;
+            coversNow = nowAny ? pointing === true : nowHere !== undefined;
           }
-        }
-        // A pull request both named and bound as the release keeps either's condition.
-        const mainAsked =
-          byStanding === null
-            ? granted.readyMain
-            : standing.main.includes(byStanding) ||
-              (target !== null && namedIn(standing.main, target) !== undefined);
-        if (mainAsked && covers.ready && !covers.now) {
-          const main = await mainNotDone(lookups);
-          if (main !== null) {
-            const next = main.retry
-              ? 'Run the same command again once they pass; there is nothing to ask the user.'
-              : 'Tell the user, and merge nothing until they say.';
-            return {
-              deny: `the user asked to merge once the default branch is done, and ${main.asks}, so nothing ran. ${next} The command: ${shown}`,
-            };
-          }
-        }
-        // A merge now of one asked for once ready runs only when it already is.
-        if (target !== null && covers.ready && !covers.now && !action.auto) {
-          const now = readyNow(target);
-          if ('asks' in now && now.closed) {
-            return {
-              deny: `the user asked to merge only once the pull request is ready, and ${now.asks}, so nothing ran; \`--auto\` cannot merge it either. Tell the user. The command: ${shown}`,
-            };
-          }
-          // `--auto` on oakum's version pull request is a release too.
-          const releases = granted.release || readyRelease || settingLets('release', ladder, held);
-          if ('asks' in now && !releases && !('cannot' in action.lookup)) {
-            const which = await mergeStep(lookups, action.lookup);
-            if ('step' in which && which.step === 'release') return refuse('release', null);
-          }
-          if ('asks' in now) {
-            return {
-              deny: `the user asked to merge only once the pull request is ready, and ${now.asks}, so nothing ran. Run \`gh pr merge ${target.number} --auto${target.home ? '' : ` --repo ${target.repo}`}\`, which leaves the waiting to GitHub, or ${askMerge(target, shown)}`,
-            };
-          }
-          ran.push({ step: 'merge', ladder, ready: now.ready });
         }
         let known: Awaited<ReturnType<typeof mergeStep>> | null = null;
-        if (target !== null && !covers.now && !covers.ready && !unasked) {
-          const named = [...nowNamed, ...readyNamed].map((n) => shownNamed(n)).join(', ');
+        if (target !== null && !coversNow && !unasked) {
+          const named = nowNamed.map((n) => shownNamed(n)).join(', ');
           const wanted = named
             ? `the user asked to merge ${named}`
-            : unnamedMay
+            : nowAny
               ? `the user named no pull request, and neither they nor the answer they replied to named #${target.number}, nor is it this branch's or the version pull request`
-              : granted.readyRelease
-                ? "the user asked to merge only oakum's version pull request, once it is ready"
-                : 'the gate cannot tell which pull request the user asked to merge';
+              : 'the gate cannot tell which pull request the user asked to merge';
           // A release bound to a named pull request covers no other one.
           if (granted.release && named === '' && !('cannot' in action.lookup)) {
             known = await mergeStep(lookups, action.lookup);
@@ -898,23 +667,17 @@ export async function judgeGh(
         // A release that named versions cannot say which a version pull
         // request carries, so it does not cover merging one.
         const anyRelease = granted.release && granted.releaseNamed.length === 0;
-        const asked = {
-          ...granted,
-          merge: covers.now || covers.ready,
-          release: anyRelease || readyRelease,
-        };
-        const mayHere = permitted(asked, ladder, held);
+        const asked = { ...granted, merge: coversNow, release: anyRelease };
+        const mayHere = permitted(asked, ladder);
         // A release asks its own question, so only a covered merge with a
         // release grant skips the lookup that tells a merge from a release.
         const covered =
           granted.mergeNamed.length === 0 ||
           (target !== null && namedIn(nowNamed, target) !== undefined);
-        if (covers.now && covered && anyRelease) break;
-        // Allowed either way, a merge needs no lookup to run, except one run
-        // now on readiness alone: a release there is noted. One that runs
+        if (coversNow && covered && anyRelease) break;
+        // Allowed either way, a merge needs no lookup to run. One that runs
         // unasked is looked up only so its note names the step it is.
-        const readyOnly = target !== null && covers.ready && !covers.now && !action.auto;
-        if (mayHere.merge && mayHere.release && !readyOnly) {
+        if (mayHere.merge && mayHere.release) {
           if (!asked.merge) {
             const it = 'cannot' in action.lookup ? null : await mergeStep(lookups, action.lookup);
             const step = it !== null && 'step' in it ? it.step : 'merge';
@@ -979,17 +742,16 @@ export async function judgeGh(
           // so one answer covers the command: a push asked for in this message
           // does not last to the answer.
           if (!may.pr && action.step === 'submit') {
-            const isPushSet = settingLets('push', ladder, held);
-            const bound = !isPushSet
+            const bound = asks(ladder, 'push')
               ? null
               : 'unread' in action.where
                 ? { asks: action.where.unread }
                 : await lookups.stackLease(action.step, action.where.remote);
             if (bound === null || 'asks' in bound) {
-              return { deny: submitRefusal(shown, ladder, held, unread), step: 'pr' };
+              return { deny: submitRefusal(shown, ladder, unread), step: 'pr' };
             }
           }
-          if (!may.pr) return { deny: prRefusal(shown, ladder, held, unread), step: 'pr' };
+          if (!may.pr) return { deny: prRefusal(shown, ladder, unread), step: 'pr' };
           if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         }
         // `link` pushes plainly, asking first for a branch the user must name;
@@ -1086,12 +848,12 @@ export async function judgeGh(
           };
         }
         const listed = set.prs.map((n) => `#${n}`).join(', ');
-        // "merge the stack", "merge stack 4" or "merge up to #3" names every
-        // layer it merges, each still judged as its own merge.
+        // "Merge the stack?" or "Merge up to #3?" names every layer it merges,
+        // each still judged as its own merge.
         const top = set.prs.at(-1);
-        const { now, ready } = namedOf(granted);
-        // A layer named with this repository ("merge o/r#2") needs this repository read.
-        const here = [...now, ...ready, ...granted.mergeStack].some((n) => n.includes('#'))
+        const named = granted.mergeNamed;
+        // A layer named with its repository ("o/r#2") needs this repository read.
+        const here = [...named, ...granted.mergeStack].some((n) => n.includes('#'))
           ? await homeOf(lookups)
           : null;
         const isLayer = (named: string, n: number | undefined) =>
@@ -1108,17 +870,14 @@ export async function judgeGh(
         const layerGrant = stacked
           ? { ...granted, merge: true, mergeNamed: set.prs.map(String) }
           : granted;
-        // One "merge it" names one pull request; a stack merge of several
-        // needs each named, now or once ready, unless the setting merges
-        // without asking.
-        const named = [...now, ...ready];
-        const ladderMerges = settingLets('merge', ladder, held);
+        // A stack merge of several needs each named, unless the setting
+        // merges without asking.
         const [bottom, ...above] = set.prs.map(String);
         if (
           !stacked &&
           bottom !== undefined &&
           above.length > 0 &&
-          !ladderMerges &&
+          asks(ladder, 'merge') &&
           !set.prs.every((n) => named.some((e) => isLayer(e, n)))
         ) {
           return {
@@ -1144,16 +903,8 @@ export async function judgeGh(
       }
     }
   }
-  const done = used.release || used.ready.length > 0 ? { used } : {};
-  return notes.length === 0 ? { ran, ...done } : { ran, notes, ...done };
+  return notes.length === 0 ? { ran } : { ran, notes };
 }
 
 // What judgeGh weighs besides the call.
-export type GhConsent = Readonly<{
-  grant: Grant;
-  held: Hold;
-  unread: UnreadOffer | null;
-  // The pull request numbers the conversation pointed a merge at.
-  pointed: readonly string[];
-  standing: Standing;
-}>;
+export type GhConsent = Readonly<{ grant: Grant; unread: UnreadOffer | null }>;

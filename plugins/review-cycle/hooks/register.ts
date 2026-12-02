@@ -20,7 +20,7 @@ import {
   onWriteError,
 } from './edits/hooks';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './gate/bash';
-import { NO_STANDING, permitted, standsFor } from './gate/gh-verdict';
+import { permitted } from './gate/gh-verdict';
 import {
   coverageOf,
   headOf,
@@ -56,7 +56,7 @@ import {
   type NextOf,
   type Output,
 } from './state/engine';
-import { held, state } from './state/gate-state';
+import { state } from './state/gate-state';
 import { clearOffGate, keep, keepGate, keptMisses, recallOnce } from './state/keep';
 
 // The gate watches Bash with a function hook, not the classic PreToolUse
@@ -303,15 +303,9 @@ async function onStatus(
     worktreeTree: null,
   };
   const ladder = await ladderOf($);
-  const may = permitted(state.message.grant, ladder, held());
+  const may = permitted(state.message.grant, ladder);
   const from = ladder.unreadable === undefined ? where(ladder.source) : 'unreadable settings';
-  status.stopBefore = {
-    ...ladder,
-    from,
-    held: state.hold !== null,
-    heldBy: held(),
-    mandate: state.mandate,
-  };
+  status.stopBefore = { ...ladder, from, mandate: state.mandate };
   const updates = await prUpdatesInForce($);
   status.prUpdates = {
     ...updates,
@@ -322,8 +316,6 @@ async function onStatus(
   status.mayMerge = may.merge;
   status.mayRelease = may.release;
   status.commentRequested = state.message.grant.comment;
-  const g = state.message.grant;
-  status.autoMergeRequested = g.autoMerge || g.readyRelease || standsFor(state.standing);
   const kept = await keptMisses($);
   status.misses = kept.recorded && { ...countsOf(kept.recorded), unsaved: kept.unsaved };
   if (kept.error !== null) status.missesError = kept.error;
@@ -448,7 +440,6 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     // After a reload, take the record back first, or it would restore what this clears.
     if (state.gateOn) await recallOnce($);
-    state.standing = NO_STANDING;
     state.reviewing = null;
     state.message = { ...state.message, ...UNGRANTED, unread: null, said: null };
     // The last offer does not outlast the conversation it was made in.

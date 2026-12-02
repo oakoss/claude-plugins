@@ -3047,8 +3047,6 @@ describe('the stop-before setting', () => {
       stopBefore: 'open PR',
       source: 'local',
       from: '.claude/settings.local.json',
-      held: false,
-      heldBy: null,
       mandate: null,
     });
     expect([status.mayPush, status.mayOpenPr, status.mayRelease]).toEqual([true, false, false]);

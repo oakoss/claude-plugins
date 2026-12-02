@@ -27,14 +27,7 @@ import {
   type $,
 } from '../state/engine';
 import { state } from '../state/gate-state';
-import {
-  parsePullRequest,
-  PR_FIELDS,
-  PR_JQ,
-  VERSION_BRANCH,
-  type GhLookups,
-  type InForce,
-} from './gh-verdict';
+import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
 import { firstLine, messageOf, type Repo } from './git';
 import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
 
@@ -140,45 +133,6 @@ export function ghLookups($: $): GhLookups {
         return { asks: `reading the current branch failed (${messageOf(error)})` };
       }
     },
-    // GitHub's rollup counts check runs and commit statuses alike, unpaged.
-    mainChecks: () =>
-      ghRead(
-        $,
-        [
-          'api',
-          'graphql',
-          '-F',
-          'owner={owner}',
-          '-F',
-          'name={repo}',
-          '-f',
-          'query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){defaultBranchRef{name target{... on Commit{statusCheckRollup{state}}}}}}',
-          '--jq',
-          String.raw`"\(.data.repository.defaultBranchRef.name) \(.data.repository.defaultBranchRef.target.statusCheckRollup.state // "NONE")"`,
-        ],
-        "the default branch's checks",
-        MERGE_LOOKUP_MS,
-      ),
-    versionPulls: () =>
-      ghRead(
-        $,
-        [
-          'pr',
-          'list',
-          '--head',
-          VERSION_BRANCH,
-          '--state',
-          'all',
-          '--limit',
-          '50',
-          '--json',
-          'number,state,isCrossRepository',
-          '--jq',
-          String.raw`[.[] | select(.isCrossRepository | not) | "\(.number):\(.state)"] | if length == 0 then "none" else join(" ") end`,
-        ],
-        "oakum's version pull requests",
-        MERGE_LOOKUP_MS,
-      ),
     pullRequest: async (lookup, what) => {
       const args = ['pr', 'view', ...lookup, '--json', PR_FIELDS, '--jq', PR_JQ];
       const r = await ghRead($, args, what);

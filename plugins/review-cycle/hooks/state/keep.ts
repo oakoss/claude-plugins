@@ -17,7 +17,7 @@ import { isKept, keptOf, offKept, restoredOf, type Restored } from './kept';
 // Bump the shape whenever Kept or what a kept grant allows changes, so a
 // reload into new code starts fresh.
 const gate = atom({ plugin: 'review-cycle', key: 'gate' } as const, null, {
-  shape: 'gate-15',
+  shape: 'gate-16',
 });
 let keptText = '';
 let isKeepFailing = false;

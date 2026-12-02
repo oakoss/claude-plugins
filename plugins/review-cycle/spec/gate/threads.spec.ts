@@ -24,7 +24,6 @@ const facts = (over: Partial<ThreadFacts> = {}): ThreadFacts => ({
 });
 const ctx = (over: Partial<ReplyContext> = {}): ReplyContext => ({
   asked: false,
-  held: false,
   setting: 'push and reply',
   viewer: 'me',
   repo: 'oakoss/oakterm',
@@ -70,7 +69,6 @@ describe('planReply', () => {
     ['closed', ctx(), facts({ state: 'MERGED' }), '#109 is not open'],
     ['approved', ctx(), facts({ reviewDecision: 'APPROVED' }), '#109 is already approved'],
     ['an unknown decision', ctx(), facts({ reviewDecision: 'NEW' }), '#109 is already approved'],
-    ['held', ctx({ held: true }), facts(), 'the user held off replying'],
   ])('unasked, %s refuses with the question to ask', (_label, c, f, why) => {
     expect(planReply(item, f, c)).toEqual({ refuse: why, ask: true });
   });
@@ -79,11 +77,6 @@ describe('planReply', () => {
     for (const reviewDecision of ['REVIEW_REQUIRED', 'CHANGES_REQUESTED']) {
       expect(planReply(item, facts({ reviewDecision }), ctx())).toMatchObject({ post: true });
     }
-  });
-
-  test('a request outranks a hold for the reply, but the hold keeps the thread open', () => {
-    const c = ctx({ asked: true, held: true, setting: 'push, reply and resolve' });
-    expect(planReply(item, facts(), c)).toEqual({ post: true, resolve: false, unasked: false });
   });
 
   test("another repository's thread refuses, asked or not, with no question", () => {

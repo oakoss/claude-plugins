@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import { NOTHING_POINTED } from '../../hooks/consent/consent';
 import corpus from '../../hooks/consent/consent.corpus.json' with { type: 'json' };
 import { grantOf, unreadOffer } from '../../hooks/consent/exact';
-import { consentOf, ownWords, readMessage } from '../../hooks/consent/reading';
+import { consentOf, ownWords } from '../../hooks/consent/reading';
 
 const OFFERS = [
   '',
@@ -19,17 +18,13 @@ const cases: [string, string][] = (corpus as { prompt: string; offer?: string }[
   ]),
 );
 
-describe('readMessage', () => {
+describe('consentOf', () => {
   test('reads only the yes and its unread reason, over the labeled corpus', () => {
     for (const [text, before] of cases) {
-      expect(readMessage(text, before), `${text} ‹after› ${before}`).toEqual({
-        text,
+      expect(consentOf(text, before), `${text} ‹after› ${before}`).toEqual({
         grant: grantOf(text, before),
-        hold: null,
         unread: unreadOffer(text, before),
-        pointed: NOTHING_POINTED,
-        drops: false,
-        ends: false,
+        said: text,
       });
     }
   });
@@ -72,19 +67,7 @@ describe('ownWords', () => {
   test('a pasted yes grants nothing, and one typed beside a paste still does', () => {
     const offer = 'Done.\n\nPush `fix/x` to `origin`?';
     const paste = pasted('c986', 'yes');
-    expect(readMessage(ownWords(paste), offer).grant.push).toBe('none');
-    expect(readMessage(ownWords(`yes\n\n${paste}`), offer).grant.push).toBe('push');
-  });
-});
-
-describe('a fresh message', () => {
-  test('starts the consent from itself alone', () => {
-    const r = readMessage('push it', '');
-    expect(consentOf(r)).toEqual({
-      grant: r.grant,
-      unread: r.unread,
-      said: 'push it',
-      pointed: r.pointed,
-    });
+    expect(consentOf(ownWords(paste), offer).grant.push).toBe('none');
+    expect(consentOf(ownWords(`yes\n\n${paste}`), offer).grant.push).toBe('push');
   });
 });

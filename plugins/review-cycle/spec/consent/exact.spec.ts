@@ -1,17 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { combine, NO_GRANT, type Grant } from '../../hooks/consent/consent';
-import {
-  besideOf,
-  dropsGrant,
-  endsReady,
-  grantOf,
-  holdOf,
-  isReply,
-  mandateAfter,
-  stepsNamed,
-  unreadOffer,
-} from '../../hooks/consent/exact';
+import { grantOf, isReply, mandateAfter, stepsNamed, unreadOffer } from '../../hooks/consent/exact';
 import {
   OFFER_STEPS,
   offerQuestion,
@@ -289,15 +279,6 @@ describe('a release by hand', () => {
     );
   });
 
-  test('a no to a release question holds the release, not every push', () => {
-    expect(holdOf('no', 'Release `v0.25.0`?')).toEqual({ step: 'release', how: 'declined' });
-    expect(holdOf('not yet', `Tags are ready.\n\n${THREE}`)).toEqual({
-      step: 'release',
-      how: 'declined',
-    });
-    expect(holdOf('no', 'Push the `v0.25.0` tag?')).toEqual({ step: 'push', how: 'declined' });
-  });
-
   test.each([
     ['', 'no question before it'],
     ['The tag `pr-kit@0.6.1` exists locally.', 'a tag named in prose'],
@@ -309,129 +290,10 @@ describe('a release by hand', () => {
   ])('"push the tag" after %j grants nothing: %s', (before) => {
     expect(grantOf('push the tag', before)).toEqual(NO_GRANT);
     expect(grantOf('yes, push the tag', before)).toEqual(NO_GRANT);
-    expect(holdOf('yes, push the tag', before)).toEqual({ step: 'push', how: 'mentioned' });
   });
 });
 
-describe('a request beside other work', () => {
-  test.each<[string, ReturnType<typeof besideOf>]>([
-    ['Ok, lets file that then we can merge 358', ['merge']],
-    ['merge 316 then start on cpl-12', ['merge']],
-    ['Ok, lets file the bead then ship', ['push', 'pr']],
-    ['lets file it and then release', ['release']],
-    ['Ok, lets ship it and start layer 2', ['push', 'pr']],
-    ["Can you explain Alice's suggestion to add the note and then ship it", ['push', 'pr']],
-    ['we can fix it next week then merge 5', ['merge']],
-    ['push it and fix the docs then merge 5', ['push', 'merge']],
-    ['merge 5 then fix the docs and push it', ['push', 'merge']],
-  ])('%s names %j, and grants nothing', (text, steps) => {
-    expect(besideOf(text)).toEqual(steps);
-    expect(grantOf(text)).toEqual(NO_GRANT);
-  });
-
-  test.each([
-    ['a request as a whole', 'merge 358'],
-    ['two requests', 'push it then merge it'],
-    ['a step only named', 'anything else before we merge?'],
-    ['a step only named', 'lets talk about merging then look at the docs'],
-    ['a hold', "lets file that then merge 358, but don't push"],
-    ['a hold', 'lets file that. wait, then merge 358'],
-    ['a standing ask', 'lets file that then merge it when its ready'],
-    ['a standing ask', 'lets file that then release when the release PR is ready'],
-    ['a commit alone', 'lets fix the wording and commit'],
-    ['a request after a sentence end', 'that looks wrong. merge 358'],
-    ['a message too long to be a request', `lets file ${'that '.repeat(60)}then merge 358`],
-    ['nothing to read', 'thanks and goodbye'],
-  ])('%s is none: %s', (_, text) => {
-    expect(besideOf(text)).toEqual([]);
-  });
-
-  test('reads the request with the previous answer, as a request alone is read', () => {
-    expect(besideOf('lets file that then merge it', 'Checks pass.\n\nMerge #53?')).toEqual([
-      'merge',
-    ]);
-  });
-});
-
-describe('holds', () => {
-  test.each<[string, string, ReturnType<typeof holdOf>]>([
-    ["don't push yet", '', { step: 'push', how: 'declined' }],
-    ['hold off on the merge', '', { step: 'merge', how: 'declined' }],
-    ["don't merge or release", '', { step: 'merge', how: 'declined' }],
-    ['not yet', 'Merge #5?', { step: 'merge', how: 'declined' }],
-    ['no', 'Push `feat/x` to `origin` and open a pull request?', { step: 'push', how: 'declined' }],
-    ['not yet', 'Tests pass.', null],
-    ['not yet', 'Should I merge #41?', { step: 'merge', how: 'declined' }],
-    ['nope', 'Want me to push?', { step: 'push', how: 'declined' }],
-    ['no worries, rename the helper', 'Merge #316?', null],
-    ['wait here', 'Push `fix/x` to `origin`?', { step: 'push', how: 'declined' }],
-    ['wait a sec', 'Should I merge #41?', { step: 'merge', how: 'declined' }],
-    [
-      'not yet, fix the release notes',
-      'Push `fix/x` to `origin`?',
-      { step: 'push', how: 'declined' },
-    ],
-    ["don't reply yet", '', { step: 'comment', how: 'declined' }],
-    ['while we wait on that, plan the next bit', 'Merge #5?', null],
-    ['anything else before we ship?', '', { step: 'push', how: 'mentioned' }],
-    ['file the bead then ship', '', { step: 'push', how: 'mentioned' }],
-    ['what did the merge change?', '', { step: 'merge', how: 'mentioned' }],
-    ['fix the test', '', null],
-    ['ship it', '', null],
-  ])('%s ‹after› %s', (text, before, hold) => {
-    expect(holdOf(text, before)).toEqual(hold);
-  });
-
-  test.each<[string, boolean, boolean]>([
-    ['not yet', true, true],
-    ["don't push", true, false],
-    ["don't merge it yet", true, true],
-    ['hold the release', true, true],
-    ['anything else before we merge?', true, true],
-    ['anything else before we ship?', true, false],
-    ['merge it', false, false],
-    ['fix the test', false, false],
-    ['nvm', true, true],
-    ['scratch that', true, true],
-    ['abort', true, true],
-    ['stop the epic', true, true],
-    ['wait here', true, true],
-    ['fix the test. Stop.', true, true],
-    ['no problem, also fix the lint', false, false],
-    // Read generously: each costs a question, where a missed decline costs a push.
-    ['Use Node 20. nvm use 20.', true, true],
-    ['Abort handling is fixed. What next?', true, true],
-    ["don't", true, true],
-    ["please don't", true, true],
-    ['wait a sec', true, true],
-    ['stop please', true, true],
-    ['sorry, wait', true, true],
-    ['actually, please stop', true, true],
-    ['stop working on this', true, true],
-    ['cancel please', true, true],
-    ['halt', true, true],
-    ['ok,wait', true, true],
-    ['I agree, but wait a minute', true, true],
-    ['looks fine but wait', true, true],
-    ['No. Fix the push test first', true, true],
-    // Mid-sentence, a hold word takes nothing back: 161 of 7,422 real messages hold one.
-    ["I don't think you are looking at the right tab", false, false],
-    ["It's fine, just continue, I'll rotate later", false, false],
-    ["don't forget the tests", false, false],
-    ["don't worry about the lint", false, false],
-    ['no rush, also fix the lint', false, false],
-    ['Does it wait? yes, it does', false, false],
-    ['cancel that', true, true],
-    ['hold off for a bit', true, true],
-    ['nothing else for now', false, false],
-    ['stop-gap fix for the parser', false, false],
-    ['wait, rename the helper first', true, true],
-    ['While we wait on that lets plan out our next bit of work', false, false],
-  ])('%s: drops %s, ends a standing merge %s', (text, drops, ends) => {
-    expect(dropsGrant(text)).toBe(drops);
-    expect(endsReady(text)).toBe(ends);
-  });
-
+describe('the steps a message names', () => {
   test('names the steps a message mentions', () => {
     expect(stepsNamed('ship it, then merge and publish')).toEqual(['push', 'merge', 'release']);
     expect(stepsNamed('open a draft PR and get it approved')).toEqual(['pr', 'approve']);

@@ -173,7 +173,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     w.keptRead = true;
     if (w.kept === 'unreadable') return { deny: 'store unreadable' };
     if (w.kept === undefined) return { value: { version: 0 } };
-    return { value: { value: { shape: 'gate-15', value: w.kept.record }, version: 1 } };
+    return { value: { value: { shape: 'gate-16', value: w.kept.record }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -448,17 +448,11 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
 
 // consent.ts's NO_GRANT, as a kept record holds it.
 export const NO_GRANT_KEPT = {
-  commit: false,
-  finish: [],
   push: 'none',
   pushNamed: [],
   pr: false,
   merge: false,
   mergeNamed: [],
-  autoMerge: false,
-  readyNamed: [],
-  readyRelease: false,
-  readyMain: false,
   mergeStack: [],
   approve: false,
   release: false,
@@ -610,7 +604,6 @@ export function keptRecord(over: Record<string, unknown>) {
       nudged: true,
       prWindow: false,
       grant: NO_GRANT_KEPT,
-      pointed: { named: [], answer: [], unplaced: false },
     },
     messages: 0,
     lastAnswer: '',
@@ -619,7 +612,6 @@ export function keptRecord(over: Record<string, unknown>) {
     capped: [],
     scratch: [],
     reviewerChanges: [],
-    hold: null,
     mandate: null,
     roundsFrom: 0,
     pushed: [],
