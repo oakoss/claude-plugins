@@ -43,6 +43,25 @@ export function stopBeforeOf(value: unknown): StopBefore | null {
   return RUNGS.find((r) => r === value) ?? null;
 }
 
+// A retired rung a value names, as the status tool shows it, or null.
+export function retiredOf(value: unknown): string | null {
+  if (typeof value !== 'string' || !Object.hasOwn(RETIRED, value)) return null;
+  return `"${value}" read as "${RETIRED[value] ?? STRICTEST}"`;
+}
+
+// The same for a settings file's pluginConfigs, read as configured reads them.
+export function retiredIn(pluginConfigs: unknown): string | null {
+  if (pluginConfigs === null || typeof pluginConfigs !== 'object') return null;
+  for (const [name, entry] of Object.entries(pluginConfigs)) {
+    if (!PLUGIN.test(name) || entry === null || typeof entry !== 'object') continue;
+    const options: unknown = (entry as { options?: unknown }).options;
+    if (options === null || typeof options !== 'object' || !('stopBefore' in options)) continue;
+    const retired = retiredOf(options.stopBefore);
+    if (retired !== null) return retired;
+  }
+  return null;
+}
+
 // The value a settings file's pluginConfigs gives review-cycle, under its bare
 // name or a marketplace-qualified one (`review-cycle@oakoss`). A value outside
 // the options stops before every step: a typo meant to stop earlier must not

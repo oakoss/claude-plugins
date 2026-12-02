@@ -2,6 +2,7 @@ import {
   configured,
   STRICTEST,
   effective,
+  retiredIn,
   where,
   withMandate,
   type StopBefore,
@@ -63,17 +64,23 @@ export const SUBAGENT =
 // project file's. Settings that cannot be read stop before every step.
 export async function ladderOf($: $): Promise<InForce> {
   const rungs: Partial<Record<'project' | 'local', StopBefore | null>> = {};
+  const retired: Partial<Record<'user' | 'project' | 'local', string | null>> = {
+    user: state.stopBeforeRetired,
+  };
   for (const source of ['project', 'local'] as const) {
     try {
       const settings = await $.settings.read({ source });
       rungs[source] = configured(settings.pluginConfigs);
+      retired[source] = retiredIn(settings.pluginConfigs);
     } catch (error) {
       const unreadable = `${where(source)}: ${messageOf(error)}`;
       return { stopBefore: STRICTEST, source: 'default', unreadable };
     }
   }
   const set = effective(state.stopBefore, rungs.project ?? null, rungs.local ?? null);
-  return withMandate(set, state.mandate?.epic ?? null);
+  const ladder = withMandate(set, state.mandate?.epic ?? null);
+  const from = set.source === 'default' || set.source === 'mandate' ? null : retired[set.source];
+  return from === null || from === undefined ? ladder : { ...ladder, retired: from };
 }
 
 // As ladderOf reads stopBefore. A file that cannot be read asks, and so does a

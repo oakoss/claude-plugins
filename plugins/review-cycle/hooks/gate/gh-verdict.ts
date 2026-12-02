@@ -19,12 +19,14 @@ import {
   unnamedTarget,
   type DefaultBranch,
   type DryRunRef,
+  type Needed,
   type Needs,
   type Unnamed,
 } from './push-verdict';
 
 // `unreadable` names the settings file that could not be read, and why.
-export type InForce = Ladder & { unreadable?: string };
+// `retired` names a retired rung the setting in force was read from.
+export type InForce = Ladder & { unreadable?: string; retired?: string };
 // A step that runs without the user asking for it directly, by the ladder.
 // `ready` says why a merge asked for once the pull request is ready ran now.
 export type Unasked = { step: Step; ladder: Ladder; ready?: string };
@@ -280,6 +282,9 @@ const knownOf = (named: readonly string[]) => named.filter((n) => n !== NAMED_EL
 // retried, not put back to them.
 const SLOW =
   'GitHub did not answer in time. Run the same command again, and the gate checks it once GitHub answers; ask the user only if it fails the same way again.';
+// Asking the user again would not help: the next yes meets the same failure.
+const UNREAD =
+  'Check that gh can reach GitHub (`gh auth status`), then run the same command again; tell the user if it still fails.';
 
 const hostOf = (url: string) => /^https?:\/\/([^/]+)\//.exec(url)?.[1];
 const pathOf = (url: string) => url.replace(/^https?:\/\/[^/]+\//, '');
@@ -301,20 +306,23 @@ async function homeOf(
 async function targetOf(
   lookups: GhLookups,
   lookup: readonly string[] | { cannot: 'elsewhere' | 'unnamed' | 'beside' },
-): Promise<Target | { asks: string; remedy: string | null }> {
+): Promise<Target | { asks: string; remedy: string | null; unread?: true }> {
   if ('cannot' in lookup) return UNTOLD[lookup.cannot];
   const r = read(await lookups.mergeTarget(lookup), 'the pull request it merges');
-  if (r.asks !== undefined) return { asks: r.asks, remedy: r.slow ? SLOW : null };
+  if (r.asks !== undefined) return { asks: r.asks, remedy: r.slow ? SLOW : UNREAD, unread: true };
   const m = /^(https?:\/\/\S+)\/pull\/(\d+) ([A-Z]+) ([A-Z_]+)$/.exec(r.out);
   if (m === null) {
     return {
       asks: `looking up the pull request it merges printed ${JSON.stringify(r.out)}`,
-      remedy: null,
+      remedy: UNREAD,
+      unread: true,
     };
   }
   const [, url = '', number = '', state = '', mergeState = ''] = m;
   const home = read(await lookups.repoUrl(), 'the current repository');
-  if (home.asks !== undefined) return { asks: home.asks, remedy: home.slow ? SLOW : null };
+  if (home.asks !== undefined) {
+    return { asks: home.asks, remedy: home.slow ? SLOW : UNREAD, unread: true };
+  }
   const here = home.out.trim().toLowerCase();
   const there = url.toLowerCase();
   // A named repository is read on this repository's host only.
@@ -480,11 +488,12 @@ async function coveredAsks(
   lookups: GhLookups,
   ref: PushRef,
   named: readonly string[],
+  level: Needed,
 ): Promise<Needs | null> {
   if ('asks' in ref && ref.tag !== undefined) {
     const flag = ref.deletes ? '-' : ' ';
     const tag: DryRunRef = { flag, to: `refs/tags/${ref.tag}`, url: '' };
-    return judged(unnamedTarget([tag], new Map(), named));
+    return judged(unnamedTarget([tag], new Map(), named, level));
   }
   if ('asks' in ref && (ref.toDefault || ref.unknown)) {
     return { change: { why: ref.asks, fix: WRITE_OUT } };
@@ -495,13 +504,13 @@ async function coveredAsks(
     const url = repo ?? '';
     const defaults = new Map(r.asks === undefined ? [[url, { branch: r.out }]] : []);
     const to: DryRunRef = { flag: deletes ? '-' : '+', to: `refs/heads/${name}`, url };
-    const u = unnamedTarget([to], defaults, named);
+    const u = unnamedTarget([to], defaults, named, level);
     if (u !== null) return { unnamed: u };
     return r.asks === undefined ? null : unchecked(r.asks);
   }
   const t = await branchOf(lookups, ref);
-  if ('defaults' in t) return judged(unnamedTarget([t.ref], t.defaults, named));
-  const u = t.ref === undefined ? null : unnamedTarget([t.ref], new Map(), named);
+  if ('defaults' in t) return judged(unnamedTarget([t.ref], t.defaults, named, level));
+  const u = t.ref === undefined ? null : unnamedTarget([t.ref], new Map(), named, level);
   return u === null ? unchecked(t.asks) : { unnamed: u };
 }
 
@@ -679,7 +688,7 @@ export async function judgeGh(
         const { ref } = action;
         const needed = 'asks' in ref && ref.force ? 'bare' : 'push';
         if (covers(granted, needed)) {
-          const c = await coveredAsks(lookups, ref, granted.pushNamed);
+          const c = await coveredAsks(lookups, ref, granted.pushNamed, needed);
           if (c === null) break;
           if ('note' in c) {
             notes.push(c.note);
@@ -702,7 +711,7 @@ export async function judgeGh(
           };
         }
         // Asked as the push asks once covered, so a yes is not refused again.
-        const c = await coveredAsks(lookups, ref, []);
+        const c = await coveredAsks(lookups, ref, [], needed);
         const then = c === null || 'note' in c ? null : refusedTail(c, shown, outcome.always);
         return refuse('push', outcome.always, null, then);
       }
@@ -759,7 +768,10 @@ export async function judgeGh(
               t.remedy === null
                 ? `To go ahead, ${askThem(GH_ASK.merge, shown)}`
                 : `${t.remedy} The command: ${shown}`;
-            lost = `the user asked to merge ${named || 'a pull request'}, and the gate cannot tell whether this is it: ${t.asks}, so nothing ran. ${remedy}`;
+            lost =
+              'unread' in t
+                ? `GitHub could not be read (${t.asks}), so the gate cannot tell which pull request this merges or rule out oakum's version pull request, and nothing ran. ${remedy}`
+                : `the user asked to merge ${named || 'a pull request'}, and the gate cannot tell whether this is it: ${t.asks}, so nothing ran. ${remedy}`;
             // It may be one they named, and one merged now on readiness alone
             // waits on GitHub whatever the setting.
             unasked = settingMay && named === '' && (nowAny || (readyAny && action.auto));
@@ -872,7 +884,8 @@ export async function judgeGh(
               : granted.readyRelease
                 ? "the user asked to merge only oakum's version pull request, once it is ready"
                 : 'the gate cannot tell which pull request the user asked to merge';
-          if (granted.release && !('cannot' in action.lookup)) {
+          // A release bound to a named pull request covers no other one.
+          if (granted.release && named === '' && !('cannot' in action.lookup)) {
             known = await mergeStep(lookups, action.lookup);
           }
           const unread = known !== null && 'asks' in known ? ` (${known.asks})` : '';
@@ -999,7 +1012,7 @@ export async function judgeGh(
                   };
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
-            const u = unnamedTarget(refs, defaults, granted.pushNamed);
+            const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
             if (u !== null) {
               return {
                 deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${unnamedTail(u, shown)}`,

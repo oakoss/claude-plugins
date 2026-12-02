@@ -14,7 +14,7 @@ import {
   type InForce,
   type Unasked as GhUnasked,
 } from './gh-verdict';
-import { firstLine, type Git } from './git';
+import { firstLine, messageOf, type Git } from './git';
 import {
   askingReason,
   coveredRefusal,
@@ -171,6 +171,7 @@ async function pushNeeds(
   if (why === null) return null;
   return {
     note: `review-cycle ran the push the user asked for without fully checking where it goes: ${why}. If it may have reached the default branch or a tag they did not name, tell them.`,
+    why,
   };
 }
 
@@ -210,10 +211,24 @@ export async function judgePush(
     const unmet = update !== null && 'why' in update ? update : null;
     // Asked as the push asks once covered, so a yes is not refused again;
     // refused either way, a target git cannot read leaves the plain question.
-    const needs = await pushNeeds(git, top, spec, []).catch(() => null);
+    let unchecked: string | null = null;
+    const needs = await pushNeeds(git, top, spec, []).catch((error: unknown) => {
+      unchecked = messageOf(error);
+      return null;
+    });
+    if (needs !== null && 'note' in needs) unchecked = needs.why ?? needs.note;
     const after = needs === null || 'note' in needs ? null : needs;
     return {
-      deny: pushRefusal(consent, outcome.missing, granted, ladder, outcome.always, unmet, after),
+      deny: pushRefusal(
+        consent,
+        outcome.missing,
+        granted,
+        ladder,
+        outcome.always,
+        unmet,
+        after,
+        unchecked,
+      ),
       step: 'push',
     };
   }
@@ -275,8 +290,13 @@ function pushRefusal(
   always: string | null,
   unmet: { why: string } | null = null,
   needs: Blocker | null = null,
+  unchecked: string | null = null,
 ): string {
   const { held, unread, shown } = consent();
+  const blind =
+    unchecked === null
+      ? ''
+      : ` The gate could not check whether it reaches the default branch or a tag (${unchecked}).`;
   const update =
     unmet === null
       ? ''
@@ -291,10 +311,10 @@ function pushRefusal(
   switch (missing) {
     case 'bare': {
       const leaseToo = covers(granted, 'lease') ? '' : ', which also needs their request';
-      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran. Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${forced('force-push-bare')}`;
+      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran.${blind} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${forced('force-push-bare')}`;
     }
     case 'lease': {
-      return `the user's latest message doesn't ask for a force push, so nothing ran. To force-push, ${forced('force-push')}`;
+      return `the user's latest message doesn't ask for a force push, so nothing ran.${blind} To force-push, ${forced('force-push')}`;
     }
     case 'push': {
       const asksAnyway = always === null ? '' : ` This push asks whatever the setting: ${always}.`;

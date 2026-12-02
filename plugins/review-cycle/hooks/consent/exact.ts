@@ -140,7 +140,7 @@ const offeredVersions = (before: string): string[] => {
 };
 // The refs a push refusal's question lists (offers.ts pushQuestion): a branch
 // as `name`, a tag as the `name` tag.
-const PUSH_REF = String.raw`(?:the \`[^\`\s]+\` tag|\`${BRANCH}\`)`;
+const PUSH_REF = String.raw`(?:the \`[^\`\s]+\` tag|\`[^\`\s]+\`)`;
 const PUSH_REFS = String.raw`${PUSH_REF}(?:(?:, | and )${PUSH_REF})*`;
 const refsIn = (list: string): string[] =>
   [...list.matchAll(/(the )?`([^`\s]+)`( tag)?/g)].map((m) =>
@@ -337,7 +337,11 @@ const QUESTIONS = whole([
     String.raw`(?:Merge|Squash-merge|Rebase-merge) (${PULLS})\?`,
     (m) => ({ merge: true, mergeNamed: allIn(m[1] ?? '') }),
   ],
-  [String.raw`Release ${PULL}\?`, () => ({ release: true })],
+  // Releasing a pull request is merging it, so the yes is bound to that one.
+  [
+    String.raw`Release (${PULL})\?`,
+    (m) => ({ merge: true, mergeNamed: allIn(m[1] ?? ''), release: true }),
+  ],
   [String.raw`Release (${TICKS})\?`, (m) => releasing(ticked(m[1] ?? ''))],
   [
     String.raw`Merge and release (${PULL})\?`,
@@ -368,7 +372,7 @@ const QUESTIONS = whole([
   ],
   // The two a push refusal writes itself (push-verdict.ts).
   [
-    String.raw`Push to \`(${BRANCH})\`\?`,
+    String.raw`Push to \`([^\`\s]+)\`\?`,
     (m) => ({ push: 'push', pushNamed: [(m[1] ?? '').toLowerCase()] }),
   ],
   [String.raw`Push (${PUSH_REFS})\?`, (m) => ({ push: 'push', pushNamed: refsIn(m[1] ?? '') })],

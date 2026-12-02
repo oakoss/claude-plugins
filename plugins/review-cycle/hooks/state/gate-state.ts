@@ -99,6 +99,8 @@ export type GateState = {
   gateOn: boolean;
   // From user or managed settings, which alone reach the register options.
   stopBefore: StopBefore | null;
+  // The retired rung stopBefore was read from, as ladder.ts retiredOf names it.
+  stopBeforeRetired: string | null;
   prUpdates: PrUpdates | null;
   // The user's /config value for the end-of-turn review nudge.
   nudge: boolean;
@@ -151,6 +153,7 @@ export const state: GateState = {
   reviewerChanges: [],
   gateOn: true,
   stopBefore: null,
+  stopBeforeRetired: null,
   prUpdates: null,
   nudge: true,
   unaskedNotice: false,
@@ -181,6 +184,7 @@ type Unkept =
   | 'sweepServed'
   | 'gateOn'
   | 'stopBefore'
+  | 'stopBeforeRetired'
   | 'prUpdates'
   | 'nudge'
   | 'owed'

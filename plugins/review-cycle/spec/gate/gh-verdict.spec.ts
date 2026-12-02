@@ -456,6 +456,17 @@ describe('a push through GitHub', () => {
     expect(await judge([tag], world('push'), named)).toEqual({ ran: [] });
   });
 
+  test('a forced tag write a bare force covers asks the forced question, whose yes runs it', async () => {
+    const forced = push({ asks: 'it force-updates `v1`', force: true, tag: 'v1' });
+    expect(await judge([forced], world('push'), grant({ push: 'bare' }))).toMatchObject({
+      deny: expect.stringContaining(
+        'The question: Force-push the `v1` tag without a lease? The command:',
+      ),
+    });
+    const yes = yesTo('Force-push the `v1` tag without a lease?');
+    expect(await judge([forced], world('push'), yes)).toEqual({ ran: [] });
+  });
+
   test('a requested forced update or delete of the default branch asks', async () => {
     const forced = push({
       asks: 'it force-updates `main`',
@@ -463,7 +474,9 @@ describe('a push through GitHub', () => {
       branch: { name: 'main', repo: 'o/r', deletes: false },
     });
     expect(await judge([forced], world('push'), grant({ push: 'bare' }))).toMatchObject({
-      deny: expect.stringContaining('The question: Push to `main`? The command:'),
+      deny: expect.stringContaining(
+        'The question: Force-push `main` without a lease? The command:',
+      ),
     });
     const named = grant({ push: 'bare', pushNamed: ['main'] });
     expect(await judge([forced], world('push'), named)).toEqual({ ran: [] });
@@ -561,12 +574,14 @@ describe('a refusal that names a step', () => {
     expect(r).toMatchObject({ deny: expect.stringContaining('such as "Approve #116?"') });
   });
 
-  test('a merge whose pull request cannot be looked up names the merge step', async () => {
+  test('a merge whose pull request cannot be looked up says GitHub could not be read', async () => {
     const lost = world('release', { mergeTarget: { asks: 'looking it up failed (z)' } });
     const r = await judge([there(5, 'o/r')], lost, yesTo('Merge #5?'));
-    expect(r).toMatchObject({ deny: expect.stringContaining('looking it up failed (z)') });
-    expect(r).toMatchObject({ deny: expect.stringContaining('gives for step merge,') });
-    expect(r).toMatchObject({ deny: expect.stringContaining('such as "Merge #116?"') });
+    expect(r).toMatchObject({
+      deny: expect.stringContaining('GitHub could not be read (looking it up failed (z))'),
+    });
+    expect(r).toMatchObject({ deny: expect.stringContaining('`gh auth status`') });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('Merge #116?') });
   });
 });
 
@@ -1015,27 +1030,20 @@ describe('a merge', () => {
       expect(r).toMatchObject({ deny: expect.stringContaining(why) });
     });
 
-    test("a release the user asked for covers oakum's version pull request", async () => {
+    test('a yes to Release #N? covers that version pull request and no other', async () => {
       const action: GhAction = { kind: 'merge', admin: false, auto: false, lookup: ['62'] };
       const answers = {
         mergeTarget: pull(62, 'CLEAN'),
         pullRequest: { out: VERSION_PR },
       } as const;
-      const released = grant({ merge: true, mergeNamed: ['46'], release: true });
-      const w = world('push', answers);
-      expect(await judge([action], w, released)).toEqual({ ran: [] });
-      expect(w.calls.filter((c) => c.startsWith('pullRequest'))).toHaveLength(1);
-      const unread = world('push', {
-        mergeTarget: pull(62, 'CLEAN'),
-        pullRequest: { asks: 'looking up the pull request it merges failed (x)' },
-      });
-      expect(await judge([action], unread, released)).toMatchObject({
-        deny: expect.stringContaining('the user asked to merge #46 (looking up'),
-      });
-      const merged = grant({ merge: true, mergeNamed: ['46'] });
-      expect(await judge([action], world('push', answers), merged)).toMatchObject({
-        deny: expect.stringContaining('it merges #62, and the user asked to merge #46'),
-      });
+      for (const rung of ['push', 'merge'] as const) {
+        expect(await judge([action], world(rung, answers), yesTo('Release #62?'))).toEqual({
+          ran: [],
+        });
+        expect(await judge([action], world(rung, answers), yesTo('Release #46?'))).toMatchObject({
+          deny: expect.stringContaining('it merges #62, and the user asked to merge #46'),
+        });
+      }
     });
 
     test('a merge request naming a pull request binds to the number GitHub resolves', async () => {
@@ -1058,7 +1066,7 @@ describe('a merge', () => {
         granted,
       );
       expect(failed).toMatchObject({
-        deny: expect.stringContaining('cannot tell whether this is it'),
+        deny: expect.stringContaining('GitHub could not be read'),
       });
     });
 

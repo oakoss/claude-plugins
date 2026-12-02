@@ -1791,6 +1791,12 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'gh pr merge 116'))).toBe(false);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.stopBefore).toBe('release');
+    expect(status.stopBefore.retired).toBe('"never stop" read as "release"');
+  });
+  test('a current rung names no retired one in the status', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.stopBefore.retired).toBeUndefined();
   });
   test('a yes to its merge question does not release the version pull request', async ($, on) => {
     fakeWorld(on, {
@@ -2953,8 +2959,9 @@ describe('the stop-before setting', () => {
     expect(denied(r, "doesn't ask for a bare force")).toBe(true);
     expect(denied(r, '"Force-push `fix/x` to `origin` without a lease?"')).toBe(true);
     await asked($, 'Force-push `fix/x` to `origin` without a lease?');
-    expect(denied(await bash($, force), OWN_PARAGRAPH('main'))).toBe(true);
-    await asked($, 'Force-push `main` to `origin` without a lease?');
+    const question = 'Force-push `main` without a lease?';
+    expect(denied(await bash($, force), `The question: ${question} The command:`)).toBe(true);
+    await asked($, question);
     expect(ran(await bash($, force))).toBe(true);
   });
   test('a GitHub MCP merge without a number asks where a release could follow', async ($, on) => {

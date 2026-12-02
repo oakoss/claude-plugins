@@ -23,7 +23,11 @@ describe('a yes to each question, ending an answer, grants exactly its step', ()
       'Merge oakoss/linesmith#53?',
       { merge: true, mergeNamed: ['oakoss/linesmith#53'] },
     ],
-    [{ step: 'release', pulls: ['289'] }, 'Release #289?', { release: true }],
+    [
+      { step: 'release', pulls: ['289'] },
+      'Release #289?',
+      { merge: true, mergeNamed: ['289'], release: true },
+    ],
     [{ step: 'approve', pulls: ['316'] }, 'Approve #316?', { approve: true }],
     [{ step: 'comment', pulls: ['95'] }, 'Reply to the review on #95?', { comment: true }],
     [{ step: 'stack' }, 'Merge the stack?', { mergeStack: ['stack'] }],

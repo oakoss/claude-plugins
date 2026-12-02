@@ -4,6 +4,8 @@ import {
   asks,
   configured,
   effective,
+  retiredIn,
+  retiredOf,
   RUNGS,
   stopBeforeOf,
   where,
@@ -43,6 +45,13 @@ describe('the configured rung', () => {
     expect(configured(entry('commit'))).toBe('push');
     expect(stopBeforeOf('never stop')).toBe('release');
     expect(configured(entry('never stop'))).toBe('release');
+  });
+  test('a retired rung is named for the status, a current one is not', () => {
+    expect(retiredOf('commit')).toBe('"commit" read as "push"');
+    expect(retiredIn(entry('never stop'))).toBe('"never stop" read as "release"');
+    expect(retiredOf('merge')).toBeNull();
+    expect(retiredOf('toString')).toBeNull();
+    expect(retiredIn(entry('merge'))).toBeNull();
   });
   test('of two entries, the earlier rung wins', () => {
     expect(configured({ ...entry('merge', 'review-cycle'), ...entry('open PR') })).toBe('open PR');

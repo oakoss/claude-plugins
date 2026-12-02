@@ -120,6 +120,11 @@ function asked(reason: string | null) {
   return { calls, check };
 }
 
+const plainTarget = (
+  refs: Parameters<typeof unnamedTarget>[0],
+  defaults: ReadonlyMap<string, DefaultBranch>,
+  named: readonly string[],
+) => unnamedTarget(refs, defaults, named, 'push');
 const refTo = (to: string) => [{ flag: ' ', to, url: URL }];
 const gone = (to: string) => [{ flag: '-', to, url: URL }];
 
@@ -140,38 +145,36 @@ describe('what a push the user asked for must name', () => {
     ['refs/tags/v1.2.0', ['tag:v1'], `${TAG_WHY}${ALONG}`],
     ['refs/tags/v1.2.0', ['main'], TAG_WHY],
   ] as const)('%s named by %j', (to, named, why) => {
-    expect(unnamedTarget(refTo(to), MAIN, named)?.why ?? null).toBe(why);
+    expect(plainTarget(refTo(to), MAIN, named)?.why ?? null).toBe(why);
   });
   test('naming a tag covers pushing it, never deleting it', () => {
     const tags = ['tag:v1.2.0', 'tag:v1.3.0'];
-    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, tags)).toEqual({
+    expect(plainTarget(gone('refs/tags/v1.2.0'), MAIN, tags)).toEqual({
       why: 'it deletes the tag `v1.2.0`',
       offer: null,
     });
-    expect(unnamedTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'])?.offer).toBeNull();
+    expect(plainTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'])?.offer).toBeNull();
     // A branch that is not the default is covered as under any push grant.
-    expect(unnamedTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
-    expect(unnamedTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
+    expect(plainTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
+    expect(plainTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
   });
   test('the offer it suggests is one whose yes names the target', () => {
-    expect(unnamedTarget(refTo('refs/heads/main'), MAIN, [])?.offer).toBe('Push to `main`?');
-    expect(unnamedTarget(refTo('refs/tags/v1.2.0'), MAIN, [])?.offer).toBe(
-      'Push the `v1.2.0` tag?',
-    );
+    expect(plainTarget(refTo('refs/heads/main'), MAIN, [])?.offer).toBe('Push to `main`?');
+    expect(plainTarget(refTo('refs/tags/v1.2.0'), MAIN, [])?.offer).toBe('Push the `v1.2.0` tag?');
   });
   test('a default branch it cannot read is taken to be main or master', () => {
-    expect(unnamedTarget(refTo('refs/heads/main'), new Map(), [])?.why).toBe(MAIN_WHY);
-    expect(unnamedTarget(refTo('refs/heads/develop'), new Map(), [])).toBeNull();
+    expect(plainTarget(refTo('refs/heads/main'), new Map(), [])?.why).toBe(MAIN_WHY);
+    expect(plainTarget(refTo('refs/heads/develop'), new Map(), [])).toBeNull();
   });
   test('an up-to-date or rejected ref lands nothing', () => {
     const upToDate = [{ flag: '=', from: 'refs/heads/main', to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(upToDate, MAIN, [])).toBeNull();
+    expect(plainTarget(upToDate, MAIN, [])).toBeNull();
     const rejected = [{ flag: '!', to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(rejected, MAIN, [])).toBeNull();
+    expect(plainTarget(rejected, MAIN, [])).toBeNull();
   });
   test('deleting the default branch is never covered, even when named', () => {
     const del = [{ flag: '-', from: '', to: 'refs/heads/main', url: URL }];
-    expect(unnamedTarget(del, MAIN, ['main'])).toEqual({
+    expect(plainTarget(del, MAIN, ['main'])).toEqual({
       why: 'it deletes `main`, the default branch',
       offer: null,
     });

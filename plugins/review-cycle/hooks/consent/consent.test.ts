@@ -138,10 +138,14 @@ describe('an epic mandate', () => {
     await say($, 'how is the parser coming along?');
     expect(await pushRan($)).toBe(false);
   });
-  test('an id that is not an epic id starts none', async ($, on) => {
-    fakeWorld(on, pushing({ git: remoteSide({}) }));
+  test('an id that is not an epic id starts none, and the agent is told', async ($, on) => {
+    const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
     await doEpic($, 'the parser');
     expect(await pushRan($)).toBe(false);
+    expect((w.contexts ?? []).join('\n')).toContain('"the parser", which is not an epic id');
+    w.contexts = [];
+    await doEpic($);
+    expect(w.contexts.join('\n')).not.toContain('not an epic id');
   });
   test('the Agent SDK starts one, and the agent is told why a step ran', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));

@@ -22,10 +22,11 @@ export function onOffer(_$: $, e: Input<OfferHook>, _next: NextOf<OfferHook>): O
 
 export async function onPromptSubmit(
   $: $,
-  e: Input<HookFor<'prompt.submit'>>,
+  typedEvent: Input<HookFor<'prompt.submit'>>,
   next: NextOf<HookFor<'prompt.submit'>>,
 ): Promise<Output<HookFor<'prompt.submit'>>> {
   await recallOnce($);
+  let e = typedEvent;
   if (HUMAN.has(e.origin.kind)) {
     state.messages++;
     const typed = ownWords(e.text);
@@ -34,6 +35,10 @@ export async function onPromptSubmit(
     state.hold = null;
     state.standing = NO_STANDING;
     state.mandate = mandateAfter(state.mandate, e.command, e.turnId === undefined);
+    if (e.command?.name === 'pr-kit:do-epic' && state.mandate === null) {
+      const note = `review-cycle: /pr-kit:do-epic was typed with ${JSON.stringify(e.command.args.trim())}, which is not an epic id, so no job started and pushes and pull requests follow the stop-before setting. Tell the user.`;
+      e = { ...e, context: [...(e.context ?? []), note] };
+    }
     // A prompt queued into a running turn leaves that turn's consent, its
     // review-pr run and its starting tree as they are. Updated in place:
     // nudgeReview tells a new message from this one by identity.

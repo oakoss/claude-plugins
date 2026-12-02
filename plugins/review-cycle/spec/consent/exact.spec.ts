@@ -56,7 +56,7 @@ const SAMPLES: Record<OfferStep, readonly [object, Partial<Grant>][]> = {
     [{ pulls: ['Oakoss/Linesmith#53'] }, { merge: true, mergeNamed: ['oakoss/linesmith#53'] }],
   ],
   release: [
-    [{ pulls: ['343'] }, { release: true }],
+    [{ pulls: ['343'] }, { merge: true, mergeNamed: ['343'], release: true }],
     [
       { version: 'review-cycle@0.39.0' },
       {
@@ -193,6 +193,8 @@ describe("a yes to the offer tool's question", () => {
 
   test('a yes to a push question naming several refs covers every one, at its force', () => {
     for (const [level, targets, question] of [
+      ['push', [{ branch: 'feat/a+b' }], 'Push to `feat/a+b`?'],
+      ['lease', [{ branch: 'feat/a+b' }], 'Force-push `feat/a+b` with a lease?'],
       ['push', [{ branch: 'Main' }, { tag: 'v1' }], 'Push `Main` and the `v1` tag?'],
       ['lease', [{ tag: 'v1' }], 'Force-push the `v1` tag with a lease?'],
       [
@@ -214,6 +216,8 @@ describe("a yes to the offer tool's question", () => {
       'Push `main` and `v1` tag?',
       'Force-push the `v1` tag with lease?',
       'Push the v1 tag?',
+      'Push `main` or the `v1` tag?',
+      'Push `main`, or the `v1` tag?',
     ]) {
       expect(grantOf('yes', `Done.\n\n${near}`)).toEqual(NO_GRANT);
     }
@@ -279,8 +283,10 @@ describe('a release by hand', () => {
     expect(combine(v1, NO_GRANT).releaseNamed).toEqual(['v1']);
   });
 
-  test('a yes to a release question naming a pull request names no tag', () => {
-    expect(grantOf('yes', 'Release #343?')).toEqual(grant({ release: true }));
+  test('a yes to a release question naming a pull request merges that one and names no tag', () => {
+    expect(grantOf('yes', 'Release #343?')).toEqual(
+      grant({ merge: true, mergeNamed: ['343'], release: true }),
+    );
   });
 
   test('a no to a release question holds the release, not every push', () => {

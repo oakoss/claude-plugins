@@ -81,8 +81,8 @@ export function namesTag(named: readonly string[], tag: string): boolean {
 }
 
 // Why a push the user asked for still asks, and the offer whose yes covers it;
-// none for deleting the default branch, which no answer covers.
-export type Unnamed = { why: string; offer: string | null; tag?: string };
+// none for deleting the default branch or a tag, which no answer covers.
+export type Unnamed = { why: string; offer: null } | { why: string; offer: string; tag?: string };
 
 // A rejected or up-to-date ref lands nothing. An unreadable default branch is
 // taken to be `main` or `master`. The offer names every ref that asks, named
@@ -91,7 +91,7 @@ export function unnamedTarget(
   refs: readonly DryRunRef[],
   defaults: ReadonlyMap<string, DefaultBranch>,
   named: readonly string[],
-  level: Needed = 'push',
+  level: Needed,
 ): Unnamed | null {
   const asking: PushTarget[] = [];
   const whys: string[] = [];
@@ -147,7 +147,7 @@ export function offerThem(question: string, shown: string): string {
 export type Needs =
   | { change: { why: string; fix: string } }
   | { unnamed: Unnamed }
-  | { note: string };
+  | { note: string; why?: string };
 export type Blocker = Exclude<Needs, { note: string }>;
 
 const HAND_OVER = 'Give them the command to run themselves, and say why it is needed.';

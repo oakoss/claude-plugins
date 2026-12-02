@@ -1,7 +1,7 @@
 import type { HookFor, MatchedHook, Register, Timer } from 'claude-code';
 
 import { covers, UNGRANTED } from './consent/consent';
-import { stopBeforeOf, where } from './consent/ladder';
+import { retiredOf, stopBeforeOf, where } from './consent/ladder';
 import { countsOf } from './consent/misses';
 import { OFFER_STEPS } from './consent/offers';
 import { prUpdatesOf } from './consent/pr-updates';
@@ -434,6 +434,7 @@ async function nudgeSet(
 export const register: Register = (on, options) => {
   state.gateOn = options.enabled !== false;
   state.stopBefore = stopBeforeOf(options.stopBefore);
+  state.stopBeforeRetired = retiredOf(options.stopBefore);
   state.prUpdates = prUpdatesOf(options.prUpdates);
   state.nudge = options.nudge !== false;
   state.unaskedNotice = options.unaskedNotice === true;

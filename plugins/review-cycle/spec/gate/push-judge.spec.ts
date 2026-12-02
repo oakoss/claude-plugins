@@ -98,6 +98,21 @@ describe('a push the user did not ask for', () => {
     const lease = await judge('git push --force-with-lease origin fix/x', world());
     expect(lease).toMatchObject({ deny: expect.stringContaining("doesn't ask for a force push") });
     expect(lease).toMatchObject({ deny: expect.stringContaining('gives for step force-push,') });
+    expect(lease).not.toMatchObject({ deny: expect.stringContaining('could not check') });
+  });
+
+  test('a force refusal whose dry run fails says the target went unchecked', async () => {
+    for (const command of [
+      'git push --force-with-lease origin fix/x',
+      'git push --force origin fix/x',
+    ]) {
+      const r = await judge(command, world('fail'));
+      expect(r).toMatchObject({
+        deny: expect.stringContaining(
+          'The gate could not check whether it reaches the default branch or a tag (a dry run of it failed',
+        ),
+      });
+    }
   });
 
   test.each([

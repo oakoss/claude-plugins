@@ -111,7 +111,7 @@ export function phraseOffer(o: Offer): string {
   }
 }
 
-export type PushTarget = { branch: string } | { tag: string };
+export type PushTarget = { branch: string; tag?: never } | { tag: string; branch?: never };
 
 // The one question a push refusal asks, naming every ref of the push that asks
 // and the force it needs (push-verdict.ts): a yes replaces the last one's
