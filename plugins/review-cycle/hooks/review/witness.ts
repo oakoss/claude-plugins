@@ -51,13 +51,17 @@ export function ignoresOf(configText: string | null): string[] {
 // is a file that is not JSON.
 export function pushesToDefaultOf(configText: string | null): boolean | null {
   if (!configText) return false;
+  let parsed: unknown;
   try {
-    return (
-      (JSON.parse(configText) as { pushToDefaultBranch?: unknown }).pushToDefaultBranch === true
-    );
+    parsed = JSON.parse(configText);
   } catch {
     return null;
   }
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    (parsed as { pushToDefaultBranch?: unknown }).pushToDefaultBranch === true
+  );
 }
 
 // cleanup edits the tree it is given; it is never a reviewer.

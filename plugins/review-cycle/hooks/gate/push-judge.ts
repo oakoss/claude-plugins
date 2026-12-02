@@ -165,7 +165,10 @@ async function openedAt(
         optIn: `this clone has not fetched the remote's default branch at ${tip.slice(0, 7)}, so the gate could not check it for a \`pushToDefaultBranch\` opt-in: run \`git fetch\` first`,
       };
     }
-    const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], { cwd: top });
+    const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], {
+      cwd: top,
+      env: { GIT_NO_LAZY_FETCH: '1', ...NO_PROMPT },
+    });
     if (r.exitCode !== 0) {
       // git words a path absent from the tree two ways, by whether it is on disk.
       return /does not exist|exists on disk, but not in/.test(r.stderr)

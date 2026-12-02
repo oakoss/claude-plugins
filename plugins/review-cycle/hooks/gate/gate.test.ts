@@ -1294,6 +1294,20 @@ describe('a repository that pushes to its default branch', () => {
     expect(denied(r, 'the default branch')).toBe(true);
     expect(denied(r, 'run `git fetch` first')).toBe(true);
   });
+  test('the opt-in is read without fetching or prompting', async ($, on) => {
+    const w = openedRemote(on, ON);
+    await say($, 'fix the parser');
+    await bash($, 'git push origin main');
+    const show = w.calls?.find((c) => c.argv.join(' ').startsWith(`git show ${OPENED_TIP}:`));
+    expect(show?.env).toMatchObject({ GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' });
+  });
+  test('a file holding JSON that is not an object reads as off, quietly', async ($, on) => {
+    openedRemote(on, 'null');
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'the default branch')).toBe(true);
+    expect(denied(r, 'review-cycle.json')).toBe(false);
+  });
   test('the push that first adds the opt-in asks, quietly', async ($, on) => {
     const w = openedRemote(on, null);
     const inner = w.git;
