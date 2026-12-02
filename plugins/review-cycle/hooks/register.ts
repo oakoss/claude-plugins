@@ -65,17 +65,18 @@ async function keep($: $): Promise<void> {
   await Promise.all([keepReview($), keepPublish($)]);
 }
 
-// Once per load, before a hook reads what either gate remembered. The publish
-// record stays while either gate is on: the core steps still need a yes.
+// Once per load, before a hook reads what either gate remembered. Both records
+// stay while either gate is on: reviews are recorded with the Review gate off,
+// and the core steps still need a yes with the Publish gate off.
 async function recallOnce($: $): Promise<void> {
   await recallPublish($);
-  if (baseState.gates.review) await recallReview($);
+  await recallReview($);
 }
 
 async function clearOffGates($: $): Promise<void> {
-  const { review, publish } = baseState.gates;
-  if (!review) await clearReview($);
-  if (!review && !publish) await clearPublish($);
+  if (baseState.gates.review || baseState.gates.publish) return;
+  await clearReview($);
+  await clearPublish($);
 }
 
 // The gate watches Bash with a function hook, not the classic PreToolUse
@@ -147,6 +148,8 @@ async function onPromptSubmit(
   }
   if (!review) {
     answerPrompt(typed, before);
+    // A new turn still ends a review-pr run, so the next legs count.
+    freshTurn(null, e.command?.name);
     return next(e);
   }
   const tree = await turnTree($);
@@ -180,7 +183,7 @@ async function keptTurnComplete(
   // One turn.complete hook per module: the engine refuses a second without a matcher.
   answeredTurn(e);
   try {
-    return baseState.gates.review ? await onTurnComplete($, e, next) : await next(e);
+    return await onTurnComplete($, e, next);
   } finally {
     void keep($);
   }
@@ -514,24 +517,24 @@ export const register: Register = (on, options) => {
     return;
   }
   on('prompt.submit', keptPromptSubmit);
-  if (review) {
-    on('agent.spawn', keptAgentSpawn);
-    // A leg's notification reports only its final context; its spend is each
-    // step's usage, summed here.
-    on('turn.step', async function* ($, e, next) {
-      const r = yield* next(e);
-      const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
-      const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
-      // A count off the API's shape would make the kept record one isKept refuses.
-      if (leg && spent && isSpend(spent)) {
-        leg.spend = spent;
-        void keep($);
-      }
-      return r;
-    });
-  }
+  // Reviewer legs are recorded with the Review gate off too, so a review then
+  // counts once it is on, and the summary and status still read them.
+  on('agent.spawn', keptAgentSpawn);
+  // A leg's notification reports only its final context; its spend is each
+  // step's usage, summed here.
+  on('turn.step', async function* ($, e, next) {
+    const r = yield* next(e);
+    const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
+    const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
+    // A count off the API's shape would make the kept record one isKept refuses.
+    if (leg && spent && isSpend(spent)) {
+      leg.spend = spent;
+      void keep($);
+    }
+    return r;
+  });
   on('turn.complete', keptTurnComplete);
-  if (review) on('tool.call', { tool: 'Skill' }, keptSkill);
+  on('tool.call', { tool: 'Skill' }, keptSkill);
   on('tool.call', { tool: 'Bash' }, keptBash).catch(onBashError);
   on('tool.call', { tool: MCP_GITHUB }, keptGithubTool).catch(onGithubToolError);
   on('tool.call', { tool: 'Bash' }, ($, e, next) =>

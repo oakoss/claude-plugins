@@ -430,6 +430,16 @@ describe('a stack push publishes only what a reviewer saw', () => {
     const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as { result: string };
     expect(JSON.parse(s.result).roundsSinceCommit).toBe(0);
   });
+  test(
+    'with the Review gate off, an unreviewed layer pushes',
+    { options: { enabled: false, publishGate: true } },
+    async ($, hook) => {
+      const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
+      commit(w);
+      await asked($, ASK.stackLease);
+      expect(ran(await bash($, 'gh stack push'))).toBe(true);
+    },
+  );
   test('a branch in no stack publishes nothing for the check', async ($, hook) => {
     const w = branch(hook, { extra: onStack('other'), files, settings: 'push' });
     commit(w);
@@ -465,6 +475,16 @@ describe('gh stack link publishes only what a reviewer saw', () => {
       true,
     );
   });
+  test(
+    'with the Review gate off, an unreviewed branch links',
+    { options: { enabled: false, publishGate: true } },
+    async ($, on) => {
+      const w = branch(on, { extra: remotes(() => true), settings: 'never stop' });
+      commit(w);
+      await asked($, ASK.push);
+      expect(denied(await bash($, 'gh stack link feat/a'), 'no reviewer saw')).toBe(false);
+    },
+  );
   test('a name with no local branch is linked by its pull request, not pushed', async ($, on) => {
     const w = branch(on, { extra: remotes((b) => b !== 'teammate/x'), settings: 'never stop' });
     commit(w);

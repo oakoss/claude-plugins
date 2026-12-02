@@ -15,6 +15,7 @@ import {
   remoteSide,
   review,
   say,
+  settle,
   statusOf,
   type Run,
   type World,
@@ -108,12 +109,53 @@ describe('with the Publish gate off', () => {
     await asked($, 'Release #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
-  test('a pull request, a merge and a comment run unasked', off, async ($, on) => {
+  test('a pull request, a merge and a comment run unasked, with no note', off, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
-    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 116'))).toBe(true);
-    expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
+    for (const command of [
+      'gh pr create --fill',
+      'gh pr merge 116',
+      'gh pr comment 116 --body done',
+    ]) {
+      const r = await bash($, command);
+      expect(ran(r), command).toBe(true);
+      expect(has(contextOf(r), 'without asking'), command).toBe(false);
+    }
+  });
+  test('a push whose dry run shows a force or a delete still asks', off, async ($, on) => {
+    fakeWorld(
+      on,
+      pushing({
+        git: remoteSide({
+          '': ['+\trefs/heads/fix/x:refs/heads/fix/x\tabc...def (forced update)'],
+          origin: ['-\t:refs/heads/old\t[deleted]'],
+        }),
+      }),
+    );
+    await say($, 'fix the parser');
+    expect(denied(await bash($, 'git push'), 'it force-updates `fix/x`')).toBe(true);
+    expect(denied(await bash($, 'git push origin'), 'it deletes `old`')).toBe(true);
+  });
+  test('a tag written through GitHub runs, unless it is deleted', off, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'fix the parser');
+    const write = 'gh api repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=abc';
+    expect(ran(await bash($, write))).toBe(true);
+    const gone = await bash($, 'gh api -X DELETE repos/o/r/git/refs/tags/v1');
+    expect(ran(gone)).toBe(false);
+  });
+  test('gh stack link runs on the default branch', off, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh stack link main feat/a');
+    expect(denied(r, 'Push to `main`?')).toBe(false);
+    expect(ran(r)).toBe(true);
+  });
+  test("a subagent's commit and push run", off, async ($, on) => {
+    fakeWorld(on, pushing({ git: remoteSide({}) }));
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'git commit -m x', { agentId: 'helper' }))).toBe(true);
+    expect(ran(await bash($, 'git push', { agentId: 'helper' }))).toBe(true);
   });
   test('a subagent may open a pull request', off, async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
@@ -142,6 +184,65 @@ describe('with the Review gate off and the Publish gate on', () => {
     commit(branch(on));
     await say($, 'fix the parser');
     expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+  });
+  test(
+    'a review run while off is recorded, so coverage shrinks and the record keeps it',
+    opts,
+    async ($, on) => {
+      fakeWorld(on);
+      let kept: any = null;
+      on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
+        if (e.key === 'gate') kept = e.value;
+        return next(e);
+      });
+      await say($, 'fix the parser');
+      const before = await status($);
+      expect(before.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
+      await review($);
+      const after = await status($);
+      expect(after.uncovered).toEqual([]);
+      await say($, 'and the lexer');
+      await settle();
+      expect(kept?.value.reviews).toHaveLength(1);
+    },
+  );
+  test('a contents-API write the user asked for runs', opts, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await asked($, ASK.push);
+    const write = 'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x -f message=m';
+    expect(ran(await bash($, write))).toBe(true);
+  });
+  test('gh stack sync is not refused for review', opts, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await asked($, ASK.stackLease);
+    expect(denied(await bash($, 'gh stack sync'), 'reviewer saw')).toBe(false);
+  });
+  test(
+    'a commit and a push in one command are not refused for their shape',
+    opts,
+    async ($, on) => {
+      fakeWorld(on, pushing({ git: remoteSide({}) }));
+      await asked($, ASK.push);
+      expect(denied(await bash($, 'git commit -m x && git push'), 'in one command')).toBe(false);
+    },
+  );
+  test("a reviewer's command is not compared", opts, async ($, on) => {
+    const w = fakeWorld(on);
+    w.shell = () => {
+      w.work['a.ts'] = 'two';
+    };
+    const leg = await legUnderWay($);
+    const r = await bash($, "sed -i '' s/one/two/ a.ts", { agentId: leg });
+    expect(has(contextOf(r), 'the repository under review')).toBe(false);
+    const s = await status($);
+    expect(s.reviewerChanges).toEqual([]);
+  });
+  test('a stack push to two remotes is refused without naming review', opts, async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await asked($, ASK.stackLease);
+    const r = await bash($, 'gh stack push --remote a --remote b');
+    expect(denied(r, 'tell which remote its leased push overwrites')).toBe(true);
+    expect(denied(r, 'reviewer saw')).toBe(false);
   });
   test('a reviewer may edit the repository it reviews', opts, async ($, on) => {
     fakeWorld(on);

@@ -83,12 +83,12 @@ describe('with the gate switched off', () => {
 });
 
 describe('each switch registers its own hooks', () => {
-  test('the Review gate off keeps the settings guard and drops reviewer containment', () => {
+  test('the Review gate off keeps the settings guard and the leg record, and drops containment', () => {
     const hooks = load(false, undefined, { publishGate: true });
     expect(hooks.get('tool.call:Edit')).toHaveLength(1);
     expect(hooks.get('tool.call:Write')).toHaveLength(1);
     expect(hooks.has('tool.call:NotebookEdit')).toBe(false);
-    expect(hooks.has('agent.spawn:')).toBe(false);
+    expect(hooks.has('agent.spawn:')).toBe(true);
     expect(hooks.has('tool.call:Bash')).toBe(true);
     expect(hooks.has('tool.call:mcp__review-cycle__offer')).toBe(true);
   });

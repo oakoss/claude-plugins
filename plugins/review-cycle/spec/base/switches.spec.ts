@@ -30,8 +30,7 @@ describe('gatesOf', () => {
     });
   });
 
-  test('only false turns the Review gate off', () => {
-    expect(gatesOf({}).review).toBe(true);
-    expect(gatesOf({ enabled: 'false' }).review).toBe(true);
+  test('with no options at all both gates are on, the Publish gate following', () => {
+    expect(gatesOf({})).toEqual({ review: true, publish: true, publishFollows: true });
   });
 });

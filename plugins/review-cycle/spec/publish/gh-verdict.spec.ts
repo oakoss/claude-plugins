@@ -852,6 +852,12 @@ describe('gh stack', () => {
     }
   });
 
+  test('with the Review gate off, a sync is judged as a leased push', async () => {
+    const w = world('push', {}, undefined, undefined, { ok: true });
+    w.lookups.reviewOn = false;
+    expect(await judge([stack('sync')], w, grant({ push: 'lease' }))).toEqual({ ran: [] });
+  });
+
   test('a stack push of content no reviewer saw is refused, naming it', async () => {
     const w = world('push', {}, undefined, undefined, { ok: true });
     w.lookups.stackUnreviewed = () =>

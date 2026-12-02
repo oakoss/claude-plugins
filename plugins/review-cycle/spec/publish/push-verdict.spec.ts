@@ -54,6 +54,8 @@ const URL = '/tmp/remote.git';
 const dry = (...lines: string[]) => [`To ${URL}`, ...lines, 'Done'].join('\n');
 const MAIN = new Map<string, DefaultBranch>([[URL, { branch: 'main' }]]);
 
+const core = (line: string) => askingReason(parseDryRun(dry(line)), MAIN, true);
+
 describe("what git's dry run says a push updates", () => {
   test('reads each ref, its flag and its remote', () => {
     expect(
@@ -100,6 +102,14 @@ describe("what git's dry run says a push updates", () => {
     expect(askingReason(refs, unreadable)).toBe(
       `the default branch of ${URL} could not be read (fatal: no)`,
     );
+  });
+  test('with the Publish gate off, only a force or a delete asks', () => {
+    expect(core('+\trefs/heads/fix/x:refs/heads/fix/x\tabc...def (forced update)')).toBe(
+      'it force-updates `fix/x`',
+    );
+    expect(core('-\t:refs/heads/old\t[deleted]')).toBe('it deletes `old`');
+    expect(core(' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349')).toBeNull();
+    expect(core('*\trefs/tags/v1:refs/tags/v1\t[new tag]')).toBeNull();
   });
   // Measured: `git push -q --dry-run --porcelain` printed only `Done`.
   test('a dry run that names no ref asks', () => {

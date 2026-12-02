@@ -347,6 +347,14 @@ async function mergeStep(
 // Why a push the ladder lets through asks anyway, or null: one to the
 // default branch, or one whose branch the gate cannot tell.
 async function pushAsks(lookups: GhLookups, ref: PushRef, core: boolean): Promise<string | null> {
+  // A tag or default-branch write that neither forces nor deletes, its target known.
+  const plain =
+    'asks' in ref &&
+    !ref.force &&
+    ref.deletes !== true &&
+    ref.unknown !== true &&
+    ref.branch === undefined;
+  if (core && plain) return null;
   const t = await branchOf(lookups, ref);
   if ('asks' in t) return t.asks;
   return askingReason([t.ref], t.defaults, core);
@@ -551,6 +559,10 @@ export async function judgeGh(
       case 'push': {
         const { ref } = action;
         const needed = 'asks' in ref && ref.force ? 'bare' : 'push';
+        // With the Publish gate off a plain write runs, asked for or not.
+        if (isCore(ladder) && needed === 'push' && (await pushAsks(lookups, ref, true)) === null) {
+          break;
+        }
         if (covers(granted, needed)) {
           const c = await coveredAsks(lookups, ref, granted.pushNamed, needed);
           if (c === null) break;
@@ -770,8 +782,11 @@ export async function judgeGh(
             };
           }
           if ('unread' in action.where) {
+            const cannot = lookups.reviewOn
+              ? 'check that a reviewer saw what it publishes'
+              : 'tell which remote its leased push overwrites';
             return {
-              deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
+              deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
             };
           }
           remote = action.where.remote;
@@ -798,7 +813,8 @@ export async function judgeGh(
         // `link` pushes plainly, asking first for a branch the user must name;
         // the rest lease every active branch.
         if (action.step === 'link') {
-          if (link !== null) {
+          // With the Publish gate off, a push to the default branch runs.
+          if (link !== null && !isCore(ladder)) {
             const { branches, r } = link;
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
