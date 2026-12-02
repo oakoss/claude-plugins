@@ -98,7 +98,7 @@ export function combine(a: Grant, b: Grant): Grant {
 
 // Why a yes granted nothing, and the steps the answer before it named, for
 // their refusals to say.
-export type UnreadOffer = Readonly<{ why: string; steps: readonly (NamedStep | 'commit')[] }>;
+export type UnreadOffer = Readonly<{ why: string; steps: readonly NamedStep[] }>;
 
 export const EPIC_NAME = String.raw`[a-z][a-z0-9-]*-[a-z0-9]+(?:\.\d+)*`;
 export const EPIC_ID = new RegExp(`^${EPIC_NAME}$`, 'i');

@@ -103,7 +103,7 @@ export async function clearOffGate($: $): Promise<void> {
     );
   } catch (error) {
     $.ui.toast(
-      `review-cycle could not clear what it was watching, so switching it back on may bring back a stale question or hold: ${error instanceof Error ? error.message : String(error)}`,
+      `review-cycle could not clear what it was watching, so switching it back on may bring back a stale question: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }

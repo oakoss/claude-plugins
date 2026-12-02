@@ -219,7 +219,6 @@ export function unreadOffer(reply: string, previousAnswer: string): UnreadOffer 
   const question = offered(last);
   const steps = [
     ...stepsNamed(last),
-    ...(/\bcommit(?:ting)?\b/i.test(last) ? (['commit'] as const) : []),
     ...(question?.comment === true ? (['comment'] as const) : []),
   ];
   if (steps.length === 0) return null;
