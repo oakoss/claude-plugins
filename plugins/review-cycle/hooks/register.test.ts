@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { fakeWorld, say } from './fixtures';
+import { ASK, asked, fakeWorld, say } from './fixtures';
 
 describe('the off switch', () => {
   test('only the user can change it', async ($, on) => {
@@ -21,7 +21,7 @@ describe('the off switch', () => {
 describe('the status tool', () => {
   test('reports uncovered paths and whether a push was asked for', async ($, on) => {
     fakeWorld(on);
-    await say($, 'push it');
+    await asked($, ASK.push);
     const r = await $.tool.call({ tool: 'mcp__review-cycle__status' });
     const status = JSON.parse((r as { result: string }).result);
     expect(status.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);

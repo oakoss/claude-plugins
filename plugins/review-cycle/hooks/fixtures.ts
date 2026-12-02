@@ -648,6 +648,21 @@ export async function endTurn($: any, reason = 'answer', answer = 'done') {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
+// Offer questions for the branch most tests push.
+export const ASK = {
+  push: 'Push `fix/x` to `origin`?',
+  ship: 'Push `fix/x` to `origin` and open a pull request?',
+  lease: 'Force-push `fix/x` to `origin` with a lease?',
+  stackLease: 'Force-push the stack with a lease?',
+};
+
+// The user's yes to `question`, ending the agent's answer as the offer tool
+// hands it out.
+export async function asked($: any, question: string) {
+  await endTurn($, 'answer', `Done.\n\n${question}`);
+  await say($, 'yes');
+}
+
 export async function skill($: any, name: string, agentId?: string) {
   await $.tool.call({ tool: 'Skill', skill: name, ...(agentId ? { agentId } : {}) });
 }

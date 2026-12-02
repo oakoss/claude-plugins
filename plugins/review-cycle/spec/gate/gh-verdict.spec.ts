@@ -106,6 +106,8 @@ const pull = (n: number, mergeState: string, repo = 'o/r', state = 'OPEN') => ({
   out: `https://github.com/${repo}/pull/${n} ${state} ${mergeState}\n`,
 });
 const asked = (prompt: string, answer = '') => grantOf(prompt, answer);
+// The grant a yes to `question` gives, the question ending the agent's answer.
+const yesTo = (question: string) => grantOf('yes', `Done.\n\n${question}`);
 const push = (ref: Extract<GhAction, { kind: 'push' }>['ref']): GhAction => ({ kind: 'push', ref });
 const merge = (auto: boolean): GhAction => ({ kind: 'merge', admin: false, auto, lookup: ['1'] });
 const there = (n: number, repo: string): GhAction => ({
@@ -572,7 +574,7 @@ describe('a refusal that names a step', () => {
 
   test('a merge whose pull request cannot be looked up names the merge step', async () => {
     const lost = world('never stop', { mergeTarget: { asks: 'looking it up failed (z)' } });
-    const r = await judge([there(5, 'o/r')], lost, grantOf('merge 5'));
+    const r = await judge([there(5, 'o/r')], lost, yesTo('Merge #5?'));
     expect(r).toMatchObject({ deny: expect.stringContaining('looking it up failed (z)') });
     expect(r).toMatchObject({ deny: expect.stringContaining('gives for step merge,') });
     expect(r).toMatchObject({ deny: expect.stringContaining('such as "Merge #116?"') });
@@ -1217,7 +1219,7 @@ describe('a merge', () => {
     });
 
     test('a merge request naming a pull request binds to the number GitHub resolves', async () => {
-      const granted = asked('merge 131');
+      const granted = yesTo('Merge #131?');
       const url: GhAction = {
         kind: 'merge',
         admin: false,
@@ -1335,7 +1337,7 @@ describe('a merge', () => {
 
       test('a repository `owner/name#n` cannot name is asked for by its URL, and a yes merges it', async () => {
         const w = () => world('merge', { ...HOME, mergeTarget: pull(5, 'CLEAN', 'org/.github') });
-        const refused = await judge([there(5, 'org/.github')], w(), asked('merge 5'));
+        const refused = await judge([there(5, 'org/.github')], w(), yesTo('Merge #5?'));
         const question = 'Merge https://github.com/org/.github/pull/5?';
         expect(refused).toMatchObject({
           deny: expect.stringContaining(`The question: ${question} The command:`),
@@ -1351,7 +1353,7 @@ describe('a merge', () => {
           repoUrl: { out: 'https://ghe.example.com/oakoss/claude-plugins' },
           mergeTarget: { out: 'https://ghe.example.com/org/.github/pull/5 OPEN CLEAN\n' },
         });
-        const r = await judge([there(5, 'org/.github')], enterprise, asked('merge 5'));
+        const r = await judge([there(5, 'org/.github')], enterprise, yesTo('Merge #5?'));
         expect(r).toMatchObject({
           deny: expect.stringContaining('give the user the command to run themselves'),
         });
@@ -1430,7 +1432,7 @@ describe('a merge', () => {
 
       test('a bare number names only this repository', async () => {
         const w = world('never stop', { mergeTarget: pull(53, 'CLEAN', 'oakoss/linesmith') });
-        const r = await judge([there(53, 'oakoss/linesmith')], w, asked('merge 53'));
+        const r = await judge([there(53, 'oakoss/linesmith')], w, yesTo('Merge #53?'));
         expect(r).toMatchObject({
           deny: expect.stringContaining('The question: Merge oakoss/linesmith#53? The command:'),
         });
@@ -1445,7 +1447,7 @@ describe('a merge', () => {
         const r = await judge(
           [there(53, 'oakoss/linesmith')],
           w,
-          asked('merge oakoss/linesmith#53'),
+          yesTo('Merge oakoss/linesmith#53?'),
         );
         expect(r).toMatchObject({ deny: expect.stringContaining('nothing ran') });
       });
@@ -1460,7 +1462,7 @@ describe('a merge', () => {
 
       test('covers this repository named with its owner', async () => {
         const w = world('never stop', { mergeTarget: pull(1, 'CLEAN') });
-        expect(await judge([merge(false)], w, asked('merge o/r#1'))).toEqual({ ran: [] });
+        expect(await judge([merge(false)], w, yesTo('Merge o/r#1?'))).toEqual({ ran: [] });
       });
 
       test('is never looked up as the version pull request', async () => {
@@ -1510,7 +1512,7 @@ describe('a merge', () => {
       async (cannot, remedy) => {
         const action: GhAction = { kind: 'merge', admin: false, auto: false, lookup: { cannot } };
         const w = world('never stop', { mergeTarget: pull(1, 'CLEAN') });
-        for (const granted of [ready, asked('merge 46')]) {
+        for (const granted of [ready, yesTo('Merge #46?')]) {
           const r = await judge([action], w, granted);
           expect(r).toMatchObject({
             deny: expect.stringContaining('cannot tell whether this is it'),
@@ -1901,11 +1903,11 @@ describe('gh stack merge', () => {
     expect(w.calls).toContain('mergeTarget 2');
   });
 
-  test.each(['merge o/r#2 and o/r#3', 'merge up to o/r#3'])(
-    '%j names layers in this repository',
-    async (prompt) => {
+  test.each(['Merge o/r#2 and o/r#3?', 'Merge up to o/r#3?'])(
+    'a yes to %j names layers in this repository',
+    async (question) => {
       const w = world('push', {}, undefined, STACKS);
-      expect(await judge([m(3)], w, asked(prompt))).toEqual({ ran: [] });
+      expect(await judge([m(3)], w, yesTo(question))).toEqual({ ran: [] });
     },
   );
 

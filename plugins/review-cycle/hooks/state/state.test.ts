@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   denied,
   endTurn,
@@ -37,7 +39,7 @@ describe('a reload of the module', () => {
     });
     await startSession($);
     await review($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     await settle();
     expect(kept?.shape).toBe('gate-14');
     expect(kept?.value.reviews).toHaveLength(1);
@@ -246,7 +248,7 @@ describe('a reload of the module', () => {
       return next(e);
     });
     await startSession($);
-    await say($, 'push it');
+    await asked($, ASK.push);
     await settle();
     expect(kept?.value.message.grant.push).toBe('push');
     await say($, 'not yet');
@@ -263,10 +265,9 @@ describe('a reload of the module', () => {
       return next(e);
     });
     await startSession($);
-    await say($, 'ship it and merge 12');
+    await asked($, ASK.ship);
     await settle();
     expect(kept?.value.message.grant.pr).toBe(true);
-    expect(kept?.value.message.pointed.named).toEqual(['12']);
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await settle();
     expect(kept?.value.message.grant).toEqual(NO_GRANT_KEPT);
@@ -743,7 +744,7 @@ describe('a compaction during a review', () => {
     await loadSkill($);
     await review($);
     expect(handedBack(await compact($))).toHaveLength(1);
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toHaveLength(1);
@@ -767,7 +768,7 @@ describe('a compaction during a review', () => {
     await review($);
     const during = await compact($);
     messages = during.messages;
-    await say($, 'push it');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const r = await compact($);
     expect(r.messages).toEqual([SUMMARY]);
