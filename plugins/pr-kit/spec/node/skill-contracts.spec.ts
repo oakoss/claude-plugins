@@ -146,6 +146,10 @@ describe('do-epic: a job runs to its report', () => {
       ['as when the user asked in words rather than typing the command', 'prose starts no job'],
       ['nothing reviews or gates the job. Stop and say so.', 'no gate stops'],
     ]);
+    expectAnchors(text, 'do-epic trigger', [
+      ['Use when the user types `/pr-kit:do-epic <id>`', 'the description names the typed command'],
+      ['only from `/pr-kit:do-epic <id>`, never from the same words typed as prose', 'intro'],
+    ]);
   });
   test('it acts on the tracker the repository shows', () => {
     expect(section(text, '1. Confirm the job', 'do-epic')).toContain(
@@ -772,7 +776,7 @@ describe('merge: the question comes from the offer tool', () => {
         'the key',
       ],
       [
-        "review-cycle's gate reads no request from the user's words: a merge runs when their stop-before setting is `release`, and otherwise needs their yes to the gate's merge question.",
+        "review-cycle's gate reads no request from the user's words: a merge runs when their stop-before setting is `release`, and otherwise needs their yes to the gate's merge question. Merging the version pull request is a release, which always asks its own question, whatever the setting.",
         'setting or question',
       ],
     ]);
