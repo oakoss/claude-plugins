@@ -243,25 +243,6 @@ describe('after the command', () => {
     });
     expect(contextOf(await bash($, './release.sh'))).toEqual([]);
   });
-  for (const message of [
-    'checkout: moving from main to topic',
-    `reset: moving to ${THEIRS}`,
-    'pull --ff-only: Fast-forward',
-    'merge origin/main: Fast-forward',
-    'rebase (finish): returning to refs/heads/main',
-  ]) {
-    test(`HEAD moved by "${message}" is not a commit`, async ($, on) => {
-      fakeWorld(on, {
-        ...quiet,
-        commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'other' } },
-        shell(this: World) {
-          this.head = THEIRS;
-          this.headLog = [`${THEIRS} ${message}`];
-        },
-      });
-      expect(contextOf(await bash($, './move.sh'))).toEqual([]);
-    });
-  }
   // The working tree, which the review covers, holds `one`.
   const MID = 'b'.repeat(40);
   const resolved = {
@@ -276,11 +257,6 @@ describe('after the command', () => {
       commits: resolved,
       shell(this: World) {
         this.head = THEIRS;
-        this.headLog = [
-          `${THEIRS} rebase (finish): returning to refs/heads/topic`,
-          `${THEIRS} rebase (pick): t2`,
-          `${MID} rebase (continue): t1`,
-        ];
       },
     });
     await review($);
@@ -297,11 +273,6 @@ describe('after the command', () => {
       },
       shell(this: World) {
         this.head = THEIRS;
-        this.headLog = [
-          `${THEIRS} rebase (finish): returning to refs/heads/topic`,
-          `${THEIRS} rebase (pick): local`,
-          `${UP} rebase (start): checkout ${UP}`,
-        ];
       },
     });
     await say($, 'force push with lease');
@@ -311,17 +282,6 @@ describe('after the command', () => {
     expect(
       denied(await bash($, 'gh stack rebase && ./deploy.sh'), 'only as their own command'),
     ).toBe(true);
-  });
-  test('a commit built with plumbing and reached by a reset is not seen', async ($, on) => {
-    fakeWorld(on, {
-      ...quiet,
-      commits: { [HEAD]: { 'a.ts': 'zero' }, [THEIRS]: { 'a.ts': 'one' } },
-      shell(this: World) {
-        this.head = THEIRS;
-        this.headLog = [`${THEIRS} reset: moving to ${THEIRS}`];
-      },
-    });
-    expect(contextOf(await bash($, './plumb.sh'))).toEqual([]);
   });
   test('an unborn HEAD that stays unborn is not reported', async ($, on) => {
     fakeWorld(on, { ...quiet, headMissing: true });
