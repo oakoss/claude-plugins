@@ -162,12 +162,13 @@ async function openedAt(
     if (held.exitCode !== 0) {
       return {
         opened: false,
-        optIn: `this clone has not fetched the remote's default branch at ${tip.slice(0, 7)}, so a \`pushToDefaultBranch\` there was not read: run \`git fetch\` first`,
+        optIn: `this clone has not fetched the remote's default branch at ${tip.slice(0, 7)}, so the gate could not check it for a \`pushToDefaultBranch\` opt-in: run \`git fetch\` first`,
       };
     }
     const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], { cwd: top });
     if (r.exitCode !== 0) {
-      return r.stderr.includes('does not exist')
+      // git words a path absent from the tree two ways, by whether it is on disk.
+      return /does not exist|exists on disk, but not in/.test(r.stderr)
         ? { opened: false }
         : {
             opened: false,

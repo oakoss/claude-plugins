@@ -1294,6 +1294,21 @@ describe('a repository that pushes to its default branch', () => {
     expect(denied(r, 'the default branch')).toBe(true);
     expect(denied(r, 'run `git fetch` first')).toBe(true);
   });
+  test('the push that first adds the opt-in asks, quietly', async ($, on) => {
+    const w = openedRemote(on, null);
+    const inner = w.git;
+    w.git = (a) =>
+      a.startsWith(`git show ${OPENED_TIP}:`)
+        ? {
+            exitCode: 128,
+            stderr: `fatal: path '.claude/review-cycle.json' exists on disk, but not in '${OPENED_TIP}'`,
+          }
+        : (inner?.(a) ?? null);
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'the default branch')).toBe(true);
+    expect(denied(r, 'review-cycle.json')).toBe(false);
+  });
   test('a value other than true reads as off, quietly', async ($, on) => {
     openedRemote(on, '{"pushToDefaultBranch": "true"}');
     await say($, 'fix the parser');
