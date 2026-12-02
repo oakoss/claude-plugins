@@ -10,7 +10,6 @@ import {
   type Review,
   type Row,
 } from '../review/witness';
-import type { Classification } from '../shell/command';
 
 export type Run = { exitCode: number; stdout: string; stderr: string };
 export type Git = (
@@ -199,12 +198,6 @@ export async function reviewBase(git: Git, root: string): Promise<string> {
   return base;
 }
 
-export async function treeOf(git: Git, root: string, commit: string): Promise<string | null> {
-  if (commit === EMPTY_TREE) return EMPTY_TREE;
-  const r = await git(['git', 'rev-parse', `${commit}^{tree}`], { cwd: root });
-  return r.exitCode === 0 ? sha(r.stdout) : null;
-}
-
 // The config is read from the tree being judged, not the working tree: an
 // `ignore` entry counts only once it is part of what gets reviewed.
 async function pathspecs(git: Git, root: string, tree: string): Promise<string[]> {
@@ -299,22 +292,6 @@ export async function worktreeTree(git: Git, root: string): Promise<string> {
   });
 }
 
-// The tree the command's commit would record: the index after replaying its
-// `git add`s, plus `add -u` for `commit -a`.
-export async function prospectTree(
-  git: Git,
-  root: string,
-  cls: Extract<Classification, { kind: 'gated' }>,
-): Promise<string> {
-  return scratchTree(git, root, async (env) => {
-    for (const argv of cls.adds) {
-      await must('git add', git(['git', '-C', cls.dir, ...argv], { env }));
-    }
-    if (!cls.commit?.all) return;
-    await must('git add -u', git(['git', ...cls.commit.config, 'add', '-u'], { cwd: root, env }));
-  });
-}
-
 export type Coverage = { rows: Row[]; unread: number };
 
 // Coverage of the paths `to` changes against `from`. `unread` counts reviewed
@@ -368,12 +345,6 @@ export async function coverageAt(
     else unread++;
   }
   return { rows: coverage(changed, relevant, differing), unread };
-}
-
-// HEAD's parent's tree; the caller has already resolved HEAD to a commit.
-export async function parentTree(git: Git, root: string): Promise<string | null> {
-  const p = await git(['git', 'rev-parse', '--verify', '-q', 'HEAD^'], { cwd: root });
-  return p.exitCode === 0 ? treeOf(git, root, p.stdout.trim()) : EMPTY_TREE;
 }
 
 export type Refs = Map<string, string>;
