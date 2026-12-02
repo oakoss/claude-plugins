@@ -47,7 +47,7 @@ describe('reviews kept across sessions', () => {
     expect(check?.env?.GIT_NO_LAZY_FETCH).toBe('1');
     expect(await uncovered($)).toEqual([]);
   });
-  test('kept reviews do not count as the next commit’s rounds', async ($, on) => {
+  test('kept reviews do not count as the next push’s rounds', async ($, on) => {
     const w = fakeWorld(on);
     const store = fakeStore(on);
     store.set(`${BASE}1-old`, storedFor(w));

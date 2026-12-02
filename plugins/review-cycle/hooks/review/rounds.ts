@@ -1,4 +1,4 @@
-// How many review rounds each commit took, kept per repository so a change to
+// How many review rounds each push took, kept per repository so a change to
 // the review loop can be measured by rounds to converge. Pure; `storeOf`
 // in state/engine.ts binds the store.
 
