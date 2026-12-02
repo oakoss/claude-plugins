@@ -30,7 +30,6 @@ import { state } from '../state/gate-state';
 import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
 import { firstLine, messageOf, type Repo } from './git';
 import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
-import { remoteOpened } from './push-judge';
 
 // Why a judged call does not run after all: a newer message than the one its
 // grant was read at (`message`), or an abort, past which nothing would report
@@ -154,20 +153,6 @@ export function ghLookups($: $): GhLookups {
         ],
         'the default branch',
       ),
-    opened: async (remote, branch) => {
-      const root = await ensureRoot($);
-      if (root === null) return false;
-      // gh-stack pushes a named branch to the remote it pushes to (`pushBranchArgs`).
-      let target = remote;
-      if (target === null) {
-        const r = await gitOf($)(
-          ['git', 'for-each-ref', '--format=%(push:remotename)', `refs/heads/${branch}`],
-          { cwd: root.top },
-        );
-        target = r.exitCode === 0 ? r.stdout.trim() || 'origin' : 'origin';
-      }
-      return remoteOpened(gitOf($), root.top, target);
-    },
     stack: (n) => readStack(n, (args, what) => ghRead($, ['api', ...args], what, MERGE_LOOKUP_MS)),
     stackLease: (step, remote) => stackLeaseOf($, step, remote),
     stackUnreviewed: async (remote) => {

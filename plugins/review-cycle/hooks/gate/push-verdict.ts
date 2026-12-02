@@ -42,10 +42,14 @@ export function parseDryRun(stdout: string): DryRunRef[] {
   return refs;
 }
 
-// A remote's default branch, or why it could not be read.
-// `opened`: the remote's own copy of `.claude/review-cycle.json` sets
-// `pushToDefaultBranch`, so a plain push there follows the setting.
-export type DefaultBranch = { branch: string; opened?: boolean } | { unreadable: string };
+// A remote's default branch, or why it could not be read. `opened`: the
+// remote's own copy opts in to `pushToDefaultBranch`; `optIn`: why it was unread.
+export type DefaultBranch =
+  | { branch: string; opened?: boolean; optIn?: string }
+  | { unreadable: string };
+
+const optInNote = (head: { optIn?: string }) =>
+  head.optIn === undefined ? '' : ` (${head.optIn})`;
 
 // Why a push asks whatever the setting, from the refs git says it updates and
 // each remote's default branch. An up-to-date ref still counts: a commit in
@@ -66,7 +70,7 @@ export function askingReason(
       return `the default branch of ${url} could not be read (${head.unreadable})`;
     }
     if (to === `refs/heads/${head.branch}` && head.opened !== true) {
-      return `it pushes to \`${head.branch}\`, the default branch`;
+      return `it pushes to \`${head.branch}\`, the default branch${optInNote(head)}`;
     }
   }
   return null;
@@ -127,7 +131,10 @@ export function unnamedTarget(
     if (opened && level === 'push' && flag !== '+') continue;
     asking.push({ branch });
     if (!named.includes(branch.toLowerCase())) {
-      whys.push(`it pushes to \`${branch}\`, the default branch, which the request did not name`);
+      const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
+      whys.push(
+        `it pushes to \`${branch}\`, the default branch, which the request did not name${note}`,
+      );
     }
   }
   const [first, ...rest] = asking;

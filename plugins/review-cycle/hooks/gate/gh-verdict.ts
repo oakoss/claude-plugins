@@ -64,9 +64,6 @@ export type GhLookups = {
   // The default branch of `repo` (HOST/OWNER/NAME or OWNER/NAME), or of the
   // repository gh picks when it is null.
   defaultBranch: (repo: string | null) => Promise<Lookup>;
-  // Whether the default branch of the remote `branch` pushes to (`remote`
-  // when named) opts in to pushes there following the setting.
-  opened: (remote: string | null, branch: string) => Promise<boolean>;
   stack: (n: number) => ReturnType<typeof readStack>;
   // Whether gh-stack's leased push of the current stack to `remote` (null:
   // the one gh-stack picks) can only overwrite what this agent pushed.
@@ -763,9 +760,7 @@ export async function judgeGh(
                 : {
                     asks: `it pushes to \`${remote}\`, whose default branch the gate does not read`,
                   };
-            const opened =
-              r.asks === undefined && (await lookups.opened(remote, branches[0] ?? ''));
-            const defaults = new Map(r.asks === undefined ? [['', { branch: r.out, opened }]] : []);
+            const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
             const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
             if (u !== null) {

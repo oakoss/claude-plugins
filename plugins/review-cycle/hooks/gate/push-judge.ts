@@ -134,31 +134,59 @@ async function readPushTargets(
     });
     const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head.stdout)?.[1];
     if (head.exitCode === 0 && branch !== undefined) {
-      const tip = /^([0-9a-f]{40})\tHEAD$/m.exec(head.stdout)?.[1] ?? null;
-      defaults.set(url, { branch, opened: await openedAt(git, top, tip) });
+      // SHA-1 and SHA-256 repositories name objects in 40 or 64 hex digits.
+      const tip = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(head.stdout)?.[1] ?? null;
+      defaults.set(url, { branch, ...(await openedAt(git, top, tip)) });
     } else defaults.set(url, { unreadable: firstLine(head.stderr) || NO_DEFAULT_BRANCH });
   }
   return { refs, defaults, failed };
 }
 
 // Whether the remote's default branch, at `tip`, opts in to pushes there
-// following the setting. Read from the remote's copy, never the pushed one,
-// so the push that adds the opt-in still asks. A tip not fetched here, like a
-// missing file, exits 128 (measured on git 2.56.1) and reads as off.
-async function openedAt(git: Git, top: string, tip: string | null): Promise<boolean> {
-  if (tip === null) return false;
-  const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], { cwd: top });
-  return r.exitCode === 0 && pushesToDefaultOf(r.stdout);
-}
-
-// The same for the default branch of `remote`, as `gh stack link` pushes there.
-export async function remoteOpened(git: Git, top: string, remote: string): Promise<boolean> {
-  const head = await git(['git', 'ls-remote', '--symref', remote, 'HEAD'], {
-    cwd: top,
-    env: NO_PROMPT,
-  });
-  if (head.exitCode !== 0) return false;
-  return openedAt(git, top, /^([0-9a-f]{40})\tHEAD$/m.exec(head.stdout)?.[1] ?? null);
+// following the setting, and why not when its file could not be read. Read
+// from the remote's copy, never the pushed one, so the push that adds the
+// opt-in still asks. Every failure reads as off. A tip not fetched here and a
+// missing file both make `git show` say the path "does not exist" (measured
+// on git 2.56.1), so the tip is looked for first.
+async function openedAt(
+  git: Git,
+  top: string,
+  tip: string | null,
+): Promise<{ opened: boolean; optIn?: string }> {
+  if (tip === null) return { opened: false };
+  try {
+    const held = await git(['git', 'cat-file', '-e', `${tip}^{commit}`], {
+      cwd: top,
+      env: { GIT_NO_LAZY_FETCH: '1' },
+    });
+    if (held.exitCode !== 0) {
+      return {
+        opened: false,
+        optIn: `this clone has not fetched the remote's default branch at ${tip.slice(0, 7)}, so a \`pushToDefaultBranch\` there was not read: run \`git fetch\` first`,
+      };
+    }
+    const r = await git(['git', 'show', `${tip}:${CONFIG_PATH}`], { cwd: top });
+    if (r.exitCode !== 0) {
+      return r.stderr.includes('does not exist')
+        ? { opened: false }
+        : {
+            opened: false,
+            optIn: `its \`${CONFIG_PATH}\` could not be read (${firstLine(r.stderr)})`,
+          };
+    }
+    const on = pushesToDefaultOf(r.stdout);
+    return on === null
+      ? {
+          opened: false,
+          optIn: `its \`${CONFIG_PATH}\` is not valid JSON, so its \`pushToDefaultBranch\` was not read`,
+        }
+      : { opened: on };
+  } catch (error) {
+    return {
+      opened: false,
+      optIn: `its \`${CONFIG_PATH}\` could not be read (${messageOf(error)})`,
+    };
+  }
 }
 
 // No answer covers a push whose targets a step before it can change.

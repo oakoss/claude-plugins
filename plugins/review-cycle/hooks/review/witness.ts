@@ -47,15 +47,16 @@ export function ignoresOf(configText: string | null): string[] {
 }
 
 // A repository whose own commits go to its default branch opts in with
-// `"pushToDefaultBranch": true`; anything else, or no file, is off.
-export function pushesToDefaultOf(configText: string | null): boolean {
+// `"pushToDefaultBranch": true`; anything else, or no file, is off, and null
+// is a file that is not JSON.
+export function pushesToDefaultOf(configText: string | null): boolean | null {
   if (!configText) return false;
   try {
     return (
       (JSON.parse(configText) as { pushToDefaultBranch?: unknown }).pushToDefaultBranch === true
     );
   } catch {
-    return false;
+    return null;
   }
 }
 

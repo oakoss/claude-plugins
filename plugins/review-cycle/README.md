@@ -284,7 +284,7 @@ A repository you commit to directly, with no pull requests, can let pushes to it
 }
 ```
 
-The push still publishes only content a reviewer saw, and a force push, a delete or a tag on the default branch still asks. It is opt-in, never guessed from branch protection or history, since a guess could push to `main` unasked in a repository that uses pull requests. The gate reads it from the remote's own copy, at the default branch's tip `git ls-remote` reports, never from the working tree or the commit being pushed, so the push that adds it still asks. A tip this clone has not fetched, a missing file or any value but `true` leaves it off.
+The push still publishes only content a reviewer saw, and a force push, a delete or a tag on the default branch still asks. It covers `git push`, whose dry run names where the push goes; a `gh stack link` onto the default branch still asks. It is opt-in, never guessed from branch protection or history, since a guess could push to `main` unasked in a repository that uses pull requests. The gate reads it from the remote's own copy, at the default branch's tip `git ls-remote` reports for the push's destination, never from the working tree or the commit being pushed, so the push that adds it still asks. A missing file or any value but `true` leaves it off quietly; a tip this clone has not fetched, a file that is not JSON, or one git could not read leaves it off, and the refusal says why.
 
 ### Default exclusions
 

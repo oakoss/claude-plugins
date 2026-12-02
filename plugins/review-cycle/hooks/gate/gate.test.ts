@@ -1221,7 +1221,7 @@ describe('the prUpdates setting', () => {
 // clone, as a fetch would.
 const OPENED_TIP = `${'0'.repeat(39)}9`;
 const TO_MAIN = [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'];
-function openedRemote(on: unknown, config: string | null, tracked = true): World {
+function openedRemote(on: unknown, config: string | null, tracked = true, tip = OPENED_TIP): World {
   const remote = remoteSide({
     'origin main': TO_MAIN,
     'origin --force-with-lease main': [`+\trefs/heads/main:refs/heads/main\tb65222b...9f4a349`],
@@ -1233,12 +1233,12 @@ function openedRemote(on: unknown, config: string | null, tracked = true): World
       settings: { local: stops('merge') },
       git: (a) =>
         a.startsWith('git ls-remote --symref')
-          ? { stdout: `ref: refs/heads/main\tHEAD\n${OPENED_TIP}\tHEAD\n` }
+          ? { stdout: `ref: refs/heads/main\tHEAD\n${tip}\tHEAD\n` }
           : remote(a),
     }),
   );
   if (tracked) {
-    w.commits[OPENED_TIP] = config === null ? {} : { '.claude/review-cycle.json': config };
+    w.commits[tip] = config === null ? {} : { '.claude/review-cycle.json': config };
   }
   return w;
 }
@@ -1250,10 +1250,35 @@ describe('a repository that pushes to its default branch', () => {
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
-  test('with no opt-in, a push to the default branch asks', async ($, on) => {
+  test('with no opt-in, a push to the default branch asks, and says nothing of one', async ($, on) => {
     openedRemote(on, null);
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'the default branch')).toBe(true);
+    expect(denied(r, 'review-cycle.json')).toBe(false);
+  });
+  test('opted in on a SHA-256 remote, a push to the default branch follows the setting', async ($, on) => {
+    openedRemote(on, ON, true, `${'0'.repeat(63)}9`);
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'git push origin main'))).toBe(true);
+  });
+  test('a file that is not JSON asks, and says the opt-in was not read', async ($, on) => {
+    openedRemote(on, '{"pushToDefaultBranch": true,');
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'is not valid JSON, so its `pushToDefaultBranch` was not read')).toBe(true);
+  });
+  test('a git show that fails outright reads as off, so a push the user asked for runs', async ($, on) => {
+    const w = openedRemote(on, ON);
+    w.reject = (a) => a.startsWith(`git show ${OPENED_TIP}:`);
+    await asked($, 'Push to `main`?');
+    expect(ran(await bash($, 'git push origin main'))).toBe(true);
+  });
+  test('a git show that fails outright asks, naming why the opt-in was unread', async ($, on) => {
+    const w = openedRemote(on, ON);
+    w.reject = (a) => a.startsWith(`git show ${OPENED_TIP}:`);
+    await say($, 'fix the parser');
+    expect(denied(await bash($, 'git push origin main'), 'could not be read (')).toBe(true);
   });
   test('an opt-in only in the tree being pushed still asks', async ($, on) => {
     const w = openedRemote(on, null);
@@ -1262,15 +1287,19 @@ describe('a repository that pushes to its default branch', () => {
     await say($, 'fix the parser');
     expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
   });
-  test('a remote tip not fetched here asks', async ($, on) => {
+  test('a remote tip not fetched here asks, and says to fetch', async ($, on) => {
     openedRemote(on, ON, false);
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'the default branch')).toBe(true);
+    expect(denied(r, 'run `git fetch` first')).toBe(true);
   });
-  test('a value other than true reads as off', async ($, on) => {
+  test('a value other than true reads as off, quietly', async ($, on) => {
     openedRemote(on, '{"pushToDefaultBranch": "true"}');
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push origin main'), 'the default branch')).toBe(true);
+    const r = await bash($, 'git push origin main');
+    expect(denied(r, 'the default branch')).toBe(true);
+    expect(denied(r, 'review-cycle.json')).toBe(false);
   });
   test('opted in, a force, a delete or a tag on the default branch still asks', async ($, on) => {
     openedRemote(on, ON);

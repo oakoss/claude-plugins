@@ -64,8 +64,6 @@ function world(
       ),
     defaultBranch: (repo) =>
       answer(`defaultBranch ${repo ?? '-'}`, answers.defaultBranch ?? { out: 'main' }),
-    // No repository here opts in unless a test says so.
-    opened: (remote, branch) => answer(`opened ${remote ?? '-'} ${branch}`, false),
     stack: (n) => answer(`stack ${n}`, stack?.(n) ?? { asks: 'no stack here' }),
     stackLease: (step, remote) =>
       answer(
@@ -883,18 +881,6 @@ describe('gh stack', () => {
       });
     expect(await judge([link({ remote: null }, 'feat/a')], w, asked)).toMatchObject({
       deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
-    });
-  });
-
-  test('link of the default branch follows the setting where the remote opts in', async () => {
-    const w = world('merge');
-    expect(await judge([link({ remote: null }, 'main')], w, grant())).toMatchObject({
-      deny: expect.stringContaining('`main`, the default branch'),
-    });
-    expect(w.calls).toContain('opened - main');
-    w.lookups.opened = () => Promise.resolve(true);
-    expect(await judge([link({ remote: null }, 'main')], w, grant())).toMatchObject({
-      ran: expect.arrayContaining([expect.objectContaining({ step: 'push' })]),
     });
   });
 
