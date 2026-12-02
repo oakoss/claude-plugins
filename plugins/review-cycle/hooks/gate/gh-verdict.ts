@@ -628,7 +628,7 @@ export async function judgeGh(
                 pointing.remedy === null
                   ? `To go ahead, ${askMerge(t, shown)}`
                   : `${pointing.remedy} The command: ${shown}`;
-              lost = `the user named no pull request, and the gate cannot tell whether the conversation pointed at #${t.number}: ${pointing.asks}, so nothing ran. ${remedy}`;
+              lost = `the user named no pull request, and the gate cannot tell whether #${t.number} is this branch's or the version pull request: ${pointing.asks}, so nothing ran. ${remedy}`;
               if (!unasked) return { deny: lost };
             }
             target = t;
@@ -641,7 +641,7 @@ export async function judgeGh(
           const wanted = named
             ? `the user asked to merge ${named}`
             : nowAny
-              ? `the user named no pull request, and neither they nor the answer they replied to named #${target.number}, nor is it this branch's or the version pull request`
+              ? `the user named no pull request, and #${target.number} is neither this branch's nor the version pull request`
               : 'the gate cannot tell which pull request the user asked to merge';
           // A release bound to a named pull request covers no other one.
           if (granted.release && named === '' && !('cannot' in action.lookup)) {

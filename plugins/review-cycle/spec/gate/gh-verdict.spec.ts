@@ -502,7 +502,7 @@ describe('a merge', () => {
   const PR1 = 'https://github.com/o/r/pull/1';
   describe('asked for with no pull request named', () => {
     const away = { branch: { out: 'main' } } as const;
-    const unnamedDeny = 'neither they nor the answer they replied to named #1';
+    const unnamedDeny = '#1 is neither this branch';
     test('covers the current branch’s, or a bare gh pr merge', async () => {
       const unnamed = grant({ merge: true });
       expect(await judge([merge(false)], world('merge'), unnamed)).toEqual({ ran: [] });
@@ -535,13 +535,13 @@ describe('a merge', () => {
       const lost = world('merge', { branch: { asks: 'reading it failed (y)' } });
       expect(await judge([merge(false)], lost, grant({ merge: true }))).toMatchObject({
         deny: expect.stringContaining(
-          'the gate cannot tell whether the conversation pointed at #1: reading it failed (y)',
+          "the gate cannot tell whether #1 is this branch's or the version pull request: reading it failed (y)",
         ),
       });
       // A checkout on no branch heads no pull request.
       const detached = world('merge', { branch: { out: '' } });
       expect(await judge([merge(false)], detached, grant({ merge: true }))).toMatchObject({
-        deny: expect.stringContaining("nor is it this branch's"),
+        deny: expect.stringContaining("is neither this branch's nor the version pull request"),
       });
       const headless = world('merge', { pullRequest: { asks: 'looking it up failed (x)' } });
       const failed = await judge([merge(false)], headless, grant({ merge: true }));
@@ -1091,7 +1091,7 @@ describe('gh stack merge', () => {
     // An unnamed merge of a layer nothing pointed at asks, as `gh pr merge 2` does.
     const away = world('push', { branch: { out: 'main' } }, undefined, STACKS);
     expect(await judge([m(2)], away, grant({ merge: true }))).toMatchObject({
-      deny: expect.stringContaining('the answer they replied to named #2'),
+      deny: expect.stringContaining("#2 is neither this branch's nor the version pull request"),
     });
     // Named, it is looked up and bound by number, as `gh pr merge 2` is.
     expect(await judge([m(2)], w, grant({ merge: true, mergeNamed: ['2'] }))).toEqual({
