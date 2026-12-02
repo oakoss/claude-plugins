@@ -3,27 +3,26 @@ import { describe, expect, test } from 'vitest';
 import { gatesOf } from '../../hooks/base/switches';
 
 describe('gatesOf', () => {
-  test('an unset Publish gate follows the Review gate', () => {
-    expect(gatesOf({ enabled: true, publishGate: '' })).toEqual({
+  test('follow takes the Review gate value', () => {
+    expect(gatesOf({ enabled: true, publish: 'follow' })).toEqual({
       review: true,
       publish: true,
       publishFollows: true,
     });
-    expect(gatesOf({ enabled: false, publishGate: '' })).toEqual({
+    expect(gatesOf({ enabled: false, publish: 'follow' })).toEqual({
       review: false,
       publish: false,
       publishFollows: true,
     });
-    expect(gatesOf({ enabled: false })).toMatchObject({ publish: false, publishFollows: true });
   });
 
-  test('a set Publish gate stands on its own', () => {
-    expect(gatesOf({ enabled: false, publishGate: true })).toEqual({
+  test('on and off stand on their own', () => {
+    expect(gatesOf({ enabled: false, publish: 'on' })).toEqual({
       review: false,
       publish: true,
       publishFollows: false,
     });
-    expect(gatesOf({ enabled: true, publishGate: false })).toEqual({
+    expect(gatesOf({ enabled: true, publish: 'off' })).toEqual({
       review: true,
       publish: false,
       publishFollows: false,

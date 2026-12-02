@@ -90,7 +90,7 @@ type ConfigHook = MatchedHook<
   {
     key:
       | 'review-cycle.enabled'
-      | 'review-cycle.publishGate'
+      | 'review-cycle.publish'
       | 'review-cycle.stopBefore'
       | 'review-cycle.prUpdates'
       | 'review-cycle.nudge'
@@ -472,7 +472,7 @@ export const register: Register = (on, options) => {
   reviewState.nudge = options.nudge !== false;
   publishState.unaskedNotice = options.unaskedNotice === true;
   on('config.set', { key: 'review-cycle.enabled' }, onConfigSet);
-  on('config.set', { key: 'review-cycle.publishGate' }, onConfigSet);
+  on('config.set', { key: 'review-cycle.publish' }, onConfigSet);
   on('config.set', { key: 'review-cycle.stopBefore' }, onConfigSet);
   on('config.set', { key: 'review-cycle.prUpdates' }, onConfigSet);
   on('config.set', { key: 'review-cycle.nudge' }, onConfigSet);

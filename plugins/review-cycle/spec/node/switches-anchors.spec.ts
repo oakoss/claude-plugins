@@ -14,16 +14,17 @@ const read = (file: string) =>
   readFileSync(path.join(REPO_ROOT, 'plugins/review-cycle', file), 'utf8');
 
 const manifest = JSON.parse(read('.claude-plugin/plugin.json')) as {
-  userConfig: Record<string, { title: string; default?: unknown }>;
+  userConfig: Record<string, { title: string; default?: unknown; options?: unknown }>;
 };
-const SWITCHES = ['enabled', 'publishGate'] as const;
+const SWITCHES = ['enabled', 'publish'] as const;
 
 test('the two gate switches are the manifest rows the prose names', () => {
   const rows = SWITCHES.map((key) => manifest.userConfig[key]);
   expect(rows.map((r) => r?.title)).toEqual(['Review gate', 'Publish gate']);
   expect(rows[0]?.default).toBe(true);
-  // No default: unset, the Publish gate follows the Review gate (base/switches.ts).
-  expect(rows[1] && 'default' in rows[1]).toBe(false);
+  // /config draws the choice it holds; follow takes the Review gate's value (base/switches.ts).
+  expect(rows[1]?.options).toEqual(['follow', 'on', 'off']);
+  expect(rows[1]?.default).toBe('follow');
 });
 
 test('the init skill and the README name both switches by key and title', () => {
@@ -45,9 +46,9 @@ test('the init skill and the README name both switches by key and title', () => 
   }
 });
 
-test('the README says an unset Publish gate follows the Review gate', () => {
+test('the README says the Publish gate follows the Review gate by default', () => {
   expectAnchors(read('README.md'), 'README', [
-    ['Until you set it, it follows the Review gate', 'the inheritance a user would not guess'],
+    ['`follow`, the default, takes the Review gate', 'the inheritance a user would not guess'],
     [
       'only a release, a force push, a remote delete and a merge with `--admin` still need you',
       'what the Publish gate keeps when off (publish/ladder.ts isCore)',
