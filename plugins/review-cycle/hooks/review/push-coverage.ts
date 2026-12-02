@@ -127,6 +127,15 @@ export async function gitPushUnreviewed(
       ),
     };
   }
+  // A dry run before that step would read targets the step can change.
+  if (spec.after !== null) {
+    return {
+      deny: unchecked(
+        `\`git ${spec.after}\` runs before it in the same command, which can change where it goes`,
+        'Run that step on its own first, and the push is judged after it.',
+      ),
+    };
+  }
   const targets = await pushTargets(git, root, spec.argv);
   if (targets.failed !== null) {
     return { deny: unchecked(`a dry run of it failed (${targets.failed})`, RETRY) };

@@ -458,6 +458,24 @@ describe('ready to merge, while merges need asking', () => {
     });
   }
 
+  test("keeps it from Claude with review-cycle's Publish gate off", async ($, on) => {
+    const stopBefore = { user: 'release', local: 'release' };
+    const { seen } = await readyIn($, on, {
+      pr: prJson(),
+      view: OPEN,
+      stopBefore,
+      publishGate: false,
+    });
+    expect(seen.wakes).toEqual([]);
+  });
+
+  test('hands it to Claude with the Review gate off and the Publish gate on', async ($, on) => {
+    const stopBefore = { user: 'release', local: 'release' };
+    const opts = { pr: prJson(), stopBefore, reviewCycle: 'off' as const, publishGate: true };
+    const { seen } = await readyIn($, on, opts);
+    expect(seen.wakes).toHaveLength(1);
+  });
+
   test('keeps it from Claude, and says so, when the /config rows cannot be read', async ($, on) => {
     const { seen } = await readyIn($, on, { pr: prJson(), view: OPEN, configFails: true });
     expect(seen.wakes).toEqual([]);

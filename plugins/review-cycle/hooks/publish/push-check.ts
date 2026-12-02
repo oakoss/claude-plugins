@@ -7,7 +7,7 @@ import type { Repo } from '../base/git';
 import type { Grant } from './consent';
 import { ASKED_FOR, type GhConsent } from './gh-verdict';
 import { prUpdatesInForce } from './judge';
-import { where } from './ladder';
+import { isCore, where } from './ladder';
 import { OPEN_PULL_FIELDS } from './pr-updates';
 import type { PrUpdating, PushConsent, Unasked } from './push-judge';
 import { publishState } from './state';
@@ -45,9 +45,11 @@ export function prUpdating($: $): PrUpdating {
 }
 
 // The notes for the steps a call ran unasked; a push a requested pull request
-// needs is not noted.
+// needs is not noted, nor anything with the Publish gate off.
 export function unaskedNotes($: $, ran: readonly Unasked[]): string[] {
-  return ran.filter((step) => !step.forPr).map((step) => ranUnasked($, step));
+  return ran
+    .filter((step) => !step.forPr && !isCore(step.ladder))
+    .map((step) => ranUnasked($, step));
 }
 
 // Told to the agent, so the step is never silent. Worded as having run, not

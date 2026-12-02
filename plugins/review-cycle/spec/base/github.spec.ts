@@ -128,17 +128,36 @@ describe('gh api', () => {
     unknown: true,
   };
   test.each([
-    'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x',
-    'gh api -X PUT repos/{owner}/{repo}/contents/a.md',
-    'gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch="$B"',
-    'gh api -X DELETE repos/o/r/contents/a.md -f branch=x -f sha=abc',
-    'GH_REPO=o/r gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
-    'gh api -X PUT repos/o/r/contents/a -f branch=x | jq -r .commit.sha',
-    'cd ../other && gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
-  ])('%s commits files no reviewer sees', (command) => {
+    ['gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x', { branch: 'fix/x', repo: 'o/r' }],
+    [
+      'gh api -X PUT repos/{owner}/{repo}/contents/a.md',
+      { asks: 'it commits to the default branch', force: false, toDefault: true },
+    ],
+    [
+      'gh api -X PUT repos/{owner}/{repo}/contents/a.md -f branch="$B"',
+      unknown('the branch it names is built at run time or read from a file'),
+    ],
+    [
+      'gh api -X DELETE repos/o/r/contents/a.md -f branch=x -f sha=abc',
+      { branch: 'x', repo: 'o/r' },
+    ],
+    [
+      'GH_REPO=o/r gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
+      unknown('where it pushes is picked outside its words'),
+    ],
+    [
+      'gh api -X PUT repos/o/r/contents/a -f branch=x | jq -r .commit.sha',
+      { branch: 'x', repo: 'o/r' },
+    ],
+    [
+      'cd ../other && gh api -X PUT repos/{owner}/{repo}/contents/a -f branch=x',
+      unknown('another step in the command can change which repository it reaches'),
+    ],
+  ])('%s commits files no reviewer sees, to the branch it names', (command, ref) => {
     expect(one(command)).toEqual({
       kind: 'unreviewed',
       why: 'it commits files on GitHub directly',
+      ref,
     });
   });
 
@@ -389,7 +408,17 @@ describe('gh api graphql', () => {
 });
 
 const merge = (lookup: unknown) => ({ kind: 'merge', admin: false, auto: false, lookup });
-const FILE_WRITE = { kind: 'unreviewed', why: 'it commits files on GitHub directly' };
+const unknown = (asks: string) => ({ asks, force: false, unknown: true });
+const fileWrite = (ref: unknown) => ({
+  kind: 'unreviewed',
+  why: 'it commits files on GitHub directly',
+  ref,
+});
+const UNNAMED = {
+  asks: 'the branch it commits to is not written out',
+  force: false,
+  unknown: true,
+};
 
 describe('GitHub MCP tools', () => {
   test.each([
@@ -427,9 +456,13 @@ describe('GitHub MCP tools', () => {
     ['mcp__github__add_reply_to_pull_request_comment', {}, { kind: 'comment', thread: 'reply' }],
     ['mcp__github__add_comment_to_pending_review', {}, { kind: 'comment' }],
     ['mcp__github__update_issue_comment', {}, { kind: 'comment' }],
-    ['mcp__github__push_files', { owner: 'o', repo: 'r', branch: 'x' }, FILE_WRITE],
-    ['mcp__github__create_or_update_file', { branch: 'x' }, FILE_WRITE],
-    ['mcp__github__delete_file', { owner: 'o', repo: 'r' }, FILE_WRITE],
+    [
+      'mcp__github__push_files',
+      { owner: 'o', repo: 'r', branch: 'x' },
+      fileWrite({ branch: 'x', repo: 'o/r' }),
+    ],
+    ['mcp__github__create_or_update_file', { branch: 'x' }, fileWrite(UNNAMED)],
+    ['mcp__github__delete_file', { owner: 'o', repo: 'r' }, fileWrite(UNNAMED)],
     [
       'mcp__github__create_branch',
       { owner: 'o', repo: 'r', branch: 'x' },

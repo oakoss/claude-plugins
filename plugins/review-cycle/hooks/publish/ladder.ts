@@ -26,11 +26,18 @@ const STEP_RUNG: Record<Step, StopBefore> = {
   release: 'release',
 };
 
-export type Source = 'default' | 'user' | 'project' | 'local' | 'mandate';
+export type Source = 'default' | 'user' | 'project' | 'local' | 'mandate' | 'off';
 // A job's rung is always merge; a setting's is any.
 export type Ladder =
-  | Readonly<{ stopBefore: StopBefore; source: Exclude<Source, 'mandate'> }>
-  | Readonly<{ stopBefore: typeof MANDATE; source: 'mandate' }>;
+  | Readonly<{ stopBefore: StopBefore; source: Exclude<Source, 'mandate' | 'off'> }>
+  | Readonly<{ stopBefore: typeof MANDATE; source: 'mandate' }>
+  | Readonly<{ stopBefore: 'release'; source: 'off' }>;
+
+export const PUBLISH_OFF: Ladder = { stopBefore: 'release', source: 'off' };
+
+// The Publish gate is off: only a release, a force push, a remote delete and a
+// merge with --admin still need the user.
+export const isCore = (ladder: Ladder): boolean => ladder.source === 'off';
 
 const PLUGIN = /^review-cycle(@|$)/;
 
@@ -123,6 +130,7 @@ const WHERE: Record<Source, string> = {
   project: '.claude/settings.json',
   local: '.claude/settings.local.json',
   mandate: 'raised by the user\'s typed "/pr-kit:do-epic"',
+  off: 'the Publish gate switched off in /config',
 };
 
 export const where = (source: Source): string => WHERE[source];

@@ -14,6 +14,7 @@ import {
   type InForce,
   type Unasked as GhUnasked,
 } from './gh-verdict';
+import { isCore } from './ladder';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from './pr-updates';
 import {
   askingReason,
@@ -57,10 +58,16 @@ const DELETES = 'it deletes a remote branch';
 // changes a remote's default branch, pushes a tag, deletes or force-updates a
 // ref, and one the gate cannot see the targets of. Git itself names the refs
 // a push updates, with its own push config applied, through a dry run.
-async function alwaysAsks(git: Git, top: string, spec: PushSpec): Promise<string | null> {
+// `core`: every branch or tag goes, unless its dry run shows a delete or a force.
+async function alwaysAsks(
+  git: Git,
+  top: string,
+  spec: PushSpec,
+  core: boolean,
+): Promise<string | null> {
   if (spec.deletes) return DELETES;
-  if (spec.every) return 'it pushes every branch';
-  if (spec.tags) return 'it pushes tags';
+  if (spec.every && !core) return 'it pushes every branch';
+  if (spec.tags && !core) return 'it pushes tags';
   if (spec.argv === null) return 'its remote or branch is built at run time';
   if (spec.after !== null) {
     return `\`git ${spec.after}\` runs before it in the same command, which can change where it goes (run that step on its own first, and the push is judged after it)`;
@@ -69,7 +76,7 @@ async function alwaysAsks(git: Git, top: string, spec: PushSpec): Promise<string
   if (targets.failed !== null) {
     return `a dry run of it, which shows what it would push, failed (${targets.failed})`;
   }
-  return askingReason(targets.refs, targets.defaults);
+  return askingReason(targets.refs, targets.defaults, core);
 }
 
 // No answer covers a push whose targets a step before it can change.
@@ -121,6 +128,12 @@ export async function judgePush(
   granted: Grant,
   prs?: PrUpdating,
 ): Promise<PushVerdict> {
+  const ladder = await ladderOf();
+  const core = isCore(ladder);
+  // A plain push that neither deletes nor forces runs whatever was asked.
+  if (core && neededFor(spec) === 'push' && (await alwaysAsks(git, top, spec, true)) === null) {
+    return { ran: null };
+  }
   const missing = unasked(spec, granted);
   if (missing === null) {
     const c = await pushNeeds(git, top, spec, granted.pushNamed);
@@ -128,13 +141,12 @@ export async function judgePush(
     if ('note' in c) return { ran: null, note: c.note };
     return { deny: coveredRefusal(c, consent().shown) };
   }
-  const ladder = await ladderOf();
   const forPr = granted.pr;
   const bySetting = forPr || permitted(granted, ladder).push;
   const update = missing === 'push' && !bySetting ? await prUpdateFor(git, top, spec, prs) : null;
   const byUpdate = update !== null && 'pull' in update;
   const outcome = await pushOutcome(missing, bySetting || byUpdate, () =>
-    alwaysAsks(git, top, spec),
+    alwaysAsks(git, top, spec, core),
   );
   if (outcome.kind === 'covered') return { ran: null };
   if (outcome.kind === 'refused') {

@@ -39,6 +39,7 @@ function world(
   };
   const pr = answers.pullRequest ?? { out: 'false https://github.com/o/r/pull/7 fix/x' };
   const lookups: GhLookups = {
+    reviewOn: true,
     ladder: () => answer('ladder', ladder),
     // Not ready unless a test says so.
     mergeTarget: (lookup) =>
@@ -851,6 +852,12 @@ describe('gh stack', () => {
     }
   });
 
+  test('with the Review gate off, a sync is judged as a leased push', async () => {
+    const w = world('push', {}, undefined, undefined, { ok: true });
+    w.lookups.reviewOn = false;
+    expect(await judge([stack('sync')], w, grant({ push: 'lease' }))).toEqual({ ran: [] });
+  });
+
   test('a stack push of content no reviewer saw is refused, naming it', async () => {
     const w = world('push', {}, undefined, undefined, { ok: true });
     w.lookups.stackUnreviewed = () =>
@@ -859,6 +866,21 @@ describe('gh stack', () => {
       });
     expect(await judge([stack('push')], w, grant({ push: 'lease' }))).toMatchObject({
       deny: expect.stringContaining('`gh stack push`: it publishes content no reviewer saw'),
+    });
+  });
+
+  test('content no reviewer saw is refused before any question, for submit and link', async () => {
+    const unseen = {
+      deny: 'it publishes content no reviewer saw (b: never reviewed: x.ts), so nothing ran.',
+    };
+    const w = world('push');
+    w.lookups.stackUnreviewed = () => Promise.resolve(unseen);
+    w.lookups.branchesUnreviewed = () => Promise.resolve(unseen);
+    expect(await judge([stack('submit')], w, grant())).toMatchObject({
+      deny: expect.stringContaining('`gh stack submit`: it publishes content no reviewer saw'),
+    });
+    expect(await judge([link({ remote: null }, 'main')], w, grant())).toMatchObject({
+      deny: expect.stringContaining('`gh stack link`: it publishes content no reviewer saw'),
     });
   });
 

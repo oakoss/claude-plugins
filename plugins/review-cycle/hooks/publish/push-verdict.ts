@@ -19,9 +19,11 @@ const optInNote = (head: { optIn?: string }) =>
 // Why a push asks whatever the setting, from the refs git says it updates and
 // each remote's default branch. An up-to-date ref still counts: a commit in
 // the same command lands before the push but after the dry run.
+// `core`: the Publish gate is off, so only a delete or a forced update asks.
 export function askingReason(
   refs: readonly DryRunRef[],
   defaults: ReadonlyMap<string, DefaultBranch>,
+  core = false,
 ): string | null {
   // A quiet push prints no ref lines, so none read is not none pushed.
   if (refs.length === 0) return 'its dry run named no ref it would update';
@@ -29,6 +31,7 @@ export function askingReason(
     const name = to.replace(/^refs\/(heads|tags)\//, '');
     if (flag === '-') return `it deletes \`${name}\``;
     if (flag === '+') return `it force-updates \`${name}\``;
+    if (core) continue;
     if (to.startsWith('refs/tags/')) return `it pushes the tag \`${name}\``;
     const head = defaults.get(url) ?? { unreadable: 'not read' };
     if ('unreadable' in head) {

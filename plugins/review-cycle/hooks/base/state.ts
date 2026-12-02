@@ -1,6 +1,7 @@
 import type { PromptOrigin } from 'claude-code';
 
 import type { Repo } from './git';
+import type { Gates } from './switches';
 
 export const HUMAN = new Set<PromptOrigin['kind']>(['composer', 'bridge', 'sdk']);
 
@@ -16,8 +17,8 @@ export type BaseState = {
   aliasesLoaded: boolean;
   // The session-start read of the user's aliases; its error, or null.
   ownRead: Promise<string | null> | undefined;
-  // False when the user switched the gate off; the ledger is still served.
-  gateOn: boolean;
+  // The switches in /config; with both off the ledger is still served.
+  gates: Gates;
 };
 
 export const baseState: BaseState = {
@@ -27,5 +28,5 @@ export const baseState: BaseState = {
   aliasErrorShown: false,
   aliasesLoaded: false,
   ownRead: undefined,
-  gateOn: true,
+  gates: { review: true, publish: true, publishFollows: true },
 };

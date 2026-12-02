@@ -10,6 +10,7 @@ import {
 import { firstLine, messageOf, type Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
+import { baseState } from '../base/state';
 import {
   parsePullRequest,
   PR_FIELDS,
@@ -22,6 +23,7 @@ import {
   configured,
   STRICTEST,
   effective,
+  PUBLISH_OFF,
   retiredIn,
   where,
   withMandate,
@@ -61,6 +63,8 @@ export const SUBAGENT =
 // The rung in force: the local file's, else the user's, made earlier by the
 // project file's. Settings that cannot be read stop before every step.
 export async function ladderOf($: $): Promise<InForce> {
+  // Before the files, so one that cannot be read does not bring the stops back.
+  if (!baseState.gates.publish) return PUBLISH_OFF;
   const rungs: Partial<Record<'project' | 'local', StopBefore | null>> = {};
   const retired: Partial<Record<'user' | 'project' | 'local', string | null>> = {
     user: publishState.stopBeforeRetired,
@@ -77,7 +81,10 @@ export async function ladderOf($: $): Promise<InForce> {
   }
   const set = effective(publishState.stopBefore, rungs.project ?? null, rungs.local ?? null);
   const ladder = withMandate(set, publishState.mandate?.epic ?? null);
-  const from = set.source === 'default' || set.source === 'mandate' ? null : retired[set.source];
+  const from =
+    set.source === 'default' || set.source === 'mandate' || set.source === 'off'
+      ? null
+      : retired[set.source];
   return from === null || from === undefined ? ladder : { ...ladder, retired: from };
 }
 

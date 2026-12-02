@@ -89,6 +89,8 @@ export async function onTurnComplete(
 ): Promise<Output<HookFor<'turn.complete'>>> {
   if (!e.agentId) {
     const r = await next(e);
+    // The nudge is the Review gate's; legs are recorded either way.
+    if (!baseState.gates.review) return r;
     try {
       await nudgeReview($, e);
     } catch {

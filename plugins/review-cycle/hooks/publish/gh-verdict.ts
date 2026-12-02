@@ -7,7 +7,7 @@ import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep, type UnreadOffer } from './consent';
-import { asks, type Ladder, type Step } from './ladder';
+import { asks, isCore, type Ladder, type Step } from './ladder';
 import { namedShort, phraseOffer, UNLED, type Offer } from './offers';
 import {
   askingReason,
@@ -45,7 +45,10 @@ export function parsePullRequest(out: string, what: string): PullRequest | { ask
 export type Coverage = { deny: string } | { note: string | null };
 
 // The review gate's checks of gh-stack's pushes, which the root supplies.
-export type CoverageLookups = Pick<GhLookups, 'stackUnreviewed' | 'branchesUnreviewed'>;
+export type CoverageLookups = Pick<
+  GhLookups,
+  'stackUnreviewed' | 'branchesUnreviewed' | 'reviewOn'
+>;
 
 export type GhLookups = {
   ladder: () => Promise<InForce>;
@@ -80,6 +83,8 @@ export type GhLookups = {
     branches: readonly string[],
     defaultBranch: string | null,
   ) => Promise<Coverage>;
+  // The Review gate is on: a write no review could cover is refused.
+  reviewOn: boolean;
 };
 
 // A read's text without surrounding space; one that printed nothing names
@@ -341,10 +346,20 @@ async function mergeStep(
 
 // Why a push the ladder lets through asks anyway, or null: one to the
 // default branch, or one whose branch the gate cannot tell.
-async function pushAsks(lookups: GhLookups, ref: PushRef): Promise<string | null> {
+async function pushAsks(lookups: GhLookups, ref: PushRef, core: boolean): Promise<string | null> {
+  // Only a write the parser named as a tag push or a write to the default
+  // branch, neither forcing nor deleting; a GraphQL ref mutation names neither.
+  const plain =
+    'asks' in ref &&
+    (ref.tag !== undefined || ref.toDefault === true) &&
+    !ref.force &&
+    ref.deletes !== true &&
+    ref.unknown !== true &&
+    ref.branch === undefined;
+  if (core && plain) return null;
   const t = await branchOf(lookups, ref);
   if ('asks' in t) return t.asks;
-  return askingReason([t.ref], t.defaults);
+  return askingReason([t.ref], t.defaults, core);
 }
 
 // The branch a GitHub write updates and its repository's default branch.
@@ -388,7 +403,7 @@ async function coveredAsks(
     return judged(unnamedTarget([tag], new Map(), named, level));
   }
   if ('asks' in ref && (ref.toDefault || ref.unknown)) {
-    return { change: { why: ref.asks, fix: WRITE_OUT } };
+    return { change: { why: ref.asks, fix: ref.remedy ?? WRITE_OUT } };
   }
   if ('asks' in ref && ref.branch !== undefined) {
     const { name, repo, deletes } = ref.branch;
@@ -494,7 +509,11 @@ export async function judgeGh(
   // under the grant that covered the stack.
   const queue: { action: GhAction; granted?: Grant }[] = actions.map((action) => ({ action }));
   for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-    const { action } = item;
+    // With the Review gate off, a file committed on GitHub is a push to its branch.
+    const action: GhAction =
+      item.action.kind === 'unreviewed' && !lookups.reviewOn
+        ? { kind: 'push', ref: item.action.ref }
+        : item.action;
     const granted = item.granted ?? asked;
     const may = permitted(granted, ladder);
     switch (action.kind) {
@@ -516,7 +535,7 @@ export async function judgeGh(
       }
       case 'comment': {
         // A top-level comment beside a thread action still needs the offer question.
-        if (!granted.comment) return refuse('comment', null, threadsOf(actions));
+        if (!granted.comment && !isCore(ladder)) return refuse('comment', null, threadsOf(actions));
         break;
       }
       case 'approve': {
@@ -545,6 +564,10 @@ export async function judgeGh(
       case 'push': {
         const { ref } = action;
         const needed = 'asks' in ref && ref.force ? 'bare' : 'push';
+        // With the Publish gate off a plain write runs, asked for or not.
+        if (isCore(ladder) && needed === 'push' && (await pushAsks(lookups, ref, true)) === null) {
+          break;
+        }
         if (covers(granted, needed)) {
           const c = await coveredAsks(lookups, ref, granted.pushNamed, needed);
           if (c === null) break;
@@ -554,7 +577,9 @@ export async function judgeGh(
           }
           return { deny: coveredRefusal(c, shown) };
         }
-        const outcome = await pushOutcome(needed, may.push, () => pushAsks(lookups, ref));
+        const outcome = await pushOutcome(needed, may.push, () =>
+          pushAsks(lookups, ref, isCore(ladder)),
+        );
         if (outcome.kind === 'unasked' && may.push) ran.push({ step: 'push', ladder });
         if (outcome.kind !== 'refused') break;
         if (outcome.missing === 'bare') {
@@ -724,6 +749,57 @@ export async function judgeGh(
         break;
       }
       case 'stack': {
+        // Review before consent, as for `git push`: what no review covers is
+        // refused before the user is asked.
+        let link: { remote: string | null; branches: string[]; r: Lookup } | null = null;
+        let remote: string | null = null;
+        if (action.step === 'link') {
+          if ('unread' in action.where) {
+            return {
+              deny: `\`gh stack link\` pushes the branches it names, and ${action.where.unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`,
+            };
+          }
+          const branches = action.branches ?? [];
+          remote = action.where.remote;
+          if (branches.length > 0) {
+            // The default branch gh reads is this repository's, not a named remote's.
+            const r: Lookup =
+              remote === null
+                ? read(await lookups.defaultBranch(null), 'the default branch')
+                : {
+                    asks: `it pushes to \`${remote}\`, whose default branch the gate does not read`,
+                  };
+            const seen = await lookups.branchesUnreviewed(
+              remote,
+              branches,
+              r.asks === undefined ? r.out : null,
+            );
+            if ('deny' in seen)
+              return { deny: `\`gh stack link\`: ${seen.deny} The command: ${shown}` };
+            if (seen.note !== null) notes.push(seen.note);
+            link = { remote, branches, r };
+          }
+        } else {
+          // A sync's rebased trees do not exist yet, so nothing can be checked.
+          if (action.step === 'sync' && lookups.reviewOn) {
+            return {
+              deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
+            };
+          }
+          if ('unread' in action.where) {
+            const cannot = lookups.reviewOn
+              ? 'check that a reviewer saw what it publishes'
+              : 'tell which remote its leased push overwrites';
+            return {
+              deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
+            };
+          }
+          remote = action.where.remote;
+          const seen = await lookups.stackUnreviewed(remote);
+          if ('deny' in seen)
+            return { deny: `\`gh stack ${action.step}\`: ${seen.deny} The command: ${shown}` };
+          if (seen.note !== null) notes.push(seen.note);
+        }
         if (action.step === 'submit' || action.step === 'link') {
           // Asked for both at once unless the push runs on the setting alone,
           // so one answer covers the command: a push asked for in this message
@@ -731,9 +807,7 @@ export async function judgeGh(
           if (!may.pr && action.step === 'submit') {
             const bound = asks(ladder, 'push')
               ? null
-              : 'unread' in action.where
-                ? { asks: action.where.unread }
-                : await lookups.stackLease(action.step, action.where.remote);
+              : await lookups.stackLease(action.step, remote);
             if (bound === null || 'asks' in bound) {
               return { deny: submitRefusal(shown, ladder, unread) };
             }
@@ -744,21 +818,9 @@ export async function judgeGh(
         // `link` pushes plainly, asking first for a branch the user must name;
         // the rest lease every active branch.
         if (action.step === 'link') {
-          if ('unread' in action.where) {
-            return {
-              deny: `\`gh stack link\` pushes the branches it names, and ${action.where.unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`,
-            };
-          }
-          const branches = action.branches ?? [];
-          if (branches.length > 0) {
-            const { remote } = action.where;
-            // The default branch gh reads is this repository's, not a named remote's.
-            const r =
-              remote === null
-                ? read(await lookups.defaultBranch(null), 'the default branch')
-                : {
-                    asks: `it pushes to \`${remote}\`, whose default branch the gate does not read`,
-                  };
+          // With the Publish gate off, a push to the default branch runs.
+          if (link !== null && !isCore(ladder)) {
+            const { branches, r } = link;
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
             const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
@@ -773,14 +835,6 @@ export async function judgeGh(
             if (r.asks !== undefined && !covers(granted, 'push')) {
               return refuse('push', `the default branch could not be read (${r.asks})`);
             }
-            const seen = await lookups.branchesUnreviewed(
-              remote,
-              branches,
-              r.asks === undefined ? r.out : null,
-            );
-            if ('deny' in seen)
-              return { deny: `\`gh stack link\`: ${seen.deny} The command: ${shown}` };
-            if (seen.note !== null) notes.push(seen.note);
             if (r.asks !== undefined) {
               notes.push(
                 `review-cycle ran \`gh stack link\` without checking whether a branch it pushes is the default branch: ${r.asks}. If it may have pushed one the user did not name, tell them.`,
@@ -791,21 +845,6 @@ export async function judgeGh(
           if (!covers(granted, 'push')) ran.push({ step: 'push', ladder });
           break;
         }
-        // A sync's rebased trees do not exist yet, so nothing can be checked.
-        if (action.step === 'sync') {
-          return {
-            deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
-          };
-        }
-        if ('unread' in action.where) {
-          return {
-            deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
-          };
-        }
-        const seen = await lookups.stackUnreviewed(action.where.remote);
-        if ('deny' in seen)
-          return { deny: `\`gh stack ${action.step}\`: ${seen.deny} The command: ${shown}` };
-        if (seen.note !== null) notes.push(seen.note);
         if (covers(granted, 'lease')) break;
         const ask = askFor({ step: 'stack-push' }, shown);
         if (!may.push) {
@@ -815,7 +854,7 @@ export async function judgeGh(
         }
         // A push request covers gh-stack's own leased push while it can only
         // overwrite what this agent pushed.
-        const bound = await lookups.stackLease(action.step, action.where.remote);
+        const bound = await lookups.stackLease(action.step, remote);
         if ('asks' in bound) {
           return {
             deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease. A push request covers that only while each branch is where this agent last pushed it, and ${bound.asks}, so nothing ran. If they want it, ${ask}`,
