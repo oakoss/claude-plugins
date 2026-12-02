@@ -355,7 +355,7 @@ export function commitSpec(args: Word[]): CommitSpec | Refusal {
   return 'refuse' in read ? read : spec;
 }
 
-export function addArgv(config: string[], args: Word[]): string[] | Refusal {
+export function addRefusal(args: Word[]): Refusal | null {
   for (const w of args) {
     if (w.dynamic)
       return { refuse: 'git add with an argument built from a variable or substitution' };
@@ -370,5 +370,5 @@ export function addArgv(config: string[], args: Word[]): string[] | Refusal {
     if (w.text.startsWith('--pathspec-from-file'))
       return { refuse: 'git add --pathspec-from-file' };
   }
-  return [...config, 'add', ...args.map((w) => w.text)];
+  return null;
 }

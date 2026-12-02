@@ -13,7 +13,7 @@
 import { bashTouchesGate } from '../consent/settings';
 import { apiActions, asking, type GhAction, type GhContext, type Unlookable } from '../gate/github';
 import {
-  addArgv,
+  addRefusal,
   commitSpec,
   FINISHES,
   isFinishes,
@@ -558,8 +558,6 @@ type Gated = {
   kind: 'gated';
   // Directory the git statements run in, relative to the shell's cwd.
   dir: string;
-  // Each `git add` to replay: the words after `git`, config options first.
-  adds: string[][];
 } & (
   | { commit: CommitSpec; history: null; push: PushSpec | null }
   | { commit: null; history: string; push: PushSpec | null }
@@ -768,7 +766,7 @@ function judge(command: string, aliases: ShellAliases): Classification {
 
   let base = '.';
   let dir: string | null = null;
-  const adds: string[][] = [];
+  let added = false;
   let commit: CommitSpec | null = null;
   let history: string | null = null;
   let push: PushSpec | null = null;
@@ -830,9 +828,9 @@ function judge(command: string, aliases: ShellAliases): Classification {
           reason: `git add joined with \`${st.op === '\n' ? 'a newline' : st.op}\`. ${SHAPE}`,
         };
       }
-      const argv = addArgv(g.config, g.args);
-      if ('refuse' in argv) return { kind: 'refuse', reason: `${argv.refuse}. ${SHAPE}` };
-      adds.push(argv);
+      const refused = addRefusal(g.args);
+      if (refused !== null) return { kind: 'refuse', reason: `${refused.refuse}. ${SHAPE}` };
+      added = true;
     } else if (g.sub === 'push') {
       if (push) return { kind: 'refuse', reason: `more than one push. ${SHAPE}` };
       const spec = pushSpec(g.args);
@@ -862,7 +860,7 @@ function judge(command: string, aliases: ShellAliases): Classification {
       } else if (HISTORY.has(g.sub)) {
         const finishes =
           isFinishes(g.sub) && g.args.some((w) => w.text === '--continue') ? g.sub : null;
-        if (adds.length > 0 && finishes === null)
+        if (added && finishes === null)
           return { kind: 'refuse', reason: `git add before git ${g.sub}. ${SHAPE}` };
         if (g.sub === 'rebase' && g.args.some(execs)) {
           return {
@@ -886,9 +884,9 @@ function judge(command: string, aliases: ShellAliases): Classification {
     }
   }
   const at = dir ?? base;
-  if (commit) return { kind: 'gated', dir: at, adds, commit, history: null, push };
-  if (history !== null) return { kind: 'gated', dir: at, adds, commit: null, history, push };
-  if (push) return { kind: 'gated', dir: at, adds, commit: null, history: null, push };
+  if (commit) return { kind: 'gated', dir: at, commit, history: null, push };
+  if (history !== null) return { kind: 'gated', dir: at, commit: null, history, push };
+  if (push) return { kind: 'gated', dir: at, commit: null, history: null, push };
   throw new Error('a command that commits was classified with nothing to gate');
 }
 

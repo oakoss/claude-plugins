@@ -135,7 +135,6 @@ describe('gates the accepted shapes', () => {
     expect(classify("git commit -m 'feat: x'")).toEqual({
       kind: 'gated',
       dir: '.',
-      adds: [],
       commit: PLAIN,
       history: null,
       push: null,
@@ -145,24 +144,16 @@ describe('gates the accepted shapes', () => {
     expect(classify('git add -A && git commit -m x')).toEqual({
       kind: 'gated',
       dir: '.',
-      adds: [['add', '-A']],
       commit: PLAIN,
       history: null,
       push: null,
     });
   });
-  test('several adds, config options kept for replay', () => {
+  test('several adds before a commit', () => {
     const r = classify(
       "git add src/a.ts 'src/b c.ts' && git -c core.quotepath=off add -u && git commit -m x",
     );
-    expect(r).toEqual(
-      expect.objectContaining({
-        adds: [
-          ['add', 'src/a.ts', 'src/b c.ts'],
-          ['-c', 'core.quotepath=off', 'add', '-u'],
-        ],
-      }),
-    );
+    expect(r).toEqual(expect.objectContaining({ kind: 'gated', commit: PLAIN }));
   });
   test('heredoc message through a substitution', () => {
     expect(classify(HEREDOC_MESSAGE)).toEqual(
@@ -207,7 +198,7 @@ describe('gates the accepted shapes', () => {
       expect.objectContaining({ kind: 'gated', commit: PLAIN }),
     );
     expect(classify('git add -A && git commit -m x 2>&1 | tail -n20 | wc -l')).toEqual(
-      expect.objectContaining({ kind: 'gated', adds: [['add', '-A']] }),
+      expect.objectContaining({ kind: 'gated', commit: PLAIN }),
     );
     for (const tail of [
       'tail',
@@ -236,7 +227,6 @@ describe('gates the accepted shapes', () => {
     expect(classify('git push -u origin HEAD')).toEqual({
       kind: 'gated',
       dir: '.',
-      adds: [],
       commit: null,
       history: null,
       push: PUSHES,
@@ -403,7 +393,7 @@ describe('gates the accepted shapes', () => {
       );
     }
     expect(classify('git add -A && git rebase --continue')).toEqual(
-      expect.objectContaining({ adds: [['add', '-A']], commit: expect.anything() }),
+      expect.objectContaining({ kind: 'gated', commit: expect.anything() }),
     );
     expect(classify('git rebase --continue && git push')).toEqual(
       expect.objectContaining({ push: expect.objectContaining({ after: 'rebase' }) }),
@@ -447,7 +437,6 @@ describe('gates the accepted shapes', () => {
     expect(classify('gacp', aliases)).toEqual(
       expect.objectContaining({
         kind: 'gated',
-        adds: [['add', '-A']],
         commit: PLAIN,
         push: PUSHES,
       }),
