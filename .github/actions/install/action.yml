@@ -1,0 +1,24 @@
+name: Install dependencies
+description: >
+  Run `pnpm install --frozen-lockfile` after pnpm/setup ran with `install: false`,
+  trying up to three times. A postinstall that downloads from GitHub (oakum's
+  binary, from its release assets) can fail on an error a rerun clears.
+  `--frozen-lockfile` fails when no pnpm-lock.yaml exists, as `require-lockfile` did.
+
+runs:
+  using: composite
+  steps:
+    # `--no-runtime`, as pnpm/setup passes it: the setup step already installed
+    # the Node that `devEngines.runtime` names.
+    - name: Install dependencies
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          if pnpm install --frozen-lockfile --no-runtime; then exit 0; fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "::warning title=pnpm install::attempt $attempt failed; trying again in $((attempt * 10))s"
+            sleep "$((attempt * 10))"
+          fi
+        done
+        echo "::error title=pnpm install::failed three times"
+        exit 1
