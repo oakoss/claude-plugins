@@ -74,7 +74,7 @@ export async function onGithubTool(
 
 // What a GitHub step does, with this repository read only when a standing
 // grant may need a pull request it names told apart from another's.
-// `resolved` fills in as the judge looks merges up.
+// `resolved` fills in as merges and reviews named by branch are looked up.
 async function ghUse(
   $: $,
   actions: readonly GhAction[],
@@ -91,7 +91,7 @@ async function ghUse(
   return { gh: actions, here, resolved };
 }
 
-// The gh reads, keeping what each merge lookup resolved to as `owner/name#n`.
+// The gh reads, keeping what each pull request lookup resolved to as `owner/name#n`.
 function recording(lookups: GhLookups, resolved: Map<string, string>): GhLookups {
   return {
     ...lookups,
@@ -124,6 +124,20 @@ async function judgedGh(
 ): Promise<{ gh: GhVerdict; by: StandingGrant | null; use: Use }> {
   const use = await ghUse($, actions);
   const lookups = recording(lookupsOf($), use.resolved);
+  // A review named by its branch is looked up as a merge is, so a standing
+  // grant can tell which pull request it reaches; one naming none still asks.
+  if (publishState.grants.some((g) => g.grant.approve || g.grant.comment)) {
+    for (const a of actions) {
+      if (a.kind !== 'approve' && a.kind !== 'comment') continue;
+      const lookup = a.lookup;
+      if (!Array.isArray(lookup)) continue;
+      const selector = (lookup as readonly string[])[0];
+      if (selector === undefined || selector.startsWith('-') || /^\d+$|\/pull\//.test(selector)) {
+        continue;
+      }
+      await lookups.mergeTarget(lookup as readonly string[]);
+    }
+  }
   const gh = await judgeGh(shown, actions, ghConsent(granted), lookups);
   if (!('deny' in gh)) return { gh, by: null, use };
   for (const s of standingFor(use)) {

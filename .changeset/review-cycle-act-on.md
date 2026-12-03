@@ -30,7 +30,7 @@ run anyway. Each grant shows one line on screen ("merge #446 granted by
 To take grants back, the agent calls `act_on` with `cancel: true` and a
 quote of the user's words. A message with "wait", "stop", "don't", "do
 not", "hold", "cancel", "abort" or "no" holds every standing grant; "no
-problem", "no worries", "no rush", "no need" and "no doubt" do not. A
+problem", "no worries", "no rush" and "no doubt" do not. A
 grant made later releases only the held grants of its own step whose
 targets it names, so "wait, don't merge yet. approve 447 though" leaves
 the merge held. Ending the session (or `/clear`) drops them.

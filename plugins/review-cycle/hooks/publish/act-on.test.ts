@@ -39,6 +39,11 @@ const elsewhere = (a: string) =>
   a.startsWith('gh pr view 446 --repo other/x')
     ? { stdout: 'https://github.com/other/x/pull/446 OPEN BLOCKED\n' }
     : null;
+// GitHub resolving a review of fix/x to #446.
+const at446 = (a: string) =>
+  a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
+    ? { stdout: 'https://github.com/o/r/pull/446 OPEN BLOCKED\n' }
+    : null;
 // GitHub resolving the merge of fix/x to #377.
 const at377 = (a: string) =>
   a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
@@ -98,6 +103,42 @@ describe('act_on', () => {
     expect(ran(await bash($, 'gh pr merge fix/x'))).toBe(true);
     expect(ran(await bash($, 'gh pr merge 377'))).toBe(false);
     expect(ran(await bash($, 'gh pr merge 378'))).toBe(true);
+  });
+  test('an approval named with this repository covers its pull request however it is named', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    const approve = { step: 'approve', pulls: ['o/r#446'], quote: 'approve o/r#446' };
+    await say($, 'approve o/r#446');
+    await actOn($, approve);
+    expect(ran(await bash($, 'gh pr review 446 --approve --repo other/x'))).toBe(false);
+    expect(ran(await bash($, 'gh pr review 446 --approve'))).toBe(true);
+    await endTurn($);
+    await say($, 'approve o/r#446 again');
+    await actOn($, approve);
+    expect(ran(await bash($, 'gh pr review 446 --approve --repo o/r'))).toBe(true);
+    await endTurn($);
+    await say($, 'and approve o/r#446 once more');
+    await actOn($, approve);
+    const rest = 'gh api repos/o/r/pulls/446/reviews -f event=APPROVE';
+    expect(ran(await bash($, rest))).toBe(true);
+  });
+  test('an approval named by its branch is the pull request it resolves to', async ($, on) => {
+    fakeWorld(on, { git: (a) => at446(a) ?? github('fix/x')(a) });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review --approve'))).toBe(false);
+    expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(true);
+    expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(false);
+  });
+  test('"no need to" before the quote grants nothing, and holds what stands', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'no need to merge 446 anymore');
+    expect(await actOn($, MERGE_446)).toContain('comes before the quote');
+    await endTurn($);
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, 'actually no need to merge 446');
+    expect(await mergeRan($)).toBe(false);
   });
   test('a stop word before the quote in its sentence grants nothing', async ($, on) => {
     fakeWorld(on, merging());
@@ -461,7 +502,7 @@ describe('act_on failing', () => {
     await startSession($);
     const description = w.descriptions?.act_on ?? '';
     expect(description).toContain('nor follow one in its sentence');
-    expect(description).toContain('a "no" not followed by problem, worries, rush, need or doubt');
+    expect(description).toContain('a "no" not followed by problem, worries, rush or doubt)');
     expect(description).toContain('releases only the held ones of its step whose targets it names');
     expect(description).toContain(
       'a merge takes one or more pull requests, each spent once it merges',

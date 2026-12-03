@@ -233,6 +233,7 @@ describe('stopWordIn', () => {
     'no',
     'no, merge it later',
     'no problem? no.',
+    'no need to merge 446',
   ])('finds one in %j', (text) => {
     expect(stopWordIn(text)).not.toBeNull();
   });
@@ -247,7 +248,6 @@ describe('stopWordIn', () => {
     'no problems',
     'no worries',
     'ship it, no rush',
-    'no need to ask',
     'no doubt',
   ])('finds none in %j', (text) => {
     expect(stopWordIn(text)).toBeNull();

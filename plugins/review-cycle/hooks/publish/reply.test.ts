@@ -508,3 +508,25 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(0);
   });
 });
+
+// The user asks for a reply on `pull`, and act_on grants it.
+async function grantReply($: any, pull: string): Promise<void> {
+  const quote = `reply on ${pull}`;
+  await say($, quote);
+  await $.tool.call({ tool: 'mcp__review-cycle__act_on', step: 'comment', pulls: [pull], quote });
+}
+
+describe('a standing grant to reply', () => {
+  test("named with this repository, covers this repository's threads", async ($, on) => {
+    const w = fakeWorld(on, { git: github109(threadAnswer({ starter: 'User' })) });
+    await grantReply($, 'o/r#109');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied');
+    expect(posts(w)).toBe(1);
+  });
+  test("named with another repository, covers none of this one's", async ($, on) => {
+    const w = fakeWorld(on, { git: github109(threadAnswer({ starter: 'User' })) });
+    await grantReply($, 'other/x#109');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"refused"');
+    expect(posts(w)).toBe(0);
+  });
+});

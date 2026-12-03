@@ -179,7 +179,10 @@ export async function onReply(
       }
       // A standing grant to reply covers the threads of the pull request it names.
       const standing =
-        standingFor({ gh: [{ kind: 'comment', lookup: [String(facts.pull)] }] }).length > 0;
+        standingFor({
+          gh: [{ kind: 'comment', lookup: [String(facts.pull)] }],
+          here: repo.out,
+        }).length > 0;
       const plan = planReply(item, facts, { ...context, asked: context.asked || standing });
       if ('skip' in plan) {
         outcomes.push({ thread, outcome: 'skipped', why: plan.skip });

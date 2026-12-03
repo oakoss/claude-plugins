@@ -29,8 +29,8 @@ export type PushedRef = Readonly<{ ref: string; deletes: boolean }>;
 // What a command did: the refs a git push updates, or the GitHub steps a gh
 // command or tool call takes. `here` is this repository as `owner/name`, when
 // known, so `--repo owner/name` names the same pull request as none.
-// `resolved` holds what GitHub said a merge's lookup (joined by spaces) names,
-// as `owner/name#n`, for a merge its words name by branch.
+// `resolved` holds what GitHub said a lookup (joined by spaces) names, as
+// `owner/name#n`, for a merge or review its words name by branch.
 export type Use =
   | { git: readonly PushedRef[] }
   | {
@@ -57,17 +57,20 @@ function pushFits(s: StandingGrant, ref: Extract<GhAction, { kind: 'push' }>['re
   return false;
 }
 
-// Whether an approve or a comment names a pull request the grant names.
+type Where = { here?: string | null; resolved?: ReadonlyMap<string, string> };
+
+// Whether an approve or a comment names a pull request the grant names, both
+// read against this repository, so `o/r#446` in o/r is `446`.
 const onTarget = (
   s: StandingGrant,
   lookup: readonly string[] | Unlookable | undefined,
-  here: string | null | undefined,
+  { here, resolved }: Where,
 ): boolean => {
-  const pull = lookup === undefined ? null : mergedPull(lookup, here);
-  return pull !== null && s.targets.includes(pull);
+  const pull = lookup === undefined ? null : mergedPull(lookup, here, resolved);
+  return pull !== null && s.targets.some((t) => pullKey(t, here) === pull);
 };
 
-function actionFits(s: StandingGrant, a: GhAction, here: string | null | undefined): boolean {
+function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
   const g = s.grant;
   switch (a.kind) {
     case 'pr': {
@@ -80,10 +83,10 @@ function actionFits(s: StandingGrant, a: GhAction, here: string | null | undefin
       return g.mergeStack.length > 0;
     }
     case 'approve': {
-      return g.approve && onTarget(s, a.lookup, here);
+      return g.approve && onTarget(s, a.lookup, where);
     }
     case 'comment': {
-      return g.comment && onTarget(s, a.lookup, here);
+      return g.comment && onTarget(s, a.lookup, where);
     }
     case 'release': {
       return g.release;
@@ -114,7 +117,7 @@ export function fits(s: StandingGrant, use: Use): boolean {
       use.git.every((r) => r.deletes === deleting(s) && s.refs.includes(r.ref))
     );
   }
-  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use.here));
+  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
 }
 
 // A pull request as a grant names it: `<n>` for this repository, else
@@ -232,7 +235,7 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         break;
       }
       case 'approve': {
-        if (onTarget(left, a.lookup, use.here)) {
+        if (onTarget(left, a.lookup, use)) {
           left = { ...left, grant: without(g, { approve: false }) };
         }
         break;
