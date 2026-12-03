@@ -3,6 +3,9 @@ import {
   read,
   update,
   type EngineInterface,
+  type HookStream,
+  type ProcessSpawnChunk,
+  type ProcessSpawnResult,
   type PromptOrigin,
   type PromptSubmitInput,
   type Register,
@@ -40,6 +43,16 @@ import {
   type Outcome,
   type Saving,
 } from './saving';
+import {
+  endedOf,
+  eventOf,
+  isRepeat,
+  isStreamable,
+  isAttachLine,
+  linesOf,
+  listenArgs,
+  PULL_RETRY_MS,
+} from './streams';
 import {
   answerOf,
   matchesOf,
@@ -169,6 +182,19 @@ let lastRemembered: string | null = null;
 let lastLive = new Set<string>();
 // From /config; a change there reloads the module with the new values.
 let config = { isAwake: true, tells: tellsOf('checks and comments', 'never') };
+
+const woken = new Set<string>();
+// A reload kills every listener; the next tick starts them again.
+type Spawned = HookStream<ProcessSpawnChunk, ProcessSpawnResult>;
+// `stream` is null until the spawn starts.
+type Listener = { stream: Spawned | null; isAttached: boolean };
+const listeners = new Map<string, Listener>();
+// Streams whose stop was refused, by stream, so a later listener for the same
+// pull request touches no retry of an earlier one; tried again each tick.
+const stopping = new Map<Spawned, string>();
+// With `why`, the pull request polls until `until`; without, it restarts then.
+const waits = new Map<string, { until: number; earlyExits: number; why?: string }>();
+let accountPolls: { until: number; why: string } | null = null;
 
 function errorText(error: unknown): string {
   return errorLine(error instanceof Error ? error.message : String(error));
@@ -628,6 +654,7 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
   const id = idOf(target);
   busy.add(id);
   restack.delete(id);
+  woken.delete(id);
   tried.set(id, now);
   try {
     const pause = paused.get(target.host);
@@ -757,6 +784,133 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
   }
 }
 
+// One `gh event listen` for the pull request, until it ends or is stopped.
+// Each event, and each attach, marks the line for a read at the next tick.
+// `at`: the tick's time, for a failure that leaves no clock to read.
+async function listen($: $, id: string, url: string, at: number): Promise<void> {
+  // Reserved before any await, so a tick that overlaps this one starts no other.
+  const self: Listener = { stream: null, isAttached: false };
+  listeners.set(id, self);
+  const seen = new Map<string, number>();
+  const out = { rest: '' };
+  const err = { rest: '', lines: [] as string[] };
+  let failure: string | null = null;
+  let exit: ProcessSpawnResult | null = null;
+  let startedAt: number | null = null;
+  try {
+    startedAt = await $.clock.now();
+    const stream = $.process.spawn({ argv: listenArgs(url) });
+    self.stream = stream;
+    // Stopped while it started.
+    if (listeners.get(id) !== self) {
+      stopStream($, id, stream);
+      return;
+    }
+    for await (const { stream: pipe, text } of stream) {
+      const buffer = pipe === 'stderr' ? err : out;
+      const read = linesOf(buffer.rest, text);
+      buffer.rest = read.rest;
+      if (pipe === 'stderr') {
+        for (const line of read.lines) {
+          if (isAttachLine(line)) {
+            self.isAttached = true;
+            woken.add(id);
+          } else err.lines = [...err.lines, line].slice(-3);
+        }
+        continue;
+      }
+      const now = await $.clock.now();
+      for (const line of read.lines) {
+        const e = eventOf(line);
+        if (e && !isRepeat(seen, e, now)) woken.add(id);
+      }
+    }
+    exit = await stream.result;
+  } catch (error) {
+    failure = errorText(error);
+  }
+  // Ended on its own, so a stop retry for it has nothing left to stop.
+  if (self.stream !== null) stopping.delete(self.stream);
+  if (listeners.get(id) !== self) return;
+  // Read while it still holds the id, so no tick starts another meanwhile.
+  try {
+    const now = await $.clock.now();
+    if (listeners.get(id) !== self) return;
+    listeners.delete(id);
+    const ended = endedOf({
+      failure,
+      lines: err.rest.trim() === '' ? err.lines : [...err.lines, err.rest],
+      exit,
+      ranMs: startedAt === null ? 0 : now - startedAt,
+      isAttached: self.isAttached,
+      earlyExits: waits.get(id)?.earlyExits ?? 0,
+    });
+    if (ended.kind === 'restart') {
+      waits.set(id, { until: now + ended.after, earlyExits: ended.earlyExits });
+    } else if (ended.scope === 'account') {
+      accountPolls = { until: now + ended.after, why: ended.why };
+    } else {
+      waits.set(id, { until: now + ended.after, earlyExits: 0, why: ended.why });
+    }
+  } catch (error) {
+    listenFailed(id, self, at, error);
+  }
+}
+
+// A listener that failed in pr-watch's own code waits as a refused one does,
+// so the next tick does not start it again. `self`: the listener, when known,
+// so a newer one for the same pull request keeps its place.
+function listenFailed(id: string, self: Listener | null, at: number, error: unknown): void {
+  const holder = listeners.get(id);
+  if (holder !== undefined && holder !== self) return;
+  listeners.delete(id);
+  const why = `pr-watch's event listener failed: ${errorText(error)}`;
+  waits.set(id, { until: at + PULL_RETRY_MS, earlyExits: 0, why });
+}
+
+// Ends a listener's stream; one whose stop is refused is kept to try again.
+function stopStream($: $, id: string, stream: Spawned): void {
+  void stream.return({ code: null, signal: null }).then(
+    () => stopping.delete(stream),
+    (error) => {
+      if (!stopping.has(stream)) {
+        $.ui.log(`pr-watch could not stop the event stream for ${id}: ${errorText(error)}`);
+      }
+      stopping.set(stream, id);
+    },
+  );
+}
+
+// Starts a listener for each open pull request on the list that has none and
+// is not waiting, and stops those whose line went or whose pull request closed.
+async function syncStreams($: $, list: readonly Watch[]): Promise<void> {
+  const now = await $.clock.now();
+  if (accountPolls !== null && now >= accountPolls.until) accountPolls = null;
+  const open = new Map(list.filter((w) => isStreamable(w)).map((w) => [idOf(w), w.url]));
+  for (const [stream, id] of stopping) stopStream($, id, stream);
+  for (const [id, l] of listeners) {
+    if (open.has(id)) continue;
+    listeners.delete(id);
+    if (l.stream !== null) stopStream($, id, l.stream);
+  }
+  for (const id of waits.keys()) if (!open.has(id)) waits.delete(id);
+  if (accountPolls !== null) return;
+  for (const [id, url] of open) {
+    if (listeners.has(id) || now < (waits.get(id)?.until ?? 0)) continue;
+    void listen($, id, url, now).catch((error: unknown) => listenFailed(id, null, now, error));
+  }
+}
+
+// How the line is woken, for the watches tool: by events, or by polling and
+// why. A reason that holds for every line is said once, below them.
+function streamNote(w: Watch): string {
+  if (!isStreamable(w) || accountPolls !== null) return '';
+  if (listeners.get(idOf(w))?.isAttached) return ' (events live)';
+  const wait = waits.get(idOf(w));
+  if (wait === undefined || listeners.has(idOf(w))) return '';
+  return wait.why === undefined ? ' (events restarting)' : ` (polling: ${wait.why})`;
+}
+
 async function tick($: $): Promise<void> {
   const saved = await read($, watches);
   await remember($, saved);
@@ -771,6 +925,7 @@ async function tick($: $): Promise<void> {
   for (const host of unreachable.keys()) {
     if (!saved.some((w) => w.host === host)) unreachable.delete(host);
   }
+  await syncStreams($, saved);
   if (saved.length === 0) return;
   const now = await $.clock.now();
   const known = await read($, estimates);
@@ -788,7 +943,7 @@ async function tick($: $): Promise<void> {
     const kept = keptOf(all, now, known, { paused, unreachable });
     return { value: kept.isChanged ? kept.list : all, out: kept.list };
   });
-  const pacing = { paused, unreachable, quota, busy, tried, restack, pushedAt, burstUntil };
+  const pacing = { paused, unreachable, quota, busy, tried, restack, woken, pushedAt, burstUntil };
   for (const w of dueOf(list, now, known, pacing)) void refresh($, w, now);
   if (isMovingOf(list, known)) await update($, clock, () => now);
 }
@@ -1046,14 +1201,15 @@ async function onWatchesTool($: $): Promise<{ result: string }> {
     // Said per line, so a skill can leave the merge question to pr-watch only
     // where pr-watch will ask it.
     const own = config.isAwake && !(await isMergeUnasked($)) ? await read($, ownPulls) : [];
-    const woken = await read($, wakeAsked);
+    const wakes = await read($, wakeAsked);
     const asks = (w: Watch) =>
-      own.includes(idOf(w)) && !woken.includes(idOf(w)) && !(w.pull && isReleasePull(w.pull));
-    return {
-      result: list
-        .map((w) => `${w.url}: ${textOf(w, now, known)}${asks(w) ? WILL_ASK : ''}`)
-        .join('\n'),
-    };
+      own.includes(idOf(w)) && !wakes.includes(idOf(w)) && !(w.pull && isReleasePull(w.pull));
+    const lines = list.map(
+      (w) => `${w.url}: ${textOf(w, now, known)}${streamNote(w)}${asks(w) ? WILL_ASK : ''}`,
+    );
+    const polls = list.some((w) => isStreamable(w)) ? accountPolls : null;
+    if (polls !== null) lines.push(`pr-watch polls GitHub: ${polls.why}.`);
+    return { result: lines.join('\n') };
   } catch (error) {
     return { result: `pr-watch could not list its watches: ${errorText(error)}` };
   }
