@@ -1422,8 +1422,10 @@ describe('wakeOf', () => {
     expect(askOf('o/r#128')).toBe('o/r#128 is ready to merge and nothing is still running on it.');
     for (const rule of [
       'never a request',
-      'mcp__review-cycle__offer',
-      // The offer tool's keys are spelled out: a caller may not have its schema.
+      'ask the user in your own words whether to merge it, naming it as the message does',
+      'mcp__review-cycle__act_on',
+      // act_on's keys are spelled out: a caller may not have its schema.
+      'with their words as quote',
       'step "merge"',
       'step "stack"',
       'pulls ["',
