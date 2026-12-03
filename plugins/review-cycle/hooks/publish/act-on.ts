@@ -285,18 +285,21 @@ const BOUNDARY = String.raw`\n|[.!?;]+["'”)\]]*(?=\s|$)`;
 function inQuestion(text: string, quote: string, at: number): boolean {
   const before = [...text.slice(0, at).matchAll(new RegExp(BOUNDARY, 'g'))].at(-1);
   const start = before === undefined ? 0 : before.index + before[0].length;
+  const words = quote.replace(/[.!?;]+["'”)\]]*$/, '');
   const after = new RegExp(BOUNDARY, 'g');
-  after.lastIndex = at;
+  after.lastIndex = at + words.length;
   const end = after.exec(text);
   if (end === null || !end[0].includes('?')) return false;
-  const sentence = text.slice(start, end.index).trim();
+  const sentence = text.slice(start, end.index).replaceAll('\n', ' ').trim();
   if (REQUESTING.test(sentence)) return false;
-  const alone = sentence === quote.replace(/[.!?;]+["'”)\]]*$/, '');
+  const alone = sentence === words;
   return !(alone && ANY_STEP.some((w) => w.exec(quote)?.index === 0));
 }
 
+// The quote is found with newlines read as spaces, so one that spans a line
+// break is still judged; the string keeps its length, so each place holds.
 const asksAbout = (text: string, quote: string): boolean => {
-  const found = quotedAll(text, quote);
+  const found = quotedAll(text.replaceAll('\n', ' '), quote);
   return found.length > 0 && found.every((at) => inQuestion(text, quote, at));
 };
 
@@ -335,7 +338,10 @@ export function actOnRefusal(
     return `"${negated}" comes before the quote in the same sentence, so it may be what the user is not asking for; ask them`;
   }
   // Lines kept, since a newline ends a sentence too.
-  const lines = said.text.replaceAll(/[‘’]/g, "'").replaceAll(/[^\S\n]+/g, ' ');
+  const lines = said.text
+    .replaceAll(/[‘’]/g, "'")
+    .replaceAll(/\s*\n\s*/g, '\n')
+    .replaceAll(/[^\S\n]+/g, ' ');
   if (asksAbout(lines, q)) {
     return 'that is a question, not a request: answer it, then ask';
   }
