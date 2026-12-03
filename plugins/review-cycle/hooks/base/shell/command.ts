@@ -1154,6 +1154,7 @@ function lookupOf(
   rest: Word[],
   repo: Word | null,
   context: GhContext,
+  values: ReadonlySet<string> = MERGE_VALUE,
 ): readonly string[] | Unlookable {
   let selector: Word | null = null;
   let target = repo;
@@ -1162,7 +1163,7 @@ function lookupOf(
     if (namesRepo(t)) {
       target = repoAt(rest, i);
       if (isRepo(t)) i++;
-    } else if (MERGE_VALUE.has(t)) i++;
+    } else if (values.has(t)) i++;
     else if (!t.startsWith('-') && selector === null) selector = rest[i] ?? null;
   }
   const named = selector === null ? {} : { selector: selector.text };
@@ -1471,9 +1472,12 @@ function ghAt(
     if (verb === 'review') {
       if (fed || builtArgs(rest, REVIEW_VALUE)) return unreadArgs;
       const approves = flagSet([...before, ...rest], 'approve', 'a', 'bFR');
-      return { kind: approves ? 'approve' : 'comment' };
+      const lookup = lookupOf(rest, seen.repo, context, REVIEW_VALUE);
+      return { kind: approves ? 'approve' : 'comment', lookup };
     }
-    if (verb === 'comment') return { kind: 'comment' };
+    if (verb === 'comment') {
+      return { kind: 'comment', lookup: lookupOf(rest, seen.repo, context, REVIEW_VALUE) };
+    }
     // `--undo` turns it back into a draft, which asks nobody to review it.
     if (verb === 'ready') {
       // A value built at run time may be `false`, which marks it ready.

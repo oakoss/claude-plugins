@@ -39,6 +39,11 @@ const elsewhere = (a: string) =>
   a.startsWith('gh pr view 446 --repo other/x')
     ? { stdout: 'https://github.com/other/x/pull/446 OPEN BLOCKED\n' }
     : null;
+// GitHub resolving the merge of fix/x to #377.
+const at377 = (a: string) =>
+  a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
+    ? { stdout: 'https://github.com/o/r/pull/377 OPEN BLOCKED\n' }
+    : null;
 // The remote names fix/x its default branch, and no remote HEAD is kept here.
 const headIsFix = (a: string) =>
   a.startsWith('git ls-remote --symref origin HEAD')
@@ -62,6 +67,37 @@ describe('act_on', () => {
     expect(ran(await bash($, 'gh pr merge 377'))).toBe(true);
     expect(ran(await bash($, 'gh pr merge 378'))).toBe(true);
     expect(ran(await bash($, 'gh pr merge 377'))).toBe(false);
+  });
+  test('an approval granted for one pull request neither covers nor is spent by another', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review 447 --approve'))).toBe(false);
+    const viaMcp = {
+      tool: 'mcp__github__pull_request_review_write',
+      owner: 'o',
+      repo: 'r',
+      pullNumber: 447,
+      event: 'APPROVE',
+    };
+    expect(ran(await $.tool.call(viaMcp as never))).toBe(false);
+    expect(ran(await bash($, 'gh pr review 446 --approve'))).toBe(true);
+  });
+  test('an approval the setting let through spends no grant for another pull request', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review 447 --approve'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([expect.objectContaining({ step: 'approve' })]);
+  });
+  test('a merge named by its branch spends the pull request GitHub resolves it to', async ($, on) => {
+    fakeWorld(on, { ...merging(), git: (a) => at377(a) ?? github('fix/x')(a) });
+    await say($, 'merge 377 and 378');
+    await actOn($, { step: 'merge', pulls: ['377', '378'], quote: 'merge 377 and 378' });
+    expect(ran(await bash($, 'gh pr merge fix/x'))).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 377'))).toBe(false);
+    expect(ran(await bash($, 'gh pr merge 378'))).toBe(true);
   });
   test('a stop word before the quote in its sentence grants nothing', async ($, on) => {
     fakeWorld(on, merging());
@@ -311,6 +347,20 @@ describe('taking a grant back', () => {
     await actOn($, MERGE_446);
     expect(await mergeRan($)).toBe(true);
   });
+  test('"no rush" holds nothing, and "no problem" before a quote grants', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, 'ship it, no rush');
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([expect.objectContaining({ held: false })]);
+    expect(await mergeRan($)).toBe(true);
+    await endTurn($);
+    await say($, 'no problem, merge 447');
+    const r = await actOn($, { step: 'merge', pulls: ['447'], quote: 'merge 447' });
+    expect(r).toContain('granted by');
+  });
   test('a stop word queued into the running turn holds them too', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 446');
@@ -411,6 +461,7 @@ describe('act_on failing', () => {
     await startSession($);
     const description = w.descriptions?.act_on ?? '';
     expect(description).toContain('nor follow one in its sentence');
+    expect(description).toContain('a "no" not followed by problem, worries, rush, need or doubt');
     expect(description).toContain('releases only the held ones of its step whose targets it names');
     expect(description).toContain(
       'a merge takes one or more pull requests, each spent once it merges',

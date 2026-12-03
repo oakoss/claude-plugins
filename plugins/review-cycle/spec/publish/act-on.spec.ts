@@ -108,6 +108,9 @@ describe('actOnRefusal grants', () => {
     [{ step: 'delete', branch: 'old' }, 'delete old', 'delete old', ''],
     [{ step: 'comment', pulls: ['5'] }, 'reply on #5', 'reply on #5', ''],
     [{ step: 'stack-submit' }, 'submit the stack', 'submit the stack', ''],
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no problem, merge 446', ''],
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no worries, go ahead and merge 446', ''],
+    [{ step: 'push-pr', branch: 'fix/x' }, 'ship it', 'ship it, no rush', ''],
   ])('%o on %j', (input, quote, text, before) => {
     expect(refusal(input, quote, text, before)).toBeNull();
   });
@@ -227,13 +230,26 @@ describe('stopWordIn', () => {
     'do not push',
     'cancel that',
     'abort',
+    'no',
+    'no, merge it later',
+    'no problem? no.',
   ])('finds one in %j', (text) => {
     expect(stopWordIn(text)).not.toBeNull();
   });
-  test.each(['merge 446', 'nowhere', 'holder', 'stopwatch', 'note', 'awaited'])(
-    'finds none in %j',
-    (text) => {
-      expect(stopWordIn(text)).toBeNull();
-    },
-  );
+  test.each([
+    'merge 446',
+    'nowhere',
+    'holder',
+    'stopwatch',
+    'note',
+    'awaited',
+    'no problem',
+    'no problems',
+    'no worries',
+    'ship it, no rush',
+    'no need to ask',
+    'no doubt',
+  ])('finds none in %j', (text) => {
+    expect(stopWordIn(text)).toBeNull();
+  });
 });

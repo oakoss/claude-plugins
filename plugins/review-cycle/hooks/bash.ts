@@ -61,25 +61,47 @@ export async function onGithubTool(
   if (publish && e.agentId) return deny(SUBAGENT);
   const message = publishState.messages;
   const shown = shownCall(e.tool, e);
-  const { gh, by } = await judgedGh(shown, [action], publishState.answer.grant, lookupsOf($));
+  const { gh, by, use } = await judgedGh($, shown, [action], publishState.answer.grant);
   if ('deny' in gh) return deny(gh.deny);
   const stale = publish ? overtaken(message, next.signal, 'call') : null;
   if (stale !== null) return stale;
   const r = await next(e);
   if (r.deny !== undefined) return r;
-  spendAfter($, await ghUse($, [action]), r.isError !== true, by);
+  spendAfter($, use, r.isError !== true, by);
   const notes = [...unaskedNotes($, gh.ran), ...(gh.notes ?? []), ...unsaved()];
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
 
-// What a GitHub step did, with this repository read only when a merge names
-// one a standing grant may need told apart from it.
-async function ghUse($: $, actions: readonly GhAction[]): Promise<Use> {
-  const named = actions.some((a) => a.kind === 'merge' && Array.isArray(a.lookup));
-  if (!named || !publishState.grants.some((g) => g.grant.merge)) return { gh: actions };
+// What a GitHub step does, with this repository read only when a standing
+// grant may need a pull request it names told apart from another's.
+// `resolved` fills in as the judge looks merges up.
+async function ghUse(
+  $: $,
+  actions: readonly GhAction[],
+): Promise<Extract<Use, { gh: unknown }> & { resolved: Map<string, string> }> {
+  const resolved = new Map<string, string>();
+  const named = actions.some(
+    (a) =>
+      (a.kind === 'merge' || a.kind === 'approve' || a.kind === 'comment') &&
+      Array.isArray(a.lookup),
+  );
+  if (!named || publishState.grants.length === 0) return { gh: actions, resolved };
   const url = await lookupsOf($).repoUrl();
   const here = /github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out ?? '')?.[1] ?? null;
-  return { gh: actions, here };
+  return { gh: actions, here, resolved };
+}
+
+// The gh reads, keeping what each merge lookup resolved to as `owner/name#n`.
+function recording(lookups: GhLookups, resolved: Map<string, string>): GhLookups {
+  return {
+    ...lookups,
+    mergeTarget: async (lookup) => {
+      const r = await lookups.mergeTarget(lookup);
+      const m = /\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)\s/.exec(`${r.out ?? ''} `);
+      if (m) resolved.set(lookup.join(' '), `${m[1]}#${m[2]}`);
+      return r;
+    },
+  };
 }
 
 // While the publish gate cannot save, a reload would bring back what this
@@ -95,18 +117,20 @@ function unsaved(): string[] {
 // Judged by the latest message's grant, then by each standing grant that fits,
 // newest first; `by` is the standing grant that let it through.
 async function judgedGh(
+  $: $,
   shown: string,
   actions: readonly GhAction[],
   granted: Grant,
-  lookups: GhLookups,
-): Promise<{ gh: GhVerdict; by: StandingGrant | null }> {
+): Promise<{ gh: GhVerdict; by: StandingGrant | null; use: Use }> {
+  const use = await ghUse($, actions);
+  const lookups = recording(lookupsOf($), use.resolved);
   const gh = await judgeGh(shown, actions, ghConsent(granted), lookups);
-  if (!('deny' in gh)) return { gh, by: null };
-  for (const s of standingFor({ gh: actions })) {
+  if (!('deny' in gh)) return { gh, by: null, use };
+  for (const s of standingFor(use)) {
     const mine = await judgeGh(shown, actions, ghConsent(s.grant), lookups);
-    if (!('deny' in mine)) return { gh: mine, by: s };
+    if (!('deny' in mine)) return { gh: mine, by: s, use };
   }
-  return { gh, by: null };
+  return { gh, by: null, use };
 }
 
 // The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
@@ -186,7 +210,7 @@ async function judgeBash(
         '`gh stack rebase` and `gh stack sync` rewrite commits, so the gate checks them only as their own command. Run it alone.',
       );
     }
-    const { gh, by } = await judgedGh(quote(e.command), actions, granted, lookupsOf($));
+    const { gh, by, use } = await judgedGh($, quote(e.command), actions, granted);
     if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
@@ -203,10 +227,7 @@ async function judgeBash(
     }
     const stackPush = actions.some((a) => a.kind === 'stack');
     const checked = rewrite === 'alone' ? 'history' : stackPush ? 'push' : 'unchecked';
-    const spend =
-      actions.length > 0 && publishState.grants.length > 0
-        ? { by, use: await ghUse($, actions) }
-        : null;
+    const spend = actions.length > 0 && publishState.grants.length > 0 ? { by, use } : null;
     const ran = await watch(
       $,
       await ensureRoot($),

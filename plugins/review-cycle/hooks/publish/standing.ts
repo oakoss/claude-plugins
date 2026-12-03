@@ -29,7 +29,15 @@ export type PushedRef = Readonly<{ ref: string; deletes: boolean }>;
 // What a command did: the refs a git push updates, or the GitHub steps a gh
 // command or tool call takes. `here` is this repository as `owner/name`, when
 // known, so `--repo owner/name` names the same pull request as none.
-export type Use = { git: readonly PushedRef[] } | { gh: readonly GhAction[]; here?: string | null };
+// `resolved` holds what GitHub said a merge's lookup (joined by spaces) names,
+// as `owner/name#n`, for a merge its words name by branch.
+export type Use =
+  | { git: readonly PushedRef[] }
+  | {
+      gh: readonly GhAction[];
+      here?: string | null;
+      resolved?: ReadonlyMap<string, string>;
+    };
 
 const STACK_PUSHES: ReadonlySet<OfferStep> = new Set(['stack-push', 'stack-submit']);
 
@@ -49,7 +57,17 @@ function pushFits(s: StandingGrant, ref: Extract<GhAction, { kind: 'push' }>['re
   return false;
 }
 
-function actionFits(s: StandingGrant, a: GhAction): boolean {
+// Whether an approve or a comment names a pull request the grant names.
+const onTarget = (
+  s: StandingGrant,
+  lookup: readonly string[] | Unlookable | undefined,
+  here: string | null | undefined,
+): boolean => {
+  const pull = lookup === undefined ? null : mergedPull(lookup, here);
+  return pull !== null && s.targets.includes(pull);
+};
+
+function actionFits(s: StandingGrant, a: GhAction, here: string | null | undefined): boolean {
   const g = s.grant;
   switch (a.kind) {
     case 'pr': {
@@ -62,10 +80,10 @@ function actionFits(s: StandingGrant, a: GhAction): boolean {
       return g.mergeStack.length > 0;
     }
     case 'approve': {
-      return g.approve;
+      return g.approve && onTarget(s, a.lookup, here);
     }
     case 'comment': {
-      return g.comment;
+      return g.comment && onTarget(s, a.lookup, here);
     }
     case 'release': {
       return g.release;
@@ -96,7 +114,7 @@ export function fits(s: StandingGrant, use: Use): boolean {
       use.git.every((r) => r.deletes === deleting(s) && s.refs.includes(r.ref))
     );
   }
-  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a));
+  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use.here));
 }
 
 // A pull request as a grant names it: `<n>` for this repository, else
@@ -104,24 +122,29 @@ export function fits(s: StandingGrant, use: Use): boolean {
 export function pullKey(name: string, here: string | null | undefined): string {
   const at = name.lastIndexOf('#');
   if (at === -1) return String(Number(name));
-  const repo = name.slice(0, at).toLowerCase();
+  // `--repo` may name the host too: HOST/OWNER/NAME.
+  const repo = name.slice(0, at).toLowerCase().split('/').slice(-2).join('/');
   const n = String(Number(name.slice(at + 1)));
   return repo === here?.toLowerCase() ? n : `${repo}#${n}`;
 }
 
 const URL_PULL = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i;
 
-// The pull request a merge names, as pullKey writes it, or null when its words
-// name it by branch or not at all.
+// The pull request a step names, as pullKey writes it: from its words, else
+// from what GitHub resolved them to; null when neither says.
 export function mergedPull(
   lookup: readonly string[] | Unlookable,
   here: string | null | undefined,
+  resolved?: ReadonlyMap<string, string>,
 ): string | null {
   if (!Array.isArray(lookup)) return null;
   const [selector = '', ...rest] = lookup as readonly string[];
   const url = URL_PULL.exec(selector);
   if (url) return pullKey(`${url[1]}#${url[2]}`, here);
-  if (!/^\d+$/.test(selector)) return null;
+  if (!/^\d+$/.test(selector)) {
+    const found = resolved?.get(lookup.join(' '));
+    return found === undefined ? null : pullKey(found, here);
+  }
   const repo = rest[0] === '--repo' ? rest[1] : undefined;
   return pullKey(repo === undefined ? selector : `${repo}#${selector}`, here);
 }
@@ -201,7 +224,7 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         break;
       }
       case 'merge': {
-        left = lessMerged(left, mergedPull(a.lookup, use.here), use.here, judged);
+        left = lessMerged(left, mergedPull(a.lookup, use.here, use.resolved), use.here, judged);
         break;
       }
       case 'stack-merge': {
@@ -209,7 +232,9 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         break;
       }
       case 'approve': {
-        left = { ...left, grant: without(g, { approve: false }) };
+        if (onTarget(left, a.lookup, use.here)) {
+          left = { ...left, grant: without(g, { approve: false }) };
+        }
         break;
       }
       case 'release': {

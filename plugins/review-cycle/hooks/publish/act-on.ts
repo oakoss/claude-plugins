@@ -56,8 +56,11 @@ const STEP_WORDS: Readonly<Record<OfferStep, { words: readonly Needed[]; hard?: 
 
 export const isHard = (step: OfferStep): boolean => STEP_WORDS[step].hard === true;
 
-// Standalone, so "nowhere" or "holder" stops nothing.
-const STOP = word("wait|stop|don't|dont|do not|hold|cancel|abort|no");
+// Standalone, so "nowhere" or "holder" stops nothing; nor does "no" in "no
+// problem", "no worries", "no rush", "no need" or "no doubt".
+const STOP = word(
+  String.raw`wait|stop|don't|dont|do not|hold|cancel|abort|no(?! (?:problems?|worries|rush|need|doubt)(?![\w']))`,
+);
 
 // The stop word a message holds, which suspends the standing grants.
 export function stopWordIn(text: string): string | null {

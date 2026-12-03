@@ -42,6 +42,7 @@ const pr: GhAction = { kind: 'pr' };
 const pushTo = (branch: string): GhAction => ({ kind: 'push', ref: { branch, repo: null } });
 const updates = (...refs: string[]) => ({ git: refs.map((ref) => ({ ref, deletes: false })) });
 const deletes = (ref: string) => ({ git: [{ ref, deletes: true }] });
+const approve = (...lookup: string[]): GhAction => ({ kind: 'approve', lookup });
 
 describe('fits', () => {
   test('a push only to the refs it names', () => {
@@ -140,6 +141,27 @@ describe('spent', () => {
   test('the merge that is a release spends both', () => {
     const s = standing({ step: 'merge-release', pulls: ['130'] });
     expect(isSpent(spent(s, { gh: [mergeOf('130')] }).grant)).toBe(true);
+  });
+  test('an approval is spent only by approving the pull request it names', () => {
+    const s = standing({ step: 'approve', pulls: ['446'] });
+    expect(spent(s, { gh: [approve('447')] })).toEqual(s);
+    expect(spent(s, { gh: [{ kind: 'approve' }] })).toEqual(s);
+    expect(isSpent(spent(s, { gh: [approve('446', '--repo', 'o/r')], here: 'o/r' }).grant)).toBe(
+      true,
+    );
+  });
+  test('an approval or reply fits only the pull request it names', () => {
+    const approve = standing({ step: 'approve', pulls: ['446'] });
+    expect(fits(approve, { gh: [{ kind: 'approve', lookup: ['446'] }] })).toBe(true);
+    expect(fits(approve, { gh: [{ kind: 'approve', lookup: ['447'] }] })).toBe(false);
+    expect(fits(approve, { gh: [{ kind: 'approve' }] })).toBe(false);
+    const reply = standing({ step: 'comment', pulls: ['5'] });
+    expect(fits(reply, { gh: [{ kind: 'comment', lookup: ['5'] }] })).toBe(true);
+    expect(fits(reply, { gh: [{ kind: 'comment', lookup: ['6'] }] })).toBe(false);
+  });
+  test('a merge named by branch is read from what GitHub resolved it to', () => {
+    const resolved = new Map([['fix/x', 'o/r#377']]);
+    expect(mergedPull(['fix/x'], 'o/r', resolved)).toBe('377');
   });
   test('a reply stands through the replies it covers', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });

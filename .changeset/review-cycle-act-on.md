@@ -18,7 +18,9 @@ once per message.
 
 A grant stands across messages, so "merge 446 once CI is green" holds
 while CI runs. A merge of several pull requests ("merge 377 and 378")
-spends each one as it merges. Every other step is spent once it has run,
+spends each one as it merges, including a merge named by its branch,
+which spends the pull request GitHub resolves it to. An approval or a
+reply covers only the pull request it names. Every other step is spent once it has run,
 whichever grant or setting let it through. A push grant covers only the
 refs it names, and never deletes them. A step that reports an error
 keeps its grant, except a release, force push or delete, which may have
@@ -27,7 +29,8 @@ run anyway. Each grant shows one line on screen ("merge #446 granted by
 
 To take grants back, the agent calls `act_on` with `cancel: true` and a
 quote of the user's words. A message with "wait", "stop", "don't", "do
-not", "hold", "cancel", "abort" or "no" holds every standing grant. A
+not", "hold", "cancel", "abort" or "no" holds every standing grant; "no
+problem", "no worries", "no rush", "no need" and "no doubt" do not. A
 grant made later releases only the held grants of its own step whose
 targets it names, so "wait, don't merge yet. approve 447 though" leaves
 the merge held. Ending the session (or `/clear`) drops them.

@@ -127,8 +127,7 @@ export async function onReply(
   const { prUpdates, unreadable } = await prUpdatesInForce($);
   const context = {
     // The turn's grant, so a message queued after the request keeps it.
-    asked:
-      publishState.answer.grant.comment || standingFor({ gh: [{ kind: 'comment' }] }).length > 0,
+    asked: publishState.answer.grant.comment,
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,
@@ -178,7 +177,10 @@ export async function onReply(
         outcomes.push({ thread, outcome: 'failed', why: facts.why });
         return;
       }
-      const plan = planReply(item, facts, context);
+      // A standing grant to reply covers the threads of the pull request it names.
+      const standing =
+        standingFor({ gh: [{ kind: 'comment', lookup: [String(facts.pull)] }] }).length > 0;
+      const plan = planReply(item, facts, { ...context, asked: context.asked || standing });
       if ('skip' in plan) {
         outcomes.push({ thread, outcome: 'skipped', why: plan.skip });
         return;
