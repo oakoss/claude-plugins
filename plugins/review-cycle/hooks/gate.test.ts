@@ -2056,11 +2056,23 @@ describe('the stop-before setting', () => {
       ].map((name) => `gh api graphql -f query='mutation { ${name}(input:{}) { x } }'`),
       'gh api -X PUT repos/{owner}/{repo}/pulls/116/reviews/7/dismissals -f message=x',
       'gh api -X DELETE repos/{owner}/{repo}/issues/comments/5',
+      'gh pr comment 116 --delete-last',
+      'gh issue comment 9 --delete-last --yes',
     ]) {
       expect(denied(await bash($, command), 'dismisses, deletes, hides or reopens')).toBe(true);
     }
     expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
     expect(ran(await bash($, 'gh pr review 116 --request-changes -b fix'))).toBe(true);
+  });
+  test('a grant to comment neither covers nor is spent by taking back what someone wrote', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    await asked($, 'Comment on #116?');
+    const dismissal =
+      'gh api -X PUT repos/{owner}/{repo}/pulls/116/reviews/7/dismissals -f message=x';
+    expect(denied(await bash($, dismissal), 'dismisses, deletes, hides or reopens')).toBe(true);
+    expect(denied(await bash($, 'gh pr comment 116 --delete-last'), 'dismisses')).toBe(true);
+    expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
   });
   test('a comment the gate cannot place says so rather than name a sample', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });

@@ -191,6 +191,12 @@ describe('spent', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });
     expect(spent(s, { gh: [{ kind: 'comment', thread: 'reply' }] })).toEqual(s);
   });
+  test('a comment grant neither fits nor is spent by taking back what someone wrote', () => {
+    const s = standing({ step: 'comment', pulls: ['5'] });
+    const dismissal: GhAction = { kind: 'comment', moderates: true, lookup: ['5'] };
+    expect(fits(s, { gh: [dismissal] })).toBe(false);
+    expect(spent(s, { gh: [dismissal] })).toEqual(s);
+  });
   test('a top-level comment spends the grant for the pull request it lands on', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });
     expect(spent(s, { gh: [{ kind: 'comment', lookup: ['6'] }] })).toEqual(s);

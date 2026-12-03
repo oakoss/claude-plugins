@@ -540,17 +540,23 @@ export async function judgeGh(
           }
           break;
         }
-        // Taking back what someone wrote asks whatever the setting.
-        const moderates = action.moderates === true;
-        if (moderates ? !granted.comment && !isCore(ladder) : !may.comment) {
-          const pull = await commentedOn(lookups, action.lookup);
-          const always = moderates ? ` This asks whatever the setting: ${MODERATES}.` : '';
-          const unplaced = moderates ? handOver(shown) : `${UNPLACED} The command: ${shown}`;
-          const then =
-            pull === null ? unplaced : `To go ahead, ${askFor({ step: 'comment', pull }, shown)}`;
-          return { deny: `${notAsked('comment', ladder)}, so nothing ran.${always} ${then}` };
+        // Taking back what someone wrote runs only with the Publish gate off: no
+        // grant covers it (standing.ts actionFits), so the user runs it.
+        if (action.moderates === true) {
+          if (isCore(ladder)) break;
+          return {
+            deny: `${MODERATES}, so nothing ran, whatever the setting or request. ${handOver(shown)}`,
+          };
         }
-        if (!granted.comment && !moderates) ran.push({ step: 'comment', ladder });
+        if (!may.comment) {
+          const pull = await commentedOn(lookups, action.lookup);
+          const then =
+            pull === null
+              ? `${UNPLACED} The command: ${shown}`
+              : `To go ahead, ${askFor({ step: 'comment', pull }, shown)}`;
+          return { deny: `${notAsked('comment', ladder)}, so nothing ran. ${then}` };
+        }
+        if (!granted.comment) ran.push({ step: 'comment', ladder });
         break;
       }
       case 'approve': {

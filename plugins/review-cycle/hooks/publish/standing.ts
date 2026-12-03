@@ -87,8 +87,9 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     case 'approve': {
       return g.approve && onTarget(s, a.lookup, where);
     }
+    // A grant to comment never covers taking back what someone wrote.
     case 'comment': {
-      return g.comment && onTarget(s, a.lookup, where);
+      return a.moderates !== true && g.comment && onTarget(s, a.lookup, where);
     }
     case 'release': {
       return g.release;
@@ -266,7 +267,8 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
       }
       // A top-level comment posts once; replies on threads keep their grant.
       case 'comment': {
-        if (a.thread === undefined && onTarget(left, a.lookup, use)) {
+        const posts = a.thread === undefined && a.moderates !== true;
+        if (posts && onTarget(left, a.lookup, use)) {
           left = { ...left, grant: without(g, { comment: false }) };
         }
         break;

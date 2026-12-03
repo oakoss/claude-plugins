@@ -22,9 +22,12 @@ cannot place, such as GraphQL's `addComment`, which names its subject by
 a node id, is refused at the rung saying so, with no sample number, and the agent
 is told to comment by number instead.
 
-Taking back what someone wrote still asks whatever the setting:
-dismissing or deleting a review, deleting a comment, hiding or showing
-one again, and reopening a resolved thread.
+Taking back what someone wrote never runs for the agent, whatever the
+setting, and a grant to comment does not cover it: dismissing or
+deleting a review, deleting a comment (`gh pr comment --delete-last`
+and `gh issue comment --delete-last` included), hiding or showing one
+again, and reopening a resolved thread. The refusal hands you the
+command to run, and with the Publish gate off they run as before.
 
 A grant to comment is now spent once its comment posts, as other steps
 are, so a second comment on that pull request asks again. A grant to
