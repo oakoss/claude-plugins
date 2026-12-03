@@ -83,9 +83,17 @@ describe('act_on', () => {
   });
   test('a question about a step grants nothing; a request put as one does', async ($, on) => {
     fakeWorld(on, merging());
-    await say($, 'should we merge 446?');
-    expect(await actOn($, MERGE_446)).toContain('that is a question, not a request');
-    expect(await mergeRan($)).toBe(false);
+    for (const question of [
+      'ok, should we merge 446?',
+      'could you read the logs\nshould we merge 446?',
+    ]) {
+      await say($, question);
+      expect(await actOn($, MERGE_446)).toContain('that is a question, not a request');
+      expect(await mergeRan($)).toBe(false);
+    }
+    await say($, 'Should we merge 446? Actually yes, merge 446.');
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
     await say($, 'can you merge 446?');
     expect(await actOn($, MERGE_446)).toContain('granted');
     expect(await mergeRan($)).toBe(true);

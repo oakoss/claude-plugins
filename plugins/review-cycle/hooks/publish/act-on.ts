@@ -252,15 +252,18 @@ export const questionOf = (before: string): string =>
 
 const edge = (c: string | undefined): boolean => c === undefined || !/\w/.test(c);
 
-// Where in `text` the quote stands, whole words at each end, or -1.
-function quotedAt(text: string, quote: string): number {
+// Every place in `text` the quote stands, whole words at each end.
+function quotedAll(text: string, quote: string): number[] {
+  const found: number[] = [];
   for (let i = text.indexOf(quote); i !== -1; i = text.indexOf(quote, i + 1)) {
     const opens = !/\w/.test(quote[0] ?? '') || edge(text[i - 1]);
     const closes = !/\w/.test(quote.at(-1) ?? '') || edge(text[i + quote.length]);
-    if (opens && closes) return i;
+    if (opens && closes) found.push(i);
   }
-  return -1;
+  return found;
 }
+
+const quotedAt = (text: string, quote: string): number => quotedAll(text, quote)[0] ?? -1;
 
 // A stop word before the quote in its sentence: "don't merge 446" quoted as
 // "merge 446".
@@ -272,25 +275,30 @@ function stopBefore(text: string, quote: string): string | null {
   return stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
 }
 
-const ASKING = /^(?:what|which|would|should|does|do|did|why|how|is|are|was|when|where)(?![\w'])/i;
-const REQUESTING = /^(?:(?:can|could|will|would) (?:you|we)|please)(?![\w'])/i;
+const REQUESTING = /^(?:(?:can|could|will|would) you|please)(?![\w'])/i;
+// A sentence ends at a newline or at its closing marks, quotes and brackets after them included.
+const BOUNDARY = String.raw`\n|[.!?;]+["'”)\]]*(?=\s|$)`;
 
-// Whether the quote stands in a question that asks rather than requests:
-// "should we merge 116?" asks, while "can you merge 446?" and "merge 446?" request.
-function asksAbout(text: string, quote: string): boolean {
-  const at = quotedAt(text, quote);
-  if (at === -1) return false;
-  const ends = [...text.slice(0, at).matchAll(/[.!?;](?=\s)/g)];
-  const start = (ends.at(-1)?.index ?? -1) + 1;
-  const close = /[.!?;](?=\s|$)/.exec(text.slice(at));
-  if (close?.[0] !== '?') return false;
-  const sentence = text.slice(start).trimStart();
+// Whether the quote stands in a question at every place it stands. A question
+// requests only as "can you …?" or "please …?", or when it is the quote alone
+// opening on its step ("merge 446?").
+function inQuestion(text: string, quote: string, at: number): boolean {
+  const before = [...text.slice(0, at).matchAll(new RegExp(BOUNDARY, 'g'))].at(-1);
+  const start = before === undefined ? 0 : before.index + before[0].length;
+  const after = new RegExp(BOUNDARY, 'g');
+  after.lastIndex = at;
+  const end = after.exec(text);
+  if (end === null || !end[0].includes('?')) return false;
+  const sentence = text.slice(start, end.index).trim();
   if (REQUESTING.test(sentence)) return false;
-  if (sentence.startsWith(quote) && ANY_STEP.some((w) => w.exec(quote)?.index === 0)) {
-    return false;
-  }
-  return ASKING.test(sentence);
+  const alone = sentence === quote.replace(/[.!?;]+["'”)\]]*$/, '');
+  return !(alone && ANY_STEP.some((w) => w.exec(quote)?.index === 0));
 }
+
+const asksAbout = (text: string, quote: string): boolean => {
+  const found = quotedAll(text, quote);
+  return found.length > 0 && found.every((at) => inQuestion(text, quote, at));
+};
 
 export type Said = { text: string; before: string };
 // The checked-out branch, null when there is none or it could not be read,
@@ -326,7 +334,9 @@ export function actOnRefusal(
   if (negated !== null) {
     return `"${negated}" comes before the quote in the same sentence, so it may be what the user is not asking for; ask them`;
   }
-  if (asksAbout(normal(said.text), q)) {
+  // Lines kept, since a newline ends a sentence too.
+  const lines = said.text.replaceAll(/[‘’]/g, "'").replaceAll(/[^\S\n]+/g, ' ');
+  if (asksAbout(lines, q)) {
     return 'that is a question, not a request: answer it, then ask';
   }
   // The question answers only what the quote leaves unnamed.

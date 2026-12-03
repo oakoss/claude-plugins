@@ -192,24 +192,40 @@ describe('actOnRefusal refuses', () => {
     expect(refusal(input, quote, quote)).toContain(why);
   });
 
+  const MERGE = { step: 'merge', pulls: ['446'] };
   test.each([
-    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'what would merge 446 do?'],
+    [MERGE, 'merge 446', 'what would merge 446 do?'],
     [{ step: 'merge', pulls: ['116'] }, 'merge 116', 'should we merge 116?'],
     [{ step: 'push', branch: 'fix/x' }, 'push', 'did you push yet?'],
     [{ step: 'release', pulls: ['116'] }, 'release #116', 'what does release #116 contain?'],
-    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'is it ok to merge 446?'],
+    [MERGE, 'merge 446', 'is it ok to merge 446?'],
     [{ step: 'merge', pulls: ['116'] }, 'should we merge 116?', 'should we merge 116?'],
+    [MERGE, 'merge 446', 'ok, should we merge 446?'],
+    [MERGE, 'merge 446', 'so should we merge 446?'],
+    [MERGE, 'merge 446', 'hmm, is it safe to merge 446?'],
+    [MERGE, 'merge 446', 'Shall we merge 446?'],
+    [MERGE, 'merge 446', 'Any reason not to merge 446?'],
+    [MERGE, 'merge 446', 'could we merge 446 later?'],
+    [MERGE, 'merge 446', 'CI passed\nshould we merge 446?'],
+    [MERGE, 'merge 446', 'could you read the logs\nshould we merge 446?'],
+    [MERGE, 'merge 446', 'Should we merge 446?!'],
+    [MERGE, 'merge 446', 'merge 446 — sound good?'],
   ])('a question that asks, not requests: %j from %j', (input, quote, text) => {
     expect(refusal(input, quote, text)).toBe(
       'that is a question, not a request: answer it, then ask',
     );
   });
   test.each([
-    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'can you merge 446?'],
+    [MERGE, 'merge 446', 'can you merge 446?'],
     [{ step: 'push', branch: 'fix/x' }, 'push it', 'could you push it?'],
-    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446?'],
-    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'what a week. merge 446'],
-  ])('a request phrased as a question grants: %j from %j', (input, quote, text) => {
+    [MERGE, 'merge 446', 'would you merge 446?'],
+    [MERGE, 'merge 446', 'please merge 446?'],
+    [MERGE, 'merge 446', 'merge 446?'],
+    // The quote's sentence ends at its period, so the question after it is another.
+    [MERGE, 'merge 446', 'ok merge 446. right?'],
+    [MERGE, 'merge 446', 'what a week. merge 446'],
+    [MERGE, 'merge 446', 'Should we merge 446? Actually yes, merge 446.'],
+  ])('a request, though put as a question, grants: %j from %j', (input, quote, text) => {
     expect(refusal(input, quote, text)).toBeNull();
   });
   test('a yes to a question about another pull request', () => {
