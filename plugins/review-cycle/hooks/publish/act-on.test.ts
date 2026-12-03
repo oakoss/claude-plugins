@@ -81,6 +81,15 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('granted');
     expect(await mergeRan($)).toBe(true);
   });
+  test('a comment grant is spent once its comment posts, and says it is a comment', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
+    await say($, 'comment on 447');
+    const r = await actOn($, { step: 'comment', pulls: ['447'], quote: 'comment on 447' });
+    expect(r).toMatch(/^review-cycle: comment on #447 granted by "comment on 447"/);
+    expect(ran(await bash($, 'gh pr comment 447 --body "@pullfrog review"'))).toBe(true);
+    const again = await bash($, 'gh pr comment 447 --body more');
+    expect(denied(again, 'the user has not asked for a comment on GitHub')).toBe(true);
+  });
   test('a question about a step grants nothing; a request put as one does', async ($, on) => {
     fakeWorld(on, merging());
     for (const question of [

@@ -22,7 +22,7 @@ const MERGE: Needed = ['merge', word('merg(?:e|es|ed|ing)')];
 const RELEASE: Needed = ['release', word('releas(?:e|es|ed|ing)|publish(?:es|ed|ing)?')];
 const APPROVE: Needed = ['approve', word('approv(?:e|es|ed|ing)')];
 const COMMENT: Needed = [
-  'reply',
+  'comment',
   word(
     'repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|comment(?:s|ed|ing)?|resolv(?:e|es|ed|ing)',
   ),

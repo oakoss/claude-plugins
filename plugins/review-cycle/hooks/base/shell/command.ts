@@ -1149,6 +1149,15 @@ function hiddenTarget(rest: Word[]): { why: string; remedy: string } | null {
 
 const REVIEW_VALUE = new Set(['-b', '--body', '-F', '--body-file', '-R', '--repo']);
 
+// `gh pr comment` or `gh issue comment`: `--delete-last` takes back the
+// comment rather than writing one.
+function commentOf(rest: Word[], repo: Word | null, context: GhContext): GhAction {
+  const lookup = lookupOf(rest, repo, context, REVIEW_VALUE);
+  return flagSet(rest, 'delete-last', null, '')
+    ? { kind: 'comment', moderates: true, lookup }
+    : { kind: 'comment', lookup };
+}
+
 // What a `gh pr` command names for `gh pr view` to look up, or why it cannot be.
 function lookupOf(
   rest: Word[],
@@ -1475,9 +1484,7 @@ function ghAt(
       const lookup = lookupOf(rest, seen.repo, context, REVIEW_VALUE);
       return { kind: approves ? 'approve' : 'comment', lookup };
     }
-    if (verb === 'comment') {
-      return { kind: 'comment', lookup: lookupOf(rest, seen.repo, context, REVIEW_VALUE) };
-    }
+    if (verb === 'comment') return commentOf(rest, seen.repo, context);
     // `--undo` turns it back into a draft, which asks nobody to review it.
     if (verb === 'ready') {
       // A value built at run time may be `false`, which marks it ready.
@@ -1496,7 +1503,8 @@ function ghAt(
         : { kind: 'push', ref: { head: lookup } };
     }
   }
-  if (group === 'issue' && verb === 'comment') return { kind: 'comment' };
+  // An issue shares its number space with pull requests, so a grant names either alike.
+  if (group === 'issue' && verb === 'comment') return commentOf(rest, seen.repo, context);
   if (group === 'release' && RELEASE_WRITES.has(verb)) {
     const tag = fed ? null : releaseTagOf(before, rest);
     const cleans = rest.some((w) => /^--cleanup-tag(=|$)/.test(w.text));

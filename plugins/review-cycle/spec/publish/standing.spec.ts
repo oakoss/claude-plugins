@@ -191,6 +191,26 @@ describe('spent', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });
     expect(spent(s, { gh: [{ kind: 'comment', thread: 'reply' }] })).toEqual(s);
   });
+  test('a comment grant neither fits nor is spent by taking back what someone wrote', () => {
+    const s = standing({ step: 'comment', pulls: ['5'] });
+    const dismissal: GhAction = { kind: 'comment', moderates: true, lookup: ['5'] };
+    expect(fits(s, { gh: [dismissal] })).toBe(false);
+    expect(spent(s, { gh: [dismissal] })).toEqual(s);
+  });
+  test('a top-level comment spends only itself, leaving the replies on its pull request', () => {
+    const s = standing({ step: 'comment', pulls: ['5'] });
+    expect(spent(s, { gh: [{ kind: 'comment', lookup: ['6'] }] })).toEqual(s);
+    const left = spent(s, { gh: [{ kind: 'comment', lookup: ['5'] }] });
+    expect(fits(left, { gh: [{ kind: 'comment', lookup: ['5'] }] })).toBe(false);
+    expect(fits(left, { gh: [{ kind: 'comment', thread: 'reply', lookup: ['5'] }] })).toBe(true);
+  });
+  test('a grant whose comment posted is kept and read back', () => {
+    const left = spent(standing({ step: 'comment', pulls: ['5'] }), {
+      gh: [{ kind: 'comment', lookup: ['5'] }],
+    });
+    expect(isStandingGrant(structuredClone(left))).toBe(true);
+    expect(isStandingGrant({ ...left, commented: false })).toBe(false);
+  });
   test('a gh-stack submit spends its push and its pull requests', () => {
     const s = standing({ step: 'stack-submit' });
     const submit: GhAction = { kind: 'stack', step: 'submit', where: { remote: null } };

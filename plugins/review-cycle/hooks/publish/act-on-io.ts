@@ -257,7 +257,9 @@ export async function onActOn(
       result:
         standing === undefined
           ? `review-cycle: nothing granted: ${before} was granted on this message and has run or been taken back; it takes a new message from the user to grant it again.`
-          : `review-cycle: already granted as ${before}; nothing added.`,
+          : standing.commented === true
+            ? `review-cycle: already granted as ${before}; its top-level comment has posted, so it covers only replies on review threads, and another top-level comment takes a new message from the user.`
+            : `review-cycle: already granted as ${before}; nothing added.`,
     };
   }
   const at = await $.clock.now();
@@ -382,6 +384,7 @@ export async function consentStatus($: $): Promise<Record<string, unknown>> {
     quote: g.quote,
     targets: g.targets,
     held: g.held,
+    commented: g.commented === true,
   }));
   let tally: Tally | null = null;
   let unread: string | null = null;

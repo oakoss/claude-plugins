@@ -59,6 +59,33 @@ describe('gh api', () => {
     expect(one(command)).toEqual({ kind: 'release', tag });
   });
 
+  test('a dismissal, delete, hide or unresolve is marked as moderating', () => {
+    const moderates = { kind: 'comment', moderates: true };
+    const mutation = (name: string) =>
+      one(`gh api graphql -f query='mutation { ${name}(input:{}) { x } }'`);
+    for (const name of [
+      'dismissPullRequestReview',
+      'deletePullRequestReview',
+      'deleteIssueComment',
+      'deletePullRequestReviewComment',
+      'minimizeComment',
+      'unminimizeComment',
+      'unresolveReviewThread',
+    ]) {
+      expect(mutation(name)).toEqual(moderates);
+    }
+    expect(mutation('addComment')).toEqual({ kind: 'comment' });
+    const on116 = { ...moderates, lookup: ['116'] };
+    expect(
+      one('gh api -X PUT repos/{owner}/{repo}/pulls/116/reviews/7/dismissals -f message=x'),
+    ).toEqual(on116);
+    expect(one('gh api -X DELETE repos/{owner}/{repo}/pulls/116/reviews/7')).toEqual(on116);
+    expect(one('gh api -X DELETE repos/{owner}/{repo}/issues/comments/5')).toEqual(moderates);
+    expect(one('gh api -X DELETE repos/{owner}/{repo}/pulls/comments/5')).toEqual(moderates);
+    expect(one('gh api -X PATCH repos/{owner}/{repo}/issues/comments/5 -f body=x')).toEqual({
+      kind: 'comment',
+    });
+  });
   test('a review thread reply and resolve are marked; an unresolve or top-level comment is not', () => {
     const reply = { kind: 'comment', thread: 'reply' };
     const on116 = { lookup: ['116'] };
@@ -77,8 +104,8 @@ describe('gh api', () => {
       one(`gh api graphql -f query='mutation { ${name}(input:{}) { x } }'`);
     expect(mutation('addPullRequestReviewThreadReply')).toEqual(reply);
     expect(mutation('resolveReviewThread')).toEqual({ kind: 'comment', thread: 'resolve' });
-    // The reply tool cannot unresolve.
-    expect(mutation('unresolveReviewThread')).toEqual({ kind: 'comment' });
+    // The reply tool cannot unresolve, so an unresolve is judged as moderating.
+    expect(mutation('unresolveReviewThread')).toEqual({ kind: 'comment', moderates: true });
     expect(one('gh api repos/{owner}/{repo}/issues/9/comments -f body=x')).toEqual({
       kind: 'comment',
       lookup: ['9'],

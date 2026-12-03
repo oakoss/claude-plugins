@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { asked, fakeWorld, queue, say, updating, type Run, type World } from '../fixtures';
+import {
+  asked,
+  bash,
+  denied,
+  fakeWorld,
+  queue,
+  ran,
+  say,
+  updating,
+  type Run,
+  type World,
+} from '../fixtures';
 
 // GitHub's answer to THREAD_QUERY: a pullfrog thread on the user's open #109.
 const threadAnswer = (
@@ -160,6 +171,35 @@ describe('the reply tools', () => {
     expect([posts(w), resolves(w)]).toEqual([1, 0]);
     // Asked for, it is no unasked reply.
     expect(w.logs?.join('\n') ?? '').not.toContain('without asking');
+    // A reply grant stands through the replies after it, unlike a top-level comment.
+    for (const body of ['Also fixed in a5f6f70.', 'And the docs, in a5f6f70.']) {
+      expect(await replied($, { replies: [{ ...FIXED, body }] })).toContain('"outcome":"replied"');
+    }
+    expect(posts(w)).toBe(3);
+  });
+
+  test('a top-level comment spends only itself, so replies on its pull request still post', async ($, on) => {
+    const w = fakeWorld(on, { git: github109() });
+    const quote = 'reply on 109 and comment there';
+    await say($, quote);
+    await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'comment',
+      pulls: ['109'],
+      quote,
+    });
+    expect(ran(await bash($, 'gh pr comment 109 --body "@pullfrog review"'))).toBe(true);
+    const again = await bash($, 'gh pr comment 109 --body more');
+    expect(denied(again, 'the user has not asked for a comment on GitHub')).toBe(true);
+    const regrant = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'comment',
+      pulls: ['109'],
+      quote,
+    });
+    expect(JSON.stringify(regrant)).toContain('it covers only replies on review threads');
+    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
+    expect(posts(w)).toBe(1);
   });
 
   test('push and reply posts unasked on a bot thread of your own pull request, without resolving, and says so', async ($, on) => {

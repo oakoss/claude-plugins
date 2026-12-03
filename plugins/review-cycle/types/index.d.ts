@@ -92,6 +92,8 @@ export type KeptStanding = Readonly<{
   message: number;
   // A stop word since: it covers nothing until a grant covering it releases it.
   held: boolean;
+  // Its top-level comment posted: it covers replies on review threads alone.
+  commented?: true;
 }>;
 
 // What the publish gate remembers.

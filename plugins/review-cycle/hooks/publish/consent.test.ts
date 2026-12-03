@@ -360,13 +360,13 @@ describe('the steps act_on grants', () => {
     expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
   test('a refused comment hands over its step, and a grant for its pull request posts', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr comment 109 --body done');
     expect(denied(r, '"step":"comment"')).toBe(true);
-    await grant($, { step: 'comment', pulls: ['110'] }, 'reply to the review on #110');
+    await grant($, { step: 'comment', pulls: ['110'] }, 'comment on #110');
     expect(ran(await bash($, 'gh pr comment 109 --body done'))).toBe(false);
-    await grant($, { step: 'comment', pulls: ['109'] }, 'reply to the review on #109');
+    await grant($, { step: 'comment', pulls: ['109'] }, 'comment on #109');
     expect(ran(await bash($, 'gh pr comment 109 --body done'))).toBe(true);
   });
   test('a step it cannot read says why', async ($, on) => {
