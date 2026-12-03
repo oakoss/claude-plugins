@@ -509,7 +509,7 @@ export async function judgeGh(
         };
       }
       case 'comment': {
-        // A top-level comment beside a thread action still needs the offer question.
+        // A top-level comment beside a thread action still needs its own comment grant.
         if (!granted.comment && !isCore(ladder)) return refuse('comment', null, threadsOf(actions));
         break;
       }
