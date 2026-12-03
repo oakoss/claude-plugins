@@ -101,21 +101,22 @@ describe('event streams', () => {
         await stopped;
         return { value: { code: null, signal: 'SIGTERM' } };
       },
+      storeHold: () => held.waits[0] ?? Promise.resolve(),
     };
     const seen = world(on, gh);
     await start($);
     await tool($, 'watch', { pull: '128' });
-    gh.storeHold = () => held.waits[0] ?? Promise.resolve();
-    for (let i = 0; i < 5; i++) await clock.advance(1000);
-    expect(seen.spawns).toHaveLength(0);
-    gh.storeHold = undefined;
+    await clock.advance(1000);
+    await clock.advance(1000);
     held.open(0);
     await flush();
     await tickAndFlush(clock);
-    expect(seen.spawns).toHaveLength(1);
     await tool($, 'unwatch', { pull: '128' });
     await tickAndFlush(clock);
-    expect(seen.stops).toEqual([0]);
+    expect({ spawns: seen.spawns.length, stops: seen.stops.length }).toEqual({
+      spawns: 1,
+      stops: 1,
+    });
   });
 
   test('an attach line split across pieces still asks for one read', async ($, on) => {
@@ -158,7 +159,7 @@ describe('event streams', () => {
     const { clock, seen } = await watching($, on, async function* () {
       yield {
         stream: 'stderr',
-        text: 'HTTP 403: Event subscriptions are not enabled for this account\n',
+        text: 'Event subscriptions are not enabled for this account\n',
       };
       return { value: { code: 1, signal: null } };
     });

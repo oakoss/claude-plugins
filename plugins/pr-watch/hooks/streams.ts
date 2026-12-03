@@ -10,9 +10,11 @@ export const EVENT_TYPES = [
   'com.github.pull_request.state.changed.v1',
 ];
 
-// gh prints this on stderr each time the stream attaches. Nothing before an
+// gh prints a line starting so on stderr each time the stream attaches
+// (`Listening for events.`, `… on a new subscription.`). Nothing before an
 // attach is replayed, so each one asks for a read.
-export const LISTENING = 'Listening for events.';
+export const isAttachLine = (line: string): boolean =>
+  line.trimStart().startsWith('Listening for events');
 
 export function listenArgs(url: string): string[] {
   return [
@@ -99,10 +101,12 @@ export function endedOf(how: {
   if (/unknown command ["']event["'] for ["']gh["']/.test(said)) {
     return poll('this gh has no `gh event` command', 'account', ACCOUNT_RETRY_MS);
   }
-  const off = /^(?:gh: )?HTTP 403\b.*\bnot enabled for this (account|repository)\b/im.exec(said);
-  if (off) {
-    const why = `Event Streams is not enabled for this ${off[1]?.toLowerCase()}`;
-    return poll(why, off[1]?.toLowerCase() === 'account' ? 'account' : 'pull', ACCOUNT_RETRY_MS);
+  // gh 2.106.0's own wording; it names no HTTP status.
+  if (/\bsubscriptions are (?:in preview and )?not enabled for this account\b/i.test(said)) {
+    return poll('Event Streams is not enabled for this account', 'account', ACCOUNT_RETRY_MS);
+  }
+  if (/\bsubscriptions are only available on github\.com\b/i.test(said)) {
+    return poll('Event Streams works on github.com only', 'account', ACCOUNT_RETRY_MS);
   }
   if (/^(?:gh: )?HTTP 422\b/m.test(said)) {
     return poll('GitHub refused the subscription (HTTP 422)', 'pull', PULL_RETRY_MS);

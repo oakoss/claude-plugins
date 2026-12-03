@@ -48,7 +48,7 @@ import {
   eventOf,
   isRepeat,
   isStreamable,
-  LISTENING,
+  isAttachLine,
   linesOf,
   listenArgs,
   PULL_RETRY_MS,
@@ -189,8 +189,9 @@ type Spawned = HookStream<ProcessSpawnChunk, ProcessSpawnResult>;
 // `stream` is null until the spawn starts.
 type Listener = { stream: Spawned | null; isAttached: boolean };
 const listeners = new Map<string, Listener>();
-// Streams whose stop was refused, tried again each tick.
-const stopping = new Map<string, Spawned>();
+// Streams whose stop was refused, by stream, so a later listener for the same
+// pull request touches no retry of an earlier one; tried again each tick.
+const stopping = new Map<Spawned, string>();
 // With `why`, the pull request polls until `until`; without, it restarts then.
 const waits = new Map<string, { until: number; earlyExits: number; why?: string }>();
 let accountPolls: { until: number; why: string } | null = null;
@@ -785,7 +786,8 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
 
 // One `gh event listen` for the pull request, until it ends or is stopped.
 // Each event, and each attach, marks the line for a read at the next tick.
-async function listen($: $, id: string, url: string): Promise<void> {
+// `at`: the tick's time, for a failure that leaves no clock to read.
+async function listen($: $, id: string, url: string, at: number): Promise<void> {
   // Reserved before any await, so a tick that overlaps this one starts no other.
   const self: Listener = { stream: null, isAttached: false };
   listeners.set(id, self);
@@ -810,7 +812,7 @@ async function listen($: $, id: string, url: string): Promise<void> {
       buffer.rest = read.rest;
       if (pipe === 'stderr') {
         for (const line of read.lines) {
-          if (line.includes(LISTENING)) {
+          if (isAttachLine(line)) {
             self.isAttached = true;
             woken.add(id);
           } else err.lines = [...err.lines, line].slice(-3);
@@ -827,29 +829,40 @@ async function listen($: $, id: string, url: string): Promise<void> {
   } catch (error) {
     failure = errorText(error);
   }
+  // Ended on its own, so a stop retry for it has nothing left to stop.
+  if (self.stream !== null) stopping.delete(self.stream);
   if (listeners.get(id) !== self) return;
-  listeners.delete(id);
-  const now = await $.clock.now();
-  const ended = endedOf({
-    failure,
-    lines: err.rest.trim() === '' ? err.lines : [...err.lines, err.rest],
-    exit,
-    ranMs: startedAt === null ? 0 : now - startedAt,
-    isAttached: self.isAttached,
-    earlyExits: waits.get(id)?.earlyExits ?? 0,
-  });
-  if (ended.kind === 'restart') {
-    waits.set(id, { until: now + ended.after, earlyExits: ended.earlyExits });
-  } else if (ended.scope === 'account') {
-    accountPolls = { until: now + ended.after, why: ended.why };
-  } else {
-    waits.set(id, { until: now + ended.after, earlyExits: 0, why: ended.why });
+  // Read while it still holds the id, so no tick starts another meanwhile.
+  try {
+    const now = await $.clock.now();
+    if (listeners.get(id) !== self) return;
+    listeners.delete(id);
+    const ended = endedOf({
+      failure,
+      lines: err.rest.trim() === '' ? err.lines : [...err.lines, err.rest],
+      exit,
+      ranMs: startedAt === null ? 0 : now - startedAt,
+      isAttached: self.isAttached,
+      earlyExits: waits.get(id)?.earlyExits ?? 0,
+    });
+    if (ended.kind === 'restart') {
+      waits.set(id, { until: now + ended.after, earlyExits: ended.earlyExits });
+    } else if (ended.scope === 'account') {
+      accountPolls = { until: now + ended.after, why: ended.why };
+    } else {
+      waits.set(id, { until: now + ended.after, earlyExits: 0, why: ended.why });
+    }
+  } catch (error) {
+    listenFailed(id, self, at, error);
   }
 }
 
 // A listener that failed in pr-watch's own code waits as a refused one does,
-// so the next tick does not start it again.
-function listenFailed(id: string, at: number, error: unknown): void {
+// so the next tick does not start it again. `self`: the listener, when known,
+// so a newer one for the same pull request keeps its place.
+function listenFailed(id: string, self: Listener | null, at: number, error: unknown): void {
+  const holder = listeners.get(id);
+  if (holder !== undefined && holder !== self) return;
   listeners.delete(id);
   const why = `pr-watch's event listener failed: ${errorText(error)}`;
   waits.set(id, { until: at + PULL_RETRY_MS, earlyExits: 0, why });
@@ -858,12 +871,12 @@ function listenFailed(id: string, at: number, error: unknown): void {
 // Ends a listener's stream; one whose stop is refused is kept to try again.
 function stopStream($: $, id: string, stream: Spawned): void {
   void stream.return({ code: null, signal: null }).then(
-    () => stopping.delete(id),
+    () => stopping.delete(stream),
     (error) => {
-      if (!stopping.has(id)) {
+      if (!stopping.has(stream)) {
         $.ui.log(`pr-watch could not stop the event stream for ${id}: ${errorText(error)}`);
       }
-      stopping.set(id, stream);
+      stopping.set(stream, id);
     },
   );
 }
@@ -874,7 +887,7 @@ async function syncStreams($: $, list: readonly Watch[]): Promise<void> {
   const now = await $.clock.now();
   if (accountPolls !== null && now >= accountPolls.until) accountPolls = null;
   const open = new Map(list.filter((w) => isStreamable(w)).map((w) => [idOf(w), w.url]));
-  for (const [id, stream] of stopping) stopStream($, id, stream);
+  for (const [stream, id] of stopping) stopStream($, id, stream);
   for (const [id, l] of listeners) {
     if (open.has(id)) continue;
     listeners.delete(id);
@@ -884,7 +897,7 @@ async function syncStreams($: $, list: readonly Watch[]): Promise<void> {
   if (accountPolls !== null) return;
   for (const [id, url] of open) {
     if (listeners.has(id) || now < (waits.get(id)?.until ?? 0)) continue;
-    void listen($, id, url).catch((error: unknown) => listenFailed(id, now, error));
+    void listen($, id, url, now).catch((error: unknown) => listenFailed(id, null, now, error));
   }
 }
 

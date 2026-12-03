@@ -6,6 +6,7 @@ import {
   EARLY_MS,
   endedOf,
   eventOf,
+  isAttachLine,
   isRepeat,
   isStreamable,
   linesOf,
@@ -68,6 +69,15 @@ describe('isRepeat', () => {
   });
 });
 
+describe('isAttachLine', () => {
+  test('each line gh prints as it attaches, and nothing else', () => {
+    expect(isAttachLine('Listening for events.')).toBe(true);
+    expect(isAttachLine('Listening for events on a new subscription.')).toBe(true);
+    expect(isAttachLine('Reconnecting after Listening for events.')).toBe(false);
+    expect(isAttachLine('connection reset')).toBe(false);
+  });
+});
+
 describe('endedOf', () => {
   const how = {
     failure: null,
@@ -81,26 +91,20 @@ describe('endedOf', () => {
   test('no gh, or an account without access, polls every pull request', () => {
     const missing = endedOf({ ...how, failure: 'pr-watch: $.process.spawn: spawn gh ENOENT' });
     expect(missing).toMatchObject({ kind: 'poll', scope: 'account', why: 'gh was not found' });
-    const denied = endedOf({
-      ...how,
-      lines: ['HTTP 403: Event subscriptions are not enabled for this account (https://x)'],
-    });
-    expect(denied).toMatchObject({ kind: 'poll', scope: 'account' });
+    // gh 2.106.0's own strings, as its binary holds them.
+    for (const line of [
+      'Event subscriptions are not enabled for this account',
+      'event subscriptions are in preview and not enabled for this account',
+      'event subscriptions are only available on github.com',
+    ]) {
+      expect(endedOf({ ...how, lines: [line] })).toMatchObject({ kind: 'poll', scope: 'account' });
+    }
     for (const quote of ['"', "'"]) {
       const line = `unknown command ${quote}event${quote} for ${quote}gh${quote}`;
       expect(endedOf({ ...how, lines: [line] })).toMatchObject({ kind: 'poll', scope: 'account' });
     }
   });
-  test('a repository without access, or a refused subscription, polls that pull request', () => {
-    const repo = endedOf({
-      ...how,
-      lines: ['HTTP 403: Event subscriptions are not enabled for this repository'],
-    });
-    expect(repo).toMatchObject({
-      kind: 'poll',
-      scope: 'pull',
-      why: 'Event Streams is not enabled for this repository',
-    });
+  test('a refused subscription polls that pull request', () => {
     const r = endedOf({ ...how, lines: ['HTTP 422: Validation Failed (subscription limit)'] });
     expect(r).toMatchObject({ kind: 'poll', scope: 'pull' });
   });
