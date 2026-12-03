@@ -14,6 +14,7 @@ whether to merge what it opened, unless pr-watch will ask once the pull
 request is clean.
 
 fix-ci now asks before each push rather than once per message, since
-"fix CI" asks for no push and a grant covers one push. A stop-before
+"fix CI" asks for no push and a grant covers one push. On a layer of a
+gh-stack stack it asks whether to push the stack. A stop-before
 setting that pushes unasked, or a `/pr-kit:do-epic` job, still pushes
 every round without asking. Without review-cycle nothing changes.

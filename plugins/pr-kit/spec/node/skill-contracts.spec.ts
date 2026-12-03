@@ -125,11 +125,11 @@ describe('fix-ci: the push question', () => {
   test('asks in its own words and grants the push from the answer', () => {
     expectAnchors(skillText('pr-kit', 'fix-ci'), 'fix-ci push', [
       [
-        'before the first push ask the user in your own words whether to push the branch, naming it',
+        'before each push ask the user in your own words whether to push the branch, naming it, or, on a layer of a github/gh-stack stack, whether to push the stack',
         'asks',
       ],
       [
-        'call act_on with their words, verbatim, as `quote`, and step `push` with the branch',
+        'call act_on with their words, verbatim, as `quote`, and step `push` with the branch, or step `stack-push` on a stack layer',
         'grants',
       ],
       ["a grant covers one push, so ask again before a later round's", 'per push'],
@@ -808,7 +808,7 @@ describe("merge: the grant comes from the user's words", () => {
         'then ask',
       ],
       [
-        'Merging the version pull request is a release, which the user must name (`release`), whatever the setting.',
+        'Merging the version pull request is a release, which the user must name, whatever the setting: grant it as step `release` with the pull request in `pulls`.',
         'release named',
       ],
       ['a bare "yes" takes what it grants from that last line', 'question last'],
