@@ -2,6 +2,7 @@ import type { MatchedHook } from 'claude-code';
 
 import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
+import { standingFor } from './act-on-io';
 import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
 import { offerQuestion, UNLED } from './offers';
 import { publishState } from './state';
@@ -126,7 +127,8 @@ export async function onReply(
   const { prUpdates, unreadable } = await prUpdatesInForce($);
   const context = {
     // The turn's grant, so a message queued after the request keeps it.
-    asked: publishState.answer.grant.comment,
+    asked:
+      publishState.answer.grant.comment || standingFor({ gh: [{ kind: 'comment' }] }).length > 0,
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,

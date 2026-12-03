@@ -25,6 +25,7 @@ import { readOwnAliases } from './base/shell/aliases-io';
 import { baseState, HUMAN } from './base/state';
 import { gatesOf } from './base/switches';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './bash';
+import { consentStatus, onActOn, onConsentMisread, registerActOn } from './publish/act-on-io';
 import { covers, UNGRANTED } from './publish/consent';
 import { permitted } from './publish/gh-verdict';
 import { ladderOf, prUpdatesInForce } from './publish/judge';
@@ -318,6 +319,7 @@ async function onSessionStart(
     // Without the tool, offers are read from the answer's prose.
   }
   await registerReply($);
+  await registerActOn($);
   return next(e);
 }
 
@@ -360,6 +362,7 @@ async function onStatus(
   status.mayMerge = may.merge;
   status.mayRelease = may.release;
   status.commentRequested = publishState.answer.grant.comment;
+  status.consent = await consentStatus($);
   try {
     const root = await ensureRoot($);
     if (!root) return { result: 'Not in a git repository; review-cycle gates nothing here.' };
@@ -491,6 +494,8 @@ export const register: Register = (on, options) => {
     publishState.lastAnswer = '';
     // A fresh conversation may start something else, so an epic job ends here too.
     publishState.mandate = null;
+    publishState.grants = [];
+    publishState.suspended = false;
     void keep($);
     return next(e);
   });
@@ -550,6 +555,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Monitor' }, onMonitor).catch(onMonitorError);
   on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatus);
   on('tool.call', { tool: 'mcp__review-cycle__offer' }, onOffer);
+  on('tool.call', { tool: 'mcp__review-cycle__act_on' }, onActOn);
+  on('tool.call', { tool: 'mcp__review-cycle__consent_misread' }, onConsentMisread);
   on('tool.call', { tool: 'mcp__review-cycle__threads' }, onThreads);
   on('tool.call', { tool: 'mcp__review-cycle__reply' }, onReply);
 };

@@ -22,6 +22,18 @@ function source() {
     lastAnswer: 'Pushed.',
     mandate: { epic: 'cpl-7ktn' },
     pushed: [['/repo/.git\torigin/main', SHA]] as [string, string][],
+    grants: [
+      {
+        id: 'abc.1',
+        record: '1-abc.1',
+        step: 'merge' as const,
+        grant: { ...NO_GRANT, merge: true, mergeNamed: ['446'] },
+        refs: [],
+        quote: 'merge 446',
+        at: 1,
+      },
+    ],
+    suspended: true,
   };
 }
 
@@ -34,7 +46,7 @@ describe('keptPublishOf', () => {
     const k = keptPublishOf(s);
     expect(k.grant).toBe(s.answer.grant);
     expect(Object.keys(k).toSorted()).toEqual(
-      ['grant', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
+      ['grant', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed', 'suspended'].toSorted(),
     );
   });
 
@@ -45,6 +57,8 @@ describe('keptPublishOf', () => {
       lastAnswer: 'Pushed.',
       mandate: s.mandate,
       pushed: s.pushed,
+      grants: s.grants,
+      suspended: true,
     });
   });
 
@@ -66,7 +80,7 @@ describe('restoredPublishOf', () => {
     const k = { ...keptPublishOf(source()), gateOn: false, stopBefore: 'never stop' };
     expect(isKeptPublish(k)).toBe(true);
     expect(Object.keys(restoredPublishOf(k)).toSorted()).toEqual(
-      ['answer', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
+      ['answer', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed', 'suspended'].toSorted(),
     );
   });
 
@@ -99,6 +113,12 @@ describe('isKeptPublish', () => {
     // A record whose lists are missing or hold null is refused, not thrown on.
     ['a record without pushed', (k) => delete k.pushed],
     ['pushed holding null', (k) => (k.pushed = [null])],
+    ['no standing grants', (k) => delete k.grants],
+    ['a standing grant with an unknown step', (k) => (k.grants[0].step = 'force')],
+    ['a standing grant whose grant is missing a field', (k) => delete k.grants[0].grant.pr],
+    ['a standing grant without its refs', (k) => delete k.grants[0].refs],
+    ['a standing grant with a time that is a string', (k) => (k.grants[0].at = '1')],
+    ['a suspension that is a string', (k) => (k.suspended = 'yes')],
   ];
 
   test.each(broken)('refuses %s', (_, mutate) => {
@@ -127,7 +147,14 @@ describe('isKeptPublish', () => {
 describe('offKeptPublish', () => {
   test('drops what an answer while off settles', () => {
     const off = offKeptPublish(keptPublishOf(source()));
-    expect(off).toMatchObject({ ...UNGRANTED, lastAnswer: '', mandate: null, messages: 3 });
+    expect(off).toMatchObject({
+      ...UNGRANTED,
+      lastAnswer: '',
+      mandate: null,
+      messages: 3,
+      grants: [],
+      suspended: false,
+    });
     expect(isKeptPublish(roundTrip(off))).toBe(true);
   });
 });

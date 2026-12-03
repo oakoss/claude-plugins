@@ -155,7 +155,7 @@ const GUESSES = [
   'repository',
 ];
 
-function checked(input: unknown): Checked {
+export function offerOf(input: unknown): Checked {
   if (typeof input !== 'object' || input === null) return { error: 'expected an object' };
   const o = input as Record<string, unknown>;
   const step = o.step;
@@ -261,6 +261,6 @@ function checked(input: unknown): Checked {
 }
 
 export function offerQuestion(input: unknown): { question: string } | { error: string } {
-  const c = checked(input);
+  const c = offerOf(input);
   return 'error' in c ? c : { question: phraseOffer(c.offer) };
 }

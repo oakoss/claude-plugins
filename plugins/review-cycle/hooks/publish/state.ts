@@ -8,6 +8,7 @@ import type { RestoredPublish } from './kept';
 import type { StopBefore } from './ladder';
 import type { PrUpdates } from './pr-updates';
 import type { Consent } from './reading';
+import type { StandingGrant } from './standing';
 
 export type PublishState = {
   // What the user's latest message settled: a fresh message replaces it, a
@@ -30,6 +31,8 @@ export type PublishState = {
   // `<git common dir>\t<remote>/<branch>` and the commit this agent last
   // pushed there, newest last: what gh-stack's leased push may overwrite.
   pushed: [string, string][];
+  grants: StandingGrant[];
+  suspended: boolean;
 };
 
 export const publishState: PublishState = {
@@ -43,6 +46,8 @@ export const publishState: PublishState = {
   unaskedNotice: false,
   mandate: null,
   pushed: [],
+  grants: [],
+  suspended: false,
 };
 
 // Each kept field matches the gate's own type exactly, so a field added to one
@@ -57,6 +62,7 @@ type Unkept =
 const _keptFields: Equal<Exclude<keyof PublishState, Unkept> | 'grant', keyof KeptPublish> = true;
 const _keptGrant: Equal<Consent['grant'], KeptPublish['grant']> = true;
 const _keptMandate: Equal<Mandate | null, KeptPublish['mandate']> = true;
+const _keptStanding: Equal<StandingGrant, KeptPublish['grants'][number]> = true;
 // recall's Pick<PublishState, keyof RestoredPublish> annotation is what
 // type-checks the values it assigns; this keeps it from reaching state that is
 // never kept.

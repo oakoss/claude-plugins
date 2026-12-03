@@ -1,6 +1,7 @@
 import type { KeptPublish } from '../../types';
 import { EPIC_ID, isGrant, UNGRANTED } from './consent';
 import type { Consent } from './reading';
+import { isStandingGrant } from './standing';
 
 // A SHA-1 or SHA-256 object name.
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -16,6 +17,8 @@ export function keptPublishOf(s: KeptPublishSource): KeptPublish {
     lastAnswer: s.lastAnswer,
     mandate: s.mandate,
     pushed: s.pushed,
+    grants: s.grants,
+    suspended: s.suspended,
   };
 }
 
@@ -35,6 +38,8 @@ export function restoredPublishOf(k: KeptPublish): RestoredPublish {
     lastAnswer: k.lastAnswer,
     mandate: k.mandate,
     pushed: k.pushed,
+    grants: k.grants,
+    suspended: k.suspended,
   } satisfies Record<keyof RestoredPublish, unknown>;
 }
 
@@ -43,7 +48,7 @@ const isRecord = (x: unknown): x is Record<string, unknown> =>
 
 // While off, a question is answered unseen.
 export function offKeptPublish(k: KeptPublish): KeptPublish {
-  return { ...k, ...UNGRANTED, lastAnswer: '', mandate: null };
+  return { ...k, ...UNGRANTED, lastAnswer: '', mandate: null, grants: [], suspended: false };
 }
 
 // Every field the gate reads, element by element, so taking a record back
@@ -59,6 +64,9 @@ export function isKeptPublish(k: unknown): k is KeptPublish {
       (isRecord(k.mandate) &&
         typeof k.mandate.epic === 'string' &&
         EPIC_ID.test(k.mandate.epic))) &&
+    Array.isArray(k.grants) &&
+    k.grants.every((g) => isStandingGrant(g)) &&
+    typeof k.suspended === 'boolean' &&
     Array.isArray(k.pushed) &&
     k.pushed.every(
       (x) =>

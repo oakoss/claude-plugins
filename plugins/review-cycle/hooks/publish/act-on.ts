@@ -1,0 +1,301 @@
+// What act_on may grant: the agent quotes the user's latest message, names
+// the step, and the quote is checked against that message and the question it
+// answered. Pure; act-on-io.ts reads the message and the branch.
+
+import { combine, NO_GRANT, type Grant } from './consent';
+import type { Offer, OfferStep } from './offers';
+
+export const normal = (text: string): string =>
+  text.replaceAll(/[‘’]/g, "'").replaceAll(/\s+/g, ' ').trim();
+
+const word = (source: string): RegExp =>
+  new RegExp(String.raw`(?<![\w'])(?:${source})(?![\w'])`, 'i');
+
+type Needed = readonly [label: string, pattern: RegExp];
+const PUSH_WORDS = 'push(?:es|ed|ing)?|ship(?:s|ped|ping)?';
+const PR_WORDS = 'ship(?:s|ped|ping)?|prs?|pull requests?';
+const SUBMIT_WORDS = 'submit(?:s|ted|ting)?';
+const PUSH: Needed = ['push', word(PUSH_WORDS)];
+const PR: Needed = ['pull request', word(PR_WORDS)];
+const MERGE: Needed = ['merge', word('merg(?:e|es|ed|ing)')];
+const RELEASE: Needed = ['release', word('releas(?:e|es|ed|ing)|publish(?:es|ed|ing)?')];
+const APPROVE: Needed = ['approve', word('approv(?:e|es|ed|ing)')];
+const COMMENT: Needed = [
+  'reply',
+  word(
+    'repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|comment(?:s|ed|ing)?|resolv(?:e|es|ed|ing)',
+  ),
+];
+const FORCE: Needed = ['force', word('forc(?:e|es|ed|ing)')];
+const BARE: Needed = ['without a lease', word('without (?:a )?lease|bare')];
+const DELETE: Needed = ['delete', word('delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)')];
+const SUBMIT_PUSH: Needed = ['push', word(`${PUSH_WORDS}|${SUBMIT_WORDS}`)];
+const SUBMIT_PR: Needed = ['pull request', word(`${PR_WORDS}|${SUBMIT_WORDS}`)];
+
+// The words each step needs in the quote or the question it answered. A hard
+// step cannot be undone, so its own word is always among them.
+const STEP_WORDS: Readonly<Record<OfferStep, { words: readonly Needed[]; hard?: true }>> = {
+  merge: { words: [MERGE] },
+  stack: { words: [MERGE] },
+  release: { words: [RELEASE], hard: true },
+  'merge-release': { words: [MERGE, RELEASE], hard: true },
+  push: { words: [PUSH] },
+  'push-tag': { words: [PUSH] },
+  'push-pr': { words: [PUSH, PR] },
+  pr: { words: [PR] },
+  'stack-push': { words: [PUSH] },
+  'stack-submit': { words: [SUBMIT_PUSH, SUBMIT_PR] },
+  'force-push': { words: [FORCE], hard: true },
+  'force-push-bare': { words: [FORCE, BARE], hard: true },
+  'force-push-tag': { words: [FORCE, BARE], hard: true },
+  delete: { words: [DELETE], hard: true },
+  approve: { words: [APPROVE] },
+  comment: { words: [COMMENT] },
+};
+
+export const isHard = (step: OfferStep): boolean => STEP_WORDS[step].hard === true;
+
+// Standalone, so "nowhere" or "holder" stops nothing.
+const STOP = word("wait|stop|don't|dont|do not|hold|cancel|abort|no");
+
+// The stop word a message holds, which suspends the standing grants.
+export function stopWordIn(text: string): string | null {
+  return STOP.exec(normal(text))?.[0] ?? null;
+}
+
+const pullName = (p: string): string => {
+  const at = p.lastIndexOf('#');
+  return at === -1
+    ? String(Number(p))
+    : `${p.slice(0, at).toLowerCase()}#${Number(p.slice(at + 1))}`;
+};
+
+const releasing = (versions: readonly string[]): Partial<Grant> =>
+  versions.length === 0
+    ? { release: true }
+    : {
+        release: true,
+        releaseNamed: versions,
+        push: 'push',
+        pushNamed: versions.map((v) => `tag:${v}`),
+      };
+
+function partOf(o: Offer): Partial<Grant> {
+  switch (o.step) {
+    case 'merge': {
+      return { merge: true, mergeNamed: o.pulls.map((p) => pullName(p)) };
+    }
+    case 'release': {
+      return o.versions === undefined
+        ? { merge: true, mergeNamed: [pullName(o.pull)], release: true }
+        : releasing(o.versions);
+    }
+    case 'merge-release': {
+      return { merge: true, mergeNamed: [pullName(o.pull)], release: true };
+    }
+    case 'approve': {
+      return { approve: true };
+    }
+    case 'comment': {
+      return { comment: true };
+    }
+    case 'stack': {
+      return { mergeStack: [o.upTo === undefined ? 'stack' : `upto:${pullName(o.upTo)}`] };
+    }
+    case 'push': {
+      return { push: 'push', pushNamed: [o.branch.toLowerCase()] };
+    }
+    case 'force-push': {
+      return { push: 'lease', pushNamed: [o.branch.toLowerCase()] };
+    }
+    case 'force-push-bare': {
+      return { push: 'bare', pushNamed: [o.branch.toLowerCase()] };
+    }
+    case 'push-pr': {
+      return { push: 'push', pushNamed: [o.branch.toLowerCase()], pr: true };
+    }
+    case 'delete': {
+      return { push: 'push' };
+    }
+    case 'push-tag': {
+      return { push: 'push', pushNamed: [`tag:${o.tag}`] };
+    }
+    case 'force-push-tag': {
+      return { push: 'bare', pushNamed: [`tag:${o.tag}`] };
+    }
+    case 'pr': {
+      return { pr: true };
+    }
+    case 'stack-push': {
+      return { push: 'lease' };
+    }
+    case 'stack-submit': {
+      return { push: 'lease', pr: true };
+    }
+  }
+}
+
+// What the step grants: the grant a yes to its offered question gives (pinned
+// in act-on.spec.ts).
+export const grantFor = (o: Offer): Grant => combine(NO_GRANT, { ...NO_GRANT, ...partOf(o) });
+
+// The refs a granted push may update, checked when it runs; a gh-stack push
+// names none, since gh-stack picks its branches.
+export function refsFor(o: Offer): string[] {
+  switch (o.step) {
+    case 'push':
+    case 'force-push':
+    case 'force-push-bare':
+    case 'push-pr':
+    case 'delete': {
+      return [`refs/heads/${o.branch}`];
+    }
+    case 'push-tag':
+    case 'force-push-tag': {
+      return [`refs/tags/${o.tag}`];
+    }
+    case 'release': {
+      return (o.versions ?? []).map((v) => `refs/tags/${v}`);
+    }
+    default: {
+      return [];
+    }
+  }
+}
+
+type Target = { text: string; pattern: RegExp };
+
+const pull = (p: string): Target => {
+  const n = p.slice(p.lastIndexOf('#') + 1);
+  return { text: `#${n}`, pattern: new RegExp(String.raw`(?<![\w.])#?${n}(?!\w)`) };
+};
+
+const name = (s: string): Target => ({
+  text: s,
+  pattern: new RegExp(
+    String.raw`(?<![\w./@-])${s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?![\w/@-]|\.\w)`,
+    'i',
+  ),
+});
+
+// What the step names that the user must have named too.
+function targetsOf(o: Offer): Target[] {
+  switch (o.step) {
+    case 'merge': {
+      return o.pulls.map((p) => pull(p));
+    }
+    case 'release': {
+      return o.versions === undefined ? [pull(o.pull)] : o.versions.map((v) => name(v));
+    }
+    case 'merge-release':
+    case 'approve':
+    case 'comment': {
+      return [pull(o.pull)];
+    }
+    case 'stack': {
+      return o.upTo === undefined ? [] : [pull(o.upTo)];
+    }
+    case 'push-tag':
+    case 'force-push-tag': {
+      return [name(o.tag)];
+    }
+    case 'push':
+    case 'force-push':
+    case 'force-push-bare':
+    case 'push-pr':
+    case 'delete': {
+      return [name(o.branch)];
+    }
+    case 'pr':
+    case 'stack-push':
+    case 'stack-submit': {
+      return [];
+    }
+  }
+}
+
+// Steps whose branch may go unnamed when it is the one checked out and not a
+// default branch: the user's "push it" or "ship it" means that one.
+const IMPLICIT: ReadonlySet<OfferStep> = new Set(['push', 'force-push', 'push-pr']);
+
+// The question a message answered: the last line of the answer before it.
+export const questionOf = (before: string): string =>
+  normal(
+    before
+      .trimEnd()
+      .split(/\r?\n/)
+      .findLast((line) => line.trim() !== '') ?? '',
+  );
+
+const edge = (c: string | undefined): boolean => c === undefined || !/\w/.test(c);
+
+// Where in `text` the quote stands, whole words at each end, or -1.
+function quotedAt(text: string, quote: string): number {
+  for (let i = text.indexOf(quote); i !== -1; i = text.indexOf(quote, i + 1)) {
+    const opens = !/\w/.test(quote[0] ?? '') || edge(text[i - 1]);
+    const closes = !/\w/.test(quote.at(-1) ?? '') || edge(text[i + quote.length]);
+    if (opens && closes) return i;
+  }
+  return -1;
+}
+
+export type Said = { text: string; before: string };
+// The checked-out branch, null when there is none or it could not be read,
+// and the names a default branch goes by here.
+export type Branches = { current: string | null; defaults: readonly string[] };
+
+// Whether the quote stands in the latest message, or why not.
+export function quoteRefusal(quote: string, said: Said): string | null {
+  const q = normal(quote);
+  if (!/\w/.test(q)) return 'the quote is empty; quote the words of the user that ask for it';
+  if (normal(said.text) === '') return 'there is no message from the user in this session to quote';
+  if (quotedAt(normal(said.text), q) === -1) {
+    return `"${q}" is not in the user's latest message, word for word; quote it from that message alone, and not from a paste or an earlier message`;
+  }
+  return null;
+}
+
+// Why the quote does not grant the step, or null when it does.
+export function actOnRefusal(
+  o: Offer,
+  quote: string,
+  said: Said,
+  branches: Branches,
+): string | null {
+  const quoted = quoteRefusal(quote, said);
+  if (quoted !== null) return quoted;
+  const q = normal(quote);
+  const stop = stopWordIn(q);
+  if (stop !== null) {
+    return `the quote holds "${stop}"; if the user is stopping, call act_on with cancel, and otherwise quote only the words that ask for the step`;
+  }
+  const question = questionOf(said.before);
+  const { words, hard } = STEP_WORDS[o.step];
+  const unsaid = words.filter(([, w]) => !w.test(q) && !w.test(question)).map(([label]) => label);
+  if (unsaid.length > 0) {
+    const where = question === '' ? 'the quote' : 'the quote or the question it answered';
+    return hard
+      ? `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"`
+      : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")`;
+  }
+  const targets = targetsOf(o);
+  const inQuote = targets.filter((t) => t.pattern.test(q));
+  if (inQuote.length > 0 && inQuote.length < targets.length) {
+    const missing = targets.filter((t) => !inQuote.includes(t)).map((t) => t.text);
+    return `the quote names some of what the step does and not ${missing.join(', ')}; act on each separately, quoting what names it`;
+  }
+  if (
+    inQuote.length === 0 &&
+    targets.length > 0 &&
+    !targets.every((t) => t.pattern.test(question))
+  ) {
+    if (!IMPLICIT.has(o.step) || !('branch' in o)) {
+      return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one`;
+    }
+    const { current, defaults } = branches;
+    if (current === null || current !== o.branch || defaults.includes(current)) {
+      return `the user did not name \`${o.branch}\`, and only the branch checked out, when it is not a default branch, goes unnamed; ask them`;
+    }
+  }
+  return null;
+}

@@ -593,17 +593,26 @@ export function keptRecord(over: Record<string, unknown>) {
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-1' } as const;
+const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-2' } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.
 export function keptHalves(record: any): { gate: unknown; publish: unknown } {
   if (typeof record !== 'object' || record === null) return { gate: record, publish: record };
-  const { message, messages, lastAnswer, mandate, pushed, ...review } = record;
+  const {
+    message,
+    messages,
+    lastAnswer,
+    mandate,
+    pushed,
+    grants = [],
+    suspended = false,
+    ...review
+  } = record;
   const { grant, ...turn } = message ?? {};
   return {
     gate: { ...review, turn: message === undefined ? undefined : turn },
-    publish: { grant, messages, lastAnswer, mandate, pushed },
+    publish: { grant, messages, lastAnswer, mandate, pushed, grants, suspended },
   };
 }
 

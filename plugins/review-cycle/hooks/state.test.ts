@@ -45,7 +45,7 @@ describe('a reload of the module', () => {
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
-    expect(published?.shape).toBe('publish-1');
+    expect(published?.shape).toBe('publish-2');
     expect(published?.value.grant).toMatchObject({ push: 'push' });
     expect(published?.value.mandate).toBeNull();
     await $.prompt.submit({

@@ -62,10 +62,41 @@ export type KeptReview = {
   reviewing: string | null;
 };
 
+// A grant act_on gave, as standing.ts's StandingGrant.
+export type KeptStanding = Readonly<{
+  id: string;
+  record: string;
+  step:
+    | 'merge'
+    | 'release'
+    | 'push'
+    | 'force-push'
+    | 'pr'
+    | 'push-pr'
+    | 'approve'
+    | 'stack'
+    | 'comment'
+    | 'delete'
+    | 'force-push-bare'
+    | 'stack-push'
+    | 'stack-submit'
+    | 'merge-release'
+    | 'push-tag'
+    | 'force-push-tag';
+  grant: KeptGrant;
+  refs: readonly string[];
+  quote: string;
+  at: number;
+}>;
+
 // What the publish gate remembers.
 export type KeptPublish = {
   // What the latest message granted, until the next message or the session ends.
   grant: KeptGrant;
+  // What act_on granted, until it has run, is taken back, or the session ends.
+  grants: KeptStanding[];
+  // A message with a stop word holds every standing grant until act_on quotes it.
+  suspended: boolean;
   messages: number;
   lastAnswer: string;
   // The epic a typed /pr-kit:do-epic started a job on, until the next turn.

@@ -1,6 +1,7 @@
 import type { HookFor, MatchedHook } from 'claude-code';
 
 import type { $, Input, NextOf, Output } from '../base/engine';
+import { stopWordIn } from './act-on';
 import { mandateAfter } from './exact';
 import { offerQuestion, UNLED } from './offers';
 import { consentOf, ownWords } from './reading';
@@ -26,11 +27,22 @@ export function heardPrompt(e: PromptEvent): { e: PromptEvent; typed: string; be
   const before = publishState.lastAnswer;
   publishState.said = { text: typed, before, origin: e.origin.kind };
   publishState.mandate = mandateAfter(publishState.mandate, e.command, e.turnId === undefined);
+  const notes: string[] = [];
   if (e.command?.name === 'pr-kit:do-epic' && publishState.mandate === null) {
-    const note = `review-cycle: /pr-kit:do-epic was typed with ${JSON.stringify(e.command.args.trim())}, which is not an epic id, so no job started and pushes and pull requests follow the stop-before setting. Tell the user.`;
-    return { e: { ...e, context: [...(e.context ?? []), note] }, typed, before };
+    notes.push(
+      `review-cycle: /pr-kit:do-epic was typed with ${JSON.stringify(e.command.args.trim())}, which is not an epic id, so no job started and pushes and pull requests follow the stop-before setting. Tell the user.`,
+    );
   }
-  return { e, typed, before };
+  const stop = publishState.grants.length > 0 ? stopWordIn(typed) : null;
+  if (stop !== null) {
+    publishState.suspended = true;
+    const held = publishState.grants.map((g) => `${g.step} on "${g.quote}"`).join('; ');
+    notes.push(
+      `review-cycle: the user's message says "${stop}", so the standing grants (${held}) are held until you quote this message with mcp__review-cycle__act_on: with cancel: true if they are stopping, or with the step they ask for.`,
+    );
+  }
+  if (notes.length === 0) return { e, typed, before };
+  return { e: { ...e, context: [...(e.context ?? []), ...notes] }, typed, before };
 }
 
 // A fresh message replaces what the last one granted; a prompt queued into a
