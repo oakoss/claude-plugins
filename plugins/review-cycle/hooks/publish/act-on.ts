@@ -287,8 +287,10 @@ function inQuestion(text: string, quote: string, at: number): boolean {
   const start = before === undefined ? 0 : before.index + before[0].length;
   const words = quote.replace(/[.!?;]+["'”)\]]*$/, '');
   const after = new RegExp(BOUNDARY, 'g');
-  after.lastIndex = at + words.length;
-  const end = after.exec(text);
+  after.lastIndex = at;
+  // A newline inside the quote does not end its sentence; a mark inside it does.
+  let end = after.exec(text);
+  while (end?.[0] === '\n' && end.index < at + words.length) end = after.exec(text);
   if (end === null || !end[0].includes('?')) return false;
   const sentence = text.slice(start, end.index).replaceAll('\n', ' ').trim();
   if (REQUESTING.test(sentence)) return false;

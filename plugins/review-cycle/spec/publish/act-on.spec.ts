@@ -212,6 +212,7 @@ describe('actOnRefusal refuses', () => {
     [MERGE, 'merge 446', 'merge 446 — sound good?'],
     [MERGE, 'merge 446', 'should we merge\n446?'],
     [MERGE, 'merge 446', 'should we merge \n 446?'],
+    [MERGE, 'should we merge 446? yes', 'should we merge 446? yes'],
   ])('a question that asks, not requests: %j from %j', (input, quote, text) => {
     expect(refusal(input, quote, text)).toBe(
       'that is a question, not a request: answer it, then ask',
