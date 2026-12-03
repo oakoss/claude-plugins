@@ -1,5 +1,5 @@
-// exact.ts reads a question under such a line as conditional, and a yes to it as no yes.
-export const UNLED = "with no line above it ending in ':' or ','";
+// The steps act_on grants, the inputs it takes for each, and how a refusal
+// tells the agent to ask the user and grant the step from their answer.
 
 export const OFFER_STEPS = [
   'merge',
@@ -25,21 +25,10 @@ const PULL = /^(?:(?!-)[\w.-]*[a-z\d][\w.-]*\/(?!-)[\w.-]*[a-z\d][\w.-]*#)?[1-9]
 const BRANCH = /^(?!-)[\w./-]+$/;
 const REMOTE = /^(?!-|\.{1,2}$)[\w.-]+$/;
 const VERSION = /^(?!-)[\w.@/+-]+$/;
-const METHODS = { merge: 'Merge', squash: 'Squash-merge', rebase: 'Rebase-merge' } as const;
+const METHODS = { merge: 'merge', squash: 'squash-merge', rebase: 'rebase-merge' } as const;
 type Method = keyof typeof METHODS;
 
-// A repository the reader takes as `owner/name#n` (exact.ts QUALIFIED): each
-// part opens with a letter or digit. Any other is named by its URL.
-const SHORT = /^[a-z\d][\w.-]*\/[a-z\d][\w.-]*$/i;
-export const namedShort = (repo: string): boolean => SHORT.test(repo);
-
-// A pull request as the gate reads it: #316, owner/name#53, or its URL.
-function ref(pull: string): string {
-  const at = pull.lastIndexOf('#');
-  if (at === -1) return `#${pull}`;
-  const repo = pull.slice(0, at);
-  return namedShort(repo) ? pull : `https://github.com/${repo}/pull/${pull.slice(at + 1)}`;
-}
+const ref = (pull: string): string => (pull.includes('#') ? pull : `#${pull}`);
 const listed = (named: readonly string[]): string =>
   named.length === 1 ? (named[0] ?? '') : `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`;
 const refs = (pulls: readonly string[]): string => listed(pulls.map((p) => ref(p)));
@@ -55,83 +44,120 @@ export type Offer =
   | { step: 'stack'; upTo?: string }
   | ({ step: 'push' | 'force-push' | 'force-push-bare' | 'push-pr' | 'delete' } & Pushed);
 
-// Each question is one exact.ts QUESTIONS reads a yes to (pinned in offers.spec.ts).
+// What the step does, for the agent's question and act_on's line on screen.
 export function phraseOffer(o: Offer): string {
   const remote = 'remote' in o ? (o.remote ?? 'origin') : 'origin';
   switch (o.step) {
     case 'merge': {
-      return `${METHODS[o.method ?? 'merge']} ${refs(o.pulls)}?`;
+      return `${METHODS[o.method ?? 'merge']} ${refs(o.pulls)}`;
     }
     case 'release': {
-      if (o.versions === undefined) return `Release ${ref(o.pull)}?`;
-      return `Release ${listed(o.versions.map((v) => `\`${v}\``))}?`;
+      if (o.versions === undefined) return `release ${ref(o.pull)}`;
+      return `release ${listed(o.versions.map((v) => `\`${v}\``))}`;
     }
     case 'push-tag': {
-      return pushTagQuestion(o.tag);
+      return `push the \`${o.tag}\` tag`;
     }
     case 'force-push-tag': {
-      return forceTagQuestion(o.tag);
+      return `force-push the \`${o.tag}\` tag without a lease`;
     }
     case 'merge-release': {
-      return `Merge and release ${ref(o.pull)}?`;
+      return `merge and release ${ref(o.pull)}`;
     }
     case 'approve': {
-      return `Approve ${ref(o.pull)}?`;
+      return `approve ${ref(o.pull)}`;
     }
     case 'comment': {
-      return `Reply to the review on ${ref(o.pull)}?`;
+      return `reply to the review on ${ref(o.pull)}`;
     }
     case 'stack': {
-      return o.upTo === undefined ? 'Merge the stack?' : `Merge up to ${ref(o.upTo)}?`;
+      return o.upTo === undefined ? 'merge the stack' : `merge up to ${ref(o.upTo)}`;
     }
     case 'push': {
-      return `Push \`${o.branch}\` to \`${remote}\`?`;
+      return `push \`${o.branch}\` to \`${remote}\``;
     }
     case 'force-push': {
-      return `Force-push \`${o.branch}\` to \`${remote}\` with a lease?`;
+      return `force-push \`${o.branch}\` to \`${remote}\` with a lease`;
     }
     case 'force-push-bare': {
-      return `Force-push \`${o.branch}\` to \`${remote}\` without a lease?`;
+      return `force-push \`${o.branch}\` to \`${remote}\` without a lease`;
     }
     case 'push-pr': {
-      return `Push \`${o.branch}\` to \`${remote}\` and open a pull request?`;
+      return `push \`${o.branch}\` to \`${remote}\` and open a pull request`;
     }
     case 'delete': {
-      return `Delete \`${o.branch}\` from \`${remote}\`?`;
+      return `delete \`${o.branch}\` from \`${remote}\``;
     }
     case 'pr': {
-      return 'Open a pull request?';
+      return 'open a pull request';
     }
     case 'stack-push': {
-      return 'Force-push the stack with a lease?';
+      return 'force-push the stack with a lease';
     }
     case 'stack-submit': {
-      return 'Force-push the stack with a lease and open its pull requests?';
+      return 'force-push the stack with a lease and open its pull requests';
     }
   }
 }
 
-export type PushTarget = { branch: string; tag?: never } | { tag: string; branch?: never };
-
-// The one question a push refusal asks, naming every ref of the push that asks
-// and the force it needs (push-verdict.ts): a yes replaces the last one's
-// grant, so asking for them apart would never cover the push.
-export function pushQuestion(
-  targets: readonly [PushTarget, ...PushTarget[]],
-  level: 'push' | 'lease' | 'bare',
-): string {
-  const [only] = targets;
-  if (level === 'push' && targets.length === 1 && 'branch' in only) {
-    return `Push to \`${only.branch}\`?`;
+// The step as act_on takes it.
+export function inputOf(o: Offer): Record<string, unknown> {
+  switch (o.step) {
+    case 'merge': {
+      return { step: o.step, pulls: o.pulls, ...(o.method && { method: o.method }) };
+    }
+    case 'release': {
+      return o.versions === undefined
+        ? { step: o.step, pulls: [o.pull] }
+        : { step: o.step, versions: o.versions };
+    }
+    case 'merge-release':
+    case 'approve':
+    case 'comment': {
+      return { step: o.step, pulls: [o.pull] };
+    }
+    case 'stack': {
+      return o.upTo === undefined ? { step: o.step } : { step: o.step, pulls: [o.upTo] };
+    }
+    case 'push-tag':
+    case 'force-push-tag': {
+      return { step: o.step, version: o.tag };
+    }
+    case 'push':
+    case 'force-push':
+    case 'force-push-bare':
+    case 'push-pr':
+    case 'delete': {
+      return { step: o.step, branch: o.branch, ...(o.remote && { remote: o.remote }) };
+    }
+    case 'pr':
+    case 'stack-push':
+    case 'stack-submit': {
+      return { step: o.step };
+    }
   }
-  const names = listed(
-    targets.map((t) => ('tag' in t ? `the \`${t.tag}\` tag` : `\`${t.branch}\``)),
-  );
-  if (level === 'push') return `Push ${names}?`;
-  return `Force-push ${names} ${level === 'lease' ? 'with' : 'without'} a lease?`;
 }
-export const pushTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'push');
-export const forceTagQuestion = (tag: string): string => pushQuestion([{ tag }], 'bare');
+
+// How a refusal asks: a request already in the user's latest message grants
+// now; otherwise the agent asks in its own words, ends its turn, and grants
+// from the answer. `sample`: the step carries stand-in names for the agent to
+// replace. Several steps each need their own command, since one standing
+// grant judges a command whole.
+export function askUser(offers: readonly Offer[], shown: string, sample = false): string {
+  const [first] = offers;
+  if (first === undefined) return `The command: ${shown}`;
+  const real = sample
+    ? ', with the real pull request, branch or version in place of the example'
+    : '';
+  const call = (o: Offer, when = '') =>
+    `call mcp__review-cycle__act_on ${when}with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real}`;
+  if (offers.length === 1) {
+    const what = phraseOffer(first);
+    return `when the user's latest message already asks to ${what}, ${call(first, 'now ')}, then run the command again; otherwise stop, ask the user in your own words whether to ${what}, and end your turn, and when they answer, call act_on so. act_on says what their words do not cover. The command: ${shown}`;
+  }
+  const each = offers.map((o) => `${phraseOffer(o)} (${call(o)})`).join('; ');
+  return `run it as one command for each of these, and grant each with act_on, now when the user's latest message already asks for it, otherwise once they answer, after you stop, ask them in your own words, and end your turn: ${each}. The command: ${shown}`;
+}
 
 type Checked = { offer: Offer } | { error: string };
 
@@ -155,7 +181,7 @@ const GUESSES = [
   'repository',
 ];
 
-function checked(input: unknown): Checked {
+export function offerOf(input: unknown): Checked {
   if (typeof input !== 'object' || input === null) return { error: 'expected an object' };
   const o = input as Record<string, unknown>;
   const step = o.step;
@@ -258,9 +284,4 @@ function checked(input: unknown): Checked {
       return { offer: { step: s } };
     }
   }
-}
-
-export function offerQuestion(input: unknown): { question: string } | { error: string } {
-  const c = checked(input);
-  return 'error' in c ? c : { question: phraseOffer(c.offer) };
 }

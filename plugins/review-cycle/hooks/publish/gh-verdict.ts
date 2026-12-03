@@ -6,21 +6,21 @@ import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
-import { covers, type Grant, type NamedStep, type UnreadOffer } from './consent';
+import { covers, type Grant, type NamedStep } from './consent';
 import { asks, isCore, type Ladder, type Step } from './ladder';
-import { namedShort, phraseOffer, UNLED, type Offer } from './offers';
+import { askUser, type Offer } from './offers';
 import {
   askingReason,
   coveredRefusal,
-  offerThem,
+  handOver,
   pushOutcome,
   refusedTail,
-  unnamedTail,
   unnamedTarget,
   type Needed,
   type Needs,
   type Unnamed,
 } from './push-verdict';
+import { mergedPull, pullKey } from './standing';
 
 // `unreadable` names the settings file that could not be read, and why.
 // `retired` names a retired rung the setting in force was read from.
@@ -108,20 +108,12 @@ export function permitted(granted: Grant, ladder: Ladder): Allowed {
   };
 }
 
-// Names the step for the agent to fill in; `sample` is that step with stand-in names.
-export function askThem(sample: Offer, shown: string): string {
-  return `stop and end your reply with the question mcp__review-cycle__offer gives for step ${sample.step}, word for word and alone in its last paragraph, ${UNLED}, such as "${phraseOffer(sample)}", then end your turn; their answer decides. Without that tool, ask in the example's form, naming the real pull request, branch or version. The command: ${shown}`;
-}
+// `sample` is the step with stand-in names for the agent to replace.
+export const askThem = (sample: Offer, shown: string): string => askUser([sample], shown, true);
 
-const askFor = (offer: Offer, shown: string): string => offerThem(phraseOffer(offer), shown);
-// A repository `owner/name#n` cannot name is asked for by its link, which
-// names a pull request on github.com alone.
-function askMerge(t: Pick<Target, 'number' | 'repo' | 'home' | 'github'>, shown: string): string {
-  if (!t.home && !t.github && !namedShort(t.repo)) {
-    return `give the user the command to run themselves: no question can name a pull request in ${t.repo} on this host. The command: ${shown}`;
-  }
-  return askFor({ step: 'merge', pulls: [t.home ? t.number : `${t.repo}#${t.number}`] }, shown);
-}
+const askFor = (offer: Offer, shown: string): string => askUser([offer], shown);
+const askMerge = (t: Pick<Target, 'number' | 'repo' | 'home'>, shown: string): string =>
+  askFor({ step: 'merge', pulls: [t.home ? t.number : `${t.repo}#${t.number}`] }, shown);
 
 const STEP_NAME: Record<NamedStep, string> = {
   push: 'a push',
@@ -132,38 +124,23 @@ const STEP_NAME: Record<NamedStep, string> = {
   comment: 'a comment on GitHub',
 };
 
-// Why a reply granted nothing, when the refused step is one its offer named;
-// merging the version pull request is the release a merge offer covers.
-function unreadFor(unread: UnreadOffer | null, step: NamedStep): string | null {
-  if (unread === null) return null;
-  const named =
-    unread.steps.includes(step) || (step === 'release' && unread.steps.includes('merge'));
-  return named ? unread.why : null;
-}
-
 export const ASKED_FOR: Record<Step | 'comment', string> = STEP_NAME;
 
-// Why the user's latest message does not cover the step, the setting
-// included when its files could not be read.
-export function notAsked(
-  step: Step | 'comment',
-  ladder: InForce,
-  offered: UnreadOffer | null = null,
-): string {
-  const unread = unreadFor(offered, step);
-  const offer = unread === null ? '' : ` (${unread})`;
-  const why = `the user's latest message doesn't ask for ${ASKED_FOR[step]}${offer}`;
+// Why no grant covers the step, the setting included when its files could
+// not be read.
+export function notAsked(step: Step | 'comment', ladder: InForce): string {
+  const why = `the user has not asked for ${ASKED_FOR[step]}`;
   return ladder.unreadable === undefined
     ? why
     : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
 }
 
-function prRefusal(shown: string, ladder: InForce, unread: UnreadOffer | null): string {
-  return `${notAsked('pr', ladder, unread)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
+function prRefusal(shown: string, ladder: InForce): string {
+  return `${notAsked('pr', ladder)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
 }
 
-function submitRefusal(shown: string, ladder: InForce, unread: UnreadOffer | null): string {
-  return `${notAsked('pr', ladder, unread)}, and \`gh stack submit\` also pushes every active branch of the stack with --force-with-lease, so nothing ran. To run it, ${askFor({ step: 'stack-submit' }, shown)}`;
+function submitRefusal(shown: string, ladder: InForce): string {
+  return `${notAsked('pr', ladder)}, and \`gh stack submit\` also pushes every active branch of the stack with --force-with-lease, so nothing ran. To run it, ${askFor({ step: 'stack-submit' }, shown)}`;
 }
 
 // The branch oakum's version pull request comes from: merging it is the release.
@@ -442,7 +419,6 @@ function ghRefusal(
   kind: GhKind,
   ladder: InForce,
   always: string | null,
-  unread: UnreadOffer | null,
   thread: Threads = null,
   then: string | null = null,
 ): string {
@@ -450,11 +426,11 @@ function ghRefusal(
   const unreviewed =
     kind === 'push' ? ' It writes to GitHub directly, so no review covers it.' : '';
   if (thread === 'reply') {
-    return `${notAsked(kind, ladder, unread)}, so nothing ran. ${REPLY_TOOL} The command: ${shown}`;
+    return `${notAsked(kind, ladder)}, so nothing ran. ${REPLY_TOOL} The command: ${shown}`;
   }
   const resolves = thread === 'resolve' ? ` ${RESOLVE_TOOL}` : '';
   const ask = kind === 'comment' ? askComment(shown) : askThem(GH_ASK[kind], shown);
-  return `${notAsked(kind, ladder, unread)}, so nothing ran.${asksAnyway}${unreviewed}${resolves} ${then ?? `To go ahead, ${ask}`}`;
+  return `${notAsked(kind, ladder)}, so nothing ran.${asksAnyway}${unreviewed}${resolves} ${then ?? `To go ahead, ${ask}`}`;
 }
 
 // The thread actions of a refused call: replies alone, which the reply tool
@@ -474,10 +450,10 @@ const REPLY_TOOL =
 const RESOLVE_TOOL =
   "When the user's prUpdates setting is `push, reply and resolve`, review-cycle's mcp__review-cycle__reply tool resolves a thread a bot opened, with the reply that names its fix commit, without asking; otherwise ask.";
 
-// A yes reads as consent only to the question the offer tool writes, so a fuller
-// one ("Reply to and resolve the four review threads on #109?") grants nothing.
+// A reply grant covers replies on one pull request; what the replies say is
+// shown to the user above the question, not granted by it.
 function askComment(shown: string): string {
-  return `stop and end your reply with the question mcp__review-cycle__offer gives for step comment and the pull request, word for word and alone in its last paragraph, ${UNLED}, such as "${phraseOffer({ step: 'comment', pull: '116' })}", then end your turn; their answer decides. Put what the replies say above it, not in the question: a question that names the threads, how many, or resolving them is not read as asked. The command: ${shown}`;
+  return `show the user what the replies would say, then ${askThem({ step: 'comment', pull: '116' }, shown)}`;
 }
 
 // `notes` tell the agent what ran unchecked.
@@ -493,7 +469,7 @@ export async function judgeGh(
   consent: GhConsent,
   given: GhLookups,
 ): Promise<GhVerdict> {
-  const { grant: asked, unread } = consent;
+  const { grant: asked } = consent;
   const lookups = pullRequestOnce(given);
   const ran: Unasked[] = [];
   const notes: string[] = [];
@@ -504,7 +480,7 @@ export async function judgeGh(
     always: string | null,
     thread: Threads = null,
     then: string | null = null,
-  ) => ({ deny: ghRefusal(shown, kind, ladder, always, unread, thread, then) });
+  ) => ({ deny: ghRefusal(shown, kind, ladder, always, thread, then) });
   // A stack merge is judged as the merges it expands to, in its place, each
   // under the grant that covered the stack.
   const queue: { action: GhAction; granted?: Grant }[] = actions.map((action) => ({ action }));
@@ -518,7 +494,7 @@ export async function judgeGh(
     const may = permitted(granted, ladder);
     switch (action.kind) {
       case 'pr': {
-        if (!may.pr) return { deny: prRefusal(shown, ladder, unread) };
+        if (!may.pr) return { deny: prRefusal(shown, ladder) };
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
       }
@@ -534,7 +510,7 @@ export async function judgeGh(
         };
       }
       case 'comment': {
-        // A top-level comment beside a thread action still needs the offer question.
+        // A top-level comment beside a thread action still needs its own comment grant.
         if (!granted.comment && !isCore(ladder)) return refuse('comment', null, threadsOf(actions));
         break;
       }
@@ -584,12 +560,15 @@ export async function judgeGh(
         if (outcome.kind !== 'refused') break;
         if (outcome.missing === 'bare') {
           const tag = 'asks' in ref ? ref.tag : undefined;
-          const sample: Offer =
-            tag === undefined
-              ? { step: 'force-push-bare', branch: 'fix/x' }
-              : { step: 'force-push-tag', tag };
+          const branch = 'asks' in ref ? ref.branch?.name : undefined;
+          const ask =
+            tag !== undefined
+              ? askFor({ step: 'force-push-tag', tag }, shown)
+              : branch === undefined
+                ? askThem({ step: 'force-push-bare', branch: 'fix/x' }, shown)
+                : askFor({ step: 'force-push-bare', branch }, shown);
           return {
-            deny: `a forced ref update overwrites whatever the ${tag === undefined ? 'branch' : 'tag'} holds, with no lease, and the user's latest message doesn't ask for a bare force, so nothing ran. If they want one, ${askThem(sample, shown)}`,
+            deny: `a forced ref update overwrites whatever the ${tag === undefined ? 'branch' : 'tag'} holds, with no lease, and the user has not asked for a bare force, so nothing ran. If they want one, ${ask}`,
           };
         }
         // Asked as the push asks once covered, so a yes is not refused again.
@@ -717,17 +696,17 @@ export async function judgeGh(
         }
         if ('asks' in which) return refuse('merge', which.asks);
         const step = which.step;
+        // A pull request named with its repository keeps it unless that is this one.
+        const named = target === null ? mergedPull(lookup, null) : null;
+        const home = named?.includes('#') ? await homeOf(lookups) : null;
         const pull =
           target !== null
             ? target.home
               ? target.number
               : `${target.repo}#${target.number}`
-            : 'cannot' in lookup
+            : named === null
               ? undefined
-              : lookup
-                  .map((x) => /^(?:\d+|https:\/\/\S+\/pull\/(\d+)\/?)$/.exec(x))
-                  .map((m) => m?.[1] ?? m?.[0])
-                  .find((n) => n !== undefined);
+              : pullKey(named, home?.repo);
         if (step === 'release' && !mayHere.release && !anyRelease && granted.release) {
           const named = granted.releaseNamed.map((v) => `\`${v}\``).join(', ');
           const merging =
@@ -744,7 +723,16 @@ export async function judgeGh(
             deny: `the user asked to release ${named}, and merging ${merging} releases what it carries, which the gate does not read, so nothing ran. To go ahead, ${ask}`,
           };
         }
-        if (!mayHere[step]) return refuse(step, null);
+        if (!mayHere[step]) {
+          const known: Offer | null =
+            pull === undefined
+              ? null
+              : step === 'release'
+                ? { step, pull }
+                : { step, pulls: [pull] };
+          const then = known === null ? null : `To go ahead, ${askFor(known, shown)}`;
+          return refuse(step, null, null, then);
+        }
         if (!asked[step] && mayHere[step]) ran.push({ step, ladder });
         break;
       }
@@ -809,10 +797,10 @@ export async function judgeGh(
               ? null
               : await lookups.stackLease(action.step, remote);
             if (bound === null || 'asks' in bound) {
-              return { deny: submitRefusal(shown, ladder, unread) };
+              return { deny: submitRefusal(shown, ladder) };
             }
           }
-          if (!may.pr) return { deny: prRefusal(shown, ladder, unread) };
+          if (!may.pr) return { deny: prRefusal(shown, ladder) };
           if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         }
         // `link` pushes plainly, asking first for a branch the user must name;
@@ -823,10 +811,11 @@ export async function judgeGh(
             const { branches, r } = link;
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
+            // The grants that fit a link name no branch, so none covers the default one.
             const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
             if (u !== null) {
               return {
-                deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${unnamedTail(u, shown)}`,
+                deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${handOver(shown)}`,
               };
             }
             if (!may.push) return refuse('push', null);
@@ -849,7 +838,7 @@ export async function judgeGh(
         const ask = askFor({ step: 'stack-push' }, shown);
         if (!may.push) {
           return {
-            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease, and the user's latest message doesn't ask for a forced push, so nothing ran. If they want it, ${ask}`,
+            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease, and the user has not asked for a forced push, so nothing ran. If they want it, ${ask}`,
           };
         }
         // A push request covers gh-stack's own leased push while it can only
@@ -905,7 +894,7 @@ export async function judgeGh(
           !set.prs.every((n) => named.some((e) => isLayer(e, n)))
         ) {
           return {
-            deny: `\`gh stack merge\` merges ${listed} together, and the user's latest message doesn't name them all, so nothing ran. To merge them, ${askFor({ step: 'merge', pulls: [bottom, ...above] }, shown)}`,
+            deny: `\`gh stack merge\` merges ${listed} together, and the user has not named them all, so nothing ran. To merge them, ${askFor({ step: 'merge', pulls: [bottom, ...above] }, shown)}`,
           };
         }
         queue.unshift(
@@ -931,4 +920,4 @@ export async function judgeGh(
 }
 
 // What judgeGh weighs besides the call.
-export type GhConsent = Readonly<{ grant: Grant; unread: UnreadOffer | null }>;
+export type GhConsent = Readonly<{ grant: Grant }>;

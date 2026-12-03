@@ -1,0 +1,305 @@
+// A grant act_on gave, which stands across messages until each target it
+// names has run, the user takes it back, or the session ends. Pure.
+
+import type { GhAction, Unlookable } from '../base/github';
+import { isGrant, isStrings, NO_GRANT, type Grant } from './consent';
+import { OFFER_STEPS, type OfferStep } from './offers';
+
+// `refs`: the only refs a push it grants may update (act-on.ts refsFor);
+// `targets`: what it names, a pull request as `<n>` or `<owner/name>#<n>`;
+// `record`: its entry's name in the consent record; `message`: the message
+// count it was granted at; `held`: a stop word since, until a grant covering
+// it releases it.
+export type StandingGrant = Readonly<{
+  id: string;
+  record: string;
+  step: OfferStep;
+  grant: Grant;
+  refs: readonly string[];
+  targets: readonly string[];
+  quote: string;
+  at: number;
+  message: number;
+  held: boolean;
+}>;
+
+// A ref a git push updates, and whether it deletes it.
+export type PushedRef = Readonly<{ ref: string; deletes: boolean }>;
+
+// What a command did: the refs a git push updates, or the GitHub steps a gh
+// command or tool call takes. `here` is this repository as `owner/name`, when
+// known, so `--repo owner/name` names the same pull request as none.
+// `resolved` holds what GitHub said a lookup (joined by spaces) names, as
+// `owner/name#n`, for a merge or review its words name by branch.
+export type Use =
+  | { git: readonly PushedRef[] }
+  | {
+      gh: readonly GhAction[];
+      here?: string | null;
+      resolved?: ReadonlyMap<string, string>;
+    };
+
+const STACK_PUSHES: ReadonlySet<OfferStep> = new Set(['stack-push', 'stack-submit']);
+
+const deleting = (s: StandingGrant): boolean => s.step === 'delete';
+
+function pushFits(s: StandingGrant, ref: Extract<GhAction, { kind: 'push' }>['ref']): boolean {
+  if (s.grant.push === 'none') return false;
+  if ('branch' in ref && typeof ref.branch === 'string') {
+    return !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`);
+  }
+  if ('asks' in ref && ref.branch !== undefined) {
+    return ref.branch.deletes === deleting(s) && s.refs.includes(`refs/heads/${ref.branch.name}`);
+  }
+  if ('asks' in ref && ref.tag !== undefined) {
+    return (ref.deletes === true) === deleting(s) && s.refs.includes(`refs/tags/${ref.tag}`);
+  }
+  return false;
+}
+
+type Where = { here?: string | null; resolved?: ReadonlyMap<string, string> };
+
+// Whether an approve or a comment names a pull request the grant names, both
+// read against this repository, so `o/r#446` in o/r is `446`.
+const onTarget = (
+  s: StandingGrant,
+  lookup: readonly string[] | Unlookable | undefined,
+  { here, resolved }: Where,
+): boolean => {
+  const pull = lookup === undefined ? null : mergedPull(lookup, here, resolved);
+  return pull !== null && s.targets.some((t) => pullKey(t, here) === pull);
+};
+
+function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
+  const g = s.grant;
+  switch (a.kind) {
+    case 'pr': {
+      return g.pr;
+    }
+    // Merging the version pull request is a release, so a release grant is judged for it.
+    case 'merge': {
+      return g.merge || g.release;
+    }
+    // The gate binds a stack merge to the layers a merge grant names.
+    case 'stack-merge': {
+      return g.mergeStack.length > 0 || g.merge;
+    }
+    case 'approve': {
+      return g.approve && onTarget(s, a.lookup, where);
+    }
+    case 'comment': {
+      return g.comment && onTarget(s, a.lookup, where);
+    }
+    case 'release': {
+      return g.release;
+    }
+    // With the Review gate off, a write past every review is judged as a push.
+    case 'push':
+    case 'unreviewed': {
+      return pushFits(s, a.ref);
+    }
+    // `gh stack link` opens pull requests too, so a grant of one is judged for it.
+    case 'stack': {
+      return STACK_PUSHES.has(s.step) || (a.step === 'link' && g.pr);
+    }
+    case 'unread': {
+      return false;
+    }
+  }
+}
+
+// Whether a standing grant is one to judge the command by: a push only to the
+// refs it names, a delete only by a delete grant and an update never by one,
+// and GitHub steps of the kinds it grants. The gate's own judges still decide
+// whether it covers them. A held grant fits nothing.
+export function fits(s: StandingGrant, use: Use): boolean {
+  if (s.held) return false;
+  if ('git' in use) {
+    if (use.git.length === 0) return false;
+    // A pull request needs its branch pushed; the push judge still asks
+    // before a default branch or a tag.
+    if (s.grant.push === 'none') {
+      return s.grant.pr && use.git.every((r) => !r.deletes && r.ref.startsWith('refs/heads/'));
+    }
+    return use.git.every((r) => r.deletes === deleting(s) && s.refs.includes(r.ref));
+  }
+  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
+}
+
+// A pull request as a grant names it: `<n>` for this repository, else
+// `<owner/name>#<n>`, lower case.
+export function pullKey(name: string, here: string | null | undefined): string {
+  const at = name.lastIndexOf('#');
+  if (at === -1) return String(Number(name));
+  // `--repo` may name the host too: HOST/OWNER/NAME.
+  const repo = name.slice(0, at).toLowerCase().split('/').slice(-2).join('/');
+  const n = String(Number(name.slice(at + 1)));
+  return repo === here?.toLowerCase() ? n : `${repo}#${n}`;
+}
+
+const URL_PULL = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i;
+
+// The pull request a step names, as pullKey writes it: from its words, else
+// from what GitHub resolved them to; null when neither says.
+export function mergedPull(
+  lookup: readonly string[] | Unlookable,
+  here: string | null | undefined,
+  resolved?: ReadonlyMap<string, string>,
+): string | null {
+  if (!Array.isArray(lookup)) return null;
+  const [selector = '', ...rest] = lookup as readonly string[];
+  const url = URL_PULL.exec(selector);
+  if (url) return pullKey(`${url[1]}#${url[2]}`, here);
+  if (!/^\d+$/.test(selector)) {
+    const found = resolved?.get(lookup.join(' '));
+    return found === undefined ? null : pullKey(found, here);
+  }
+  const repo = rest[0] === '--repo' ? rest[1] : undefined;
+  return pullKey(repo === undefined ? selector : `${repo}#${selector}`, here);
+}
+
+const without = (g: Grant, part: Partial<Grant>): Grant => Object.freeze({ ...g, ...part });
+const NO_PUSH = { push: 'none', pushNamed: [] } as const;
+const NO_RELEASE = { release: false, releaseNamed: [] } as const;
+
+const refName = (ref: string): string =>
+  ref.startsWith('refs/tags/')
+    ? `tag:${ref.slice('refs/tags/'.length)}`
+    : ref.slice('refs/heads/'.length).toLowerCase();
+
+// The grant less the refs a push updated: its push goes once none it names is left.
+function lessPushed(s: StandingGrant, refs: readonly string[]): StandingGrant {
+  const left = s.refs.filter((r) => !refs.includes(r));
+  const named = s.grant.pushNamed.filter((n) => !refs.some((r) => refName(r) === n));
+  const grant =
+    left.length === 0 || named.length === 0
+      ? without(s.grant, NO_PUSH)
+      : without(s.grant, { pushNamed: named });
+  return { ...s, refs: left, grant };
+}
+
+// The grant less a merged pull request. `sole`: the merge was judged by this
+// grant, so a merge whose words do not name its pull request merged its only one.
+function lessMerged(
+  s: StandingGrant,
+  pull: string | null,
+  at: string | null | undefined,
+  sole: boolean,
+): StandingGrant {
+  const named = s.grant.mergeNamed;
+  const gone =
+    pull === null
+      ? sole && named.length === 1
+        ? named
+        : []
+      : named.filter((n) => pullKey(n, at) === pull);
+  if (gone.length === 0) return s;
+  const left = named.filter((n) => !gone.includes(n));
+  if (left.length > 0) return { ...s, grant: without(s.grant, { mergeNamed: left }) };
+  // A release no version names was the merge of its pull request.
+  const released = s.grant.release && s.grant.releaseNamed.length === 0;
+  return {
+    ...s,
+    grant: without(s.grant, { merge: false, mergeNamed: [], ...(released ? NO_RELEASE : {}) }),
+  };
+}
+
+function lessReleased(s: StandingGrant, tag: string | null): StandingGrant {
+  const named = s.grant.releaseNamed;
+  const left = tag === null ? (named.length <= 1 ? [] : named) : named.filter((v) => v !== tag);
+  if (left.length === named.length && named.length > 0) return s;
+  return {
+    ...s,
+    grant: without(s.grant, left.length === 0 ? NO_RELEASE : { releaseNamed: left }),
+  };
+}
+
+// What is left of a standing grant once a command it fits has run: each
+// target that ran goes, and a step with none left goes. A reply is several
+// calls, so a grant to reply stands until it is taken back. `judged`: this
+// grant is the one that let the command through.
+export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant {
+  if ('git' in use)
+    return lessPushed(
+      s,
+      use.git.map((r) => r.ref),
+    );
+  let left = s;
+  for (const a of use.gh) {
+    const g = left.grant;
+    switch (a.kind) {
+      case 'pr': {
+        left = { ...left, grant: without(g, { pr: false }) };
+        break;
+      }
+      case 'merge': {
+        left = lessMerged(left, mergedPull(a.lookup, use.here, use.resolved), use.here, judged);
+        break;
+      }
+      // The judge let it through only on every layer named, so all of them merged.
+      case 'stack-merge': {
+        const merged = judged && g.mergeStack.length === 0 ? { merge: false, mergeNamed: [] } : {};
+        left = { ...left, grant: without(g, { mergeStack: [], ...merged }) };
+        break;
+      }
+      case 'approve': {
+        if (onTarget(left, a.lookup, use)) {
+          left = { ...left, grant: without(g, { approve: false }) };
+        }
+        break;
+      }
+      case 'release': {
+        left = lessReleased(left, a.tag);
+        break;
+      }
+      case 'push':
+      case 'unreviewed': {
+        left = { ...left, grant: without(g, NO_PUSH) };
+        break;
+      }
+      case 'stack': {
+        left = {
+          ...left,
+          grant: without(g, { ...NO_PUSH, ...(a.step === 'push' ? {} : { pr: false }) }),
+        };
+        break;
+      }
+      case 'comment':
+      case 'unread': {
+        break;
+      }
+    }
+  }
+  return left;
+}
+
+// A grant with nothing left to run.
+export const isSpent = (g: Grant): boolean =>
+  (Object.keys(NO_GRANT) as (keyof Grant)[]).every((k) => {
+    const v = g[k];
+    return Array.isArray(v) ? v.length === 0 : v === NO_GRANT[k];
+  });
+
+// Whether a new grant releases a held one: the same step, naming every
+// target the held one names.
+export const releases = (fresh: StandingGrant, held: StandingGrant): boolean =>
+  fresh.step === held.step && held.targets.every((t) => fresh.targets.includes(t));
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x);
+
+export function isStandingGrant(x: unknown): x is StandingGrant {
+  return (
+    isRecord(x) &&
+    typeof x.id === 'string' &&
+    typeof x.record === 'string' &&
+    (OFFER_STEPS as readonly unknown[]).includes(x.step) &&
+    isGrant(x.grant) &&
+    isStrings(x.refs) &&
+    isStrings(x.targets) &&
+    typeof x.quote === 'string' &&
+    Number.isFinite(x.at) &&
+    Number.isFinite(x.message) &&
+    typeof x.held === 'boolean'
+  );
+}

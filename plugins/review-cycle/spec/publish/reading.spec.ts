@@ -1,33 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { grantOf, unreadOffer } from '../../hooks/publish/exact';
-import { consentOf, ownWords } from '../../hooks/publish/reading';
-
-const OFFERS = [
-  '',
-  'Want me to push the branch and open a pull request?',
-  'Should I merge #3 and #4? CI is green on both.',
-  'Merge the version PR to release?',
-  'Done.\n\nPush `fix/x` to `origin`?',
-];
-
-const PROMPTS = ['yes', 'yes, go ahead', 'push it', 'merge #3', 'not yet', 'ship it', 'no'];
-
-const cases: [string, string][] = PROMPTS.flatMap((p) =>
-  OFFERS.map((o): [string, string] => [p, o]),
-);
-
-describe('consentOf', () => {
-  test('reads only the yes and its unread reason', () => {
-    for (const [text, before] of cases) {
-      expect(consentOf(text, before), `${text} ‹after› ${before}`).toEqual({
-        grant: grantOf(text, before),
-        unread: unreadOffer(text, before),
-        said: text,
-      });
-    }
-  });
-});
+import { ownWords } from '../../hooks/publish/reading';
 
 const pasted = (id: string, body: string) =>
   `<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`;
@@ -63,10 +36,8 @@ describe('ownWords', () => {
     const text = '<pasted_content id="0a1b">\npush it';
     expect(ownWords(text)).toBe(text);
   });
-  test('a pasted yes grants nothing, and one typed beside a paste still does', () => {
-    const offer = 'Done.\n\nPush `fix/x` to `origin`?';
-    const paste = pasted('c986', 'yes');
-    expect(consentOf(ownWords(paste), offer).grant.push).toBe('none');
-    expect(consentOf(ownWords(`yes\n\n${paste}`), offer).grant.push).toBe('push');
+  test('words typed beside a paste stay, and the pasted ones go', () => {
+    const paste = pasted('c986', 'push it');
+    expect(ownWords(`merge 446\n\n${paste}`).trim()).toBe('merge 446');
   });
 });

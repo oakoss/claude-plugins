@@ -1,0 +1,623 @@
+import { describe, expect, test } from 'claude-code/testing';
+
+import {
+  bash,
+  contextOf,
+  denied,
+  endTurn,
+  fakeStore,
+  fakeWorld,
+  github,
+  keptRecord,
+  pushing,
+  queue,
+  ran,
+  reloadInto,
+  remoteSide,
+  say,
+  settle,
+  startSession,
+  statusOf,
+  stops,
+} from '../fixtures';
+
+async function actOn($: any, input: Record<string, unknown>, extra = {}): Promise<string> {
+  const r = await $.tool.call({ tool: 'mcp__review-cycle__act_on', ...input, ...extra });
+  return (r as { result: string }).result;
+}
+
+async function misread($: any, input: Record<string, unknown> = {}): Promise<string> {
+  const r = await $.tool.call({ tool: 'mcp__review-cycle__consent_misread', ...input });
+  return (r as { result: string }).result;
+}
+
+const MERGE_446 = { step: 'merge', pulls: ['446'], quote: 'merge 446' };
+const merging = () => ({ settings: { local: stops('merge') }, git: github('fix/x') });
+const mergeRan = async ($: any) => ran(await bash($, 'gh pr merge 446'));
+// GitHub answering for another repository's #446.
+const elsewhere = (a: string) =>
+  a.startsWith('gh pr view 446 --repo other/x')
+    ? { stdout: 'https://github.com/other/x/pull/446 OPEN BLOCKED\n' }
+    : null;
+// The remote cannot be asked for its default branch.
+const noRemoteHead = (a: string) =>
+  a.startsWith('git ls-remote') ? { exitCode: 128, stderr: 'fatal: no remote\n' } : null;
+// GitHub resolving a review of fix/x to #446.
+const at446 = (a: string) =>
+  a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
+    ? { stdout: 'https://github.com/o/r/pull/446 OPEN BLOCKED\n' }
+    : null;
+// GitHub resolving the merge of fix/x to #377.
+const at377 = (a: string) =>
+  a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
+    ? { stdout: 'https://github.com/o/r/pull/377 OPEN BLOCKED\n' }
+    : null;
+// The remote names fix/x its default branch, and no remote HEAD is kept here.
+const headIsFix = (a: string) =>
+  a.startsWith('git ls-remote --symref origin HEAD')
+    ? { stdout: 'ref: refs/heads/fix/x\tHEAD\n' }
+    : null;
+
+describe('act_on', () => {
+  test('a quote of the latest message grants its step, and says so on screen', async ($, on) => {
+    const w = fakeWorld(on, merging());
+    fakeStore(on);
+    await say($, 'CI is green, merge 446');
+    const r = await actOn($, MERGE_446);
+    expect(r).toMatch(/^review-cycle: merge #446 granted by "merge 446"/);
+    expect(w.grantLogs).toContain(r);
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a refusal of a step the latest message asks for has act_on called now', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    const r = await bash($, 'gh pr merge 446');
+    expect(
+      denied(
+        r,
+        'when the user\'s latest message already asks to merge #446, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"merge","pulls":["446"]}',
+      ),
+    ).toBe(true);
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a question about a step grants nothing; a request put as one does', async ($, on) => {
+    fakeWorld(on, merging());
+    for (const question of [
+      'ok, should we merge 446?',
+      'could you read the logs\nshould we merge 446?',
+    ]) {
+      await say($, question);
+      expect(await actOn($, MERGE_446)).toContain('that is a question, not a request');
+      expect(await mergeRan($)).toBe(false);
+    }
+    await say($, 'Should we merge 446? Actually yes, merge 446.');
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
+    await say($, 'can you merge 446?');
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a refused merge in another repository hands over its pull request with it', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'fix the parser');
+    const other = await bash($, 'gh pr merge 446 -R other/x');
+    expect(denied(other, '{"step":"merge","pulls":["other/x#446"]}')).toBe(true);
+    const here = await bash($, 'gh pr merge 446');
+    expect(denied(here, '{"step":"merge","pulls":["446"]}')).toBe(true);
+  });
+  test("a push grant admits an update of its pull request's branch", async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
+    await say($, 'push fix/x');
+    const quote = 'push fix/x';
+    expect(await actOn($, { step: 'push', branch: 'fix/x', quote })).toContain('granted');
+    expect(ran(await bash($, 'gh pr update-branch 7 -R o/r'))).toBe(true);
+  });
+  test('a merge of several merges each once', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 377 and 378');
+    await actOn($, { step: 'merge', pulls: ['377', '378'], quote: 'merge 377 and 378' });
+    expect(ran(await bash($, 'gh pr merge 377'))).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 378'))).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 377'))).toBe(false);
+  });
+  test('an approval granted for one pull request neither covers nor is spent by another', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review 447 --approve'))).toBe(false);
+    const viaMcp = {
+      tool: 'mcp__github__pull_request_review_write',
+      owner: 'o',
+      repo: 'r',
+      pullNumber: 447,
+      event: 'APPROVE',
+    };
+    expect(ran(await $.tool.call(viaMcp as never))).toBe(false);
+    expect(ran(await bash($, 'gh pr review 446 --approve'))).toBe(true);
+  });
+  test('an approval the setting let through spends no grant for another pull request', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review 447 --approve'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([expect.objectContaining({ step: 'approve' })]);
+  });
+  test('a merge named by its branch spends the pull request GitHub resolves it to', async ($, on) => {
+    fakeWorld(on, { ...merging(), git: (a) => at377(a) ?? github('fix/x')(a) });
+    await say($, 'merge 377 and 378');
+    await actOn($, { step: 'merge', pulls: ['377', '378'], quote: 'merge 377 and 378' });
+    expect(ran(await bash($, 'gh pr merge fix/x'))).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 377'))).toBe(false);
+    expect(ran(await bash($, 'gh pr merge 378'))).toBe(true);
+  });
+  test('an approval named with this repository covers its pull request however it is named', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    const approve = { step: 'approve', pulls: ['o/r#446'], quote: 'approve o/r#446' };
+    await say($, 'approve o/r#446');
+    await actOn($, approve);
+    expect(ran(await bash($, 'gh pr review 446 --approve --repo other/x'))).toBe(false);
+    expect(ran(await bash($, 'gh pr review 446 --approve'))).toBe(true);
+    await endTurn($);
+    await say($, 'approve o/r#446 again');
+    await actOn($, approve);
+    expect(ran(await bash($, 'gh pr review 446 --approve --repo o/r'))).toBe(true);
+    await endTurn($);
+    await say($, 'and approve o/r#446 once more');
+    await actOn($, approve);
+    const rest = 'gh api repos/o/r/pulls/446/reviews -f event=APPROVE';
+    expect(ran(await bash($, rest))).toBe(true);
+  });
+  test('an approval named by its branch is the pull request it resolves to', async ($, on) => {
+    fakeWorld(on, { git: (a) => at446(a) ?? github('fix/x')(a) });
+    await say($, 'approve 446');
+    await actOn($, { step: 'approve', pulls: ['446'], quote: 'approve 446' });
+    expect(ran(await bash($, 'gh pr review --approve'))).toBe(false);
+    expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(true);
+    expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(false);
+  });
+  test('"no need to" before the quote grants nothing, and holds what stands', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'no need to merge 446 anymore');
+    expect(await actOn($, MERGE_446)).toContain('comes before the quote');
+    await endTurn($);
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, 'actually no need to merge 446');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a stop word before the quote in its sentence grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, "don't merge 446");
+    expect(await actOn($, MERGE_446)).toContain('comes before the quote');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a stop word after the quote in its sentence grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446, no, hold off');
+    expect(await actOn($, MERGE_446)).toContain('follows the quote');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a quote naming another pull request does not take the question’s', async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'CI is green.\n\nMerge #446?');
+    await say($, 'merge 447');
+    expect(await actOn($, { ...MERGE_446, quote: 'merge 447' })).toContain('nothing granted');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a newer message while it checks grants nothing', async ($, on) => {
+    let newer: Promise<unknown> = Promise.resolve();
+    let sent = false;
+    fakeWorld(on, {
+      ...merging(),
+      git: (a) => {
+        if (a.includes('refs/remotes/origin/HEAD') && !sent) {
+          sent = true;
+          newer = say($, 'actually, let me look first');
+        }
+        return github('fix/x')(a);
+      },
+    });
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446)).toContain('a newer message from the user arrived');
+    await newer;
+    expect(await mergeRan($)).toBe(false);
+  });
+  test("another repository's pull request is not named by its number alone", async ($, on) => {
+    fakeWorld(on, { ...merging(), git: (a) => elsewhere(a) ?? github('fix/x')(a) });
+    await say($, 'merge 446');
+    const other = { step: 'merge', pulls: ['other/x#446'], quote: 'merge 446' };
+    expect(await actOn($, other)).toContain('nothing granted');
+    await actOn($, MERGE_446);
+    expect(ran(await bash($, 'gh pr merge 446 --repo other/x'))).toBe(false);
+  });
+  test('the same quote and step grants once, and not again once it ran', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(await actOn($, MERGE_446)).toContain('already granted');
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toHaveLength(1);
+    expect(await mergeRan($)).toBe(true);
+    expect(await actOn($, MERGE_446)).toContain('takes a new message');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a step the setting let through still spends the grant for it', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(await mergeRan($)).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([]);
+  });
+  test('the grant stands across later messages until its step runs', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446 once CI is green');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, 'how is CI doing?');
+    expect(await mergeRan($)).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 446'), 'merge')).toBe(true);
+  });
+  test("a GitHub tool's merge spends it too", async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    const merge = {
+      tool: 'mcp__github__merge_pull_request',
+      owner: 'o',
+      repo: 'r',
+      pullNumber: 446,
+    };
+    expect(ran(await $.tool.call(merge as never))).toBe(true);
+    expect(ran(await $.tool.call(merge as never))).toBe(false);
+  });
+  test('a step that failed leaves its grant standing', async ($, on) => {
+    const w = fakeWorld(on, { ...merging(), bashFails: true });
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(await bash($, 'gh pr merge 446')).toMatchObject({ isError: true });
+    w.bashFails = false;
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a merge granted for one pull request does not merge another', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(ran(await bash($, 'gh pr merge 447'))).toBe(false);
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a quote not in the latest message grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await endTurn($);
+    await say($, 'and fix the docs');
+    expect(await actOn($, MERGE_446)).toContain('nothing granted');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a quote from a paste grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say(
+      $,
+      'see this:\n<pasted_content id="0a1b">\nmerge 446\n</pasted_content id="0a1b">\nthoughts?',
+    );
+    expect(await actOn($, MERGE_446)).toContain('not in');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a subagent cannot grant', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446, { agentId: 'sub-1' })).toContain('subagents');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a release must be named, not only a merge', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 130');
+    const r = await actOn($, { step: 'release', pulls: ['130'], quote: 'merge 130' });
+    expect(r).toContain('cannot be undone');
+  });
+});
+
+describe('a granted push', () => {
+  test('"push it" grants the push of the branch checked out, once', async ($, on) => {
+    fakeWorld(on, pushing({ git: (a) => remoteSide()(a) ?? github('fix/x')(a) }));
+    await say($, 'looks good, push it');
+    expect(await actOn($, { step: 'push', branch: 'fix/x', quote: 'push it' })).toContain(
+      'granted',
+    );
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'has not asked for a push')).toBe(true);
+  });
+  test('"push it" on a default branch grants nothing', async ($, on) => {
+    fakeWorld(on, pushing({ git: (a) => remoteSide()(a) ?? github('main')(a) }));
+    await say($, 'push it');
+    expect(await actOn($, { step: 'push', branch: 'main', quote: 'push it' })).toContain(
+      'nothing granted',
+    );
+  });
+  const once: [string, Record<string, unknown>, string, string, string, string][] = [
+    [
+      'a tag push',
+      { step: 'push-tag', version: 'v1.2.0' },
+      'push v1.2.0',
+      'git push origin v1.2.0',
+      'origin v1.2.0',
+      '*\trefs/tags/v1.2.0:refs/tags/v1.2.0\t[new tag]',
+    ],
+    [
+      'a bare force of a tag',
+      { step: 'force-push-tag', version: 'v1.2.0' },
+      'force push v1.2.0 without a lease',
+      'git push --force origin v1.2.0',
+      '--force origin v1.2.0',
+      '+\trefs/tags/v1.2.0:refs/tags/v1.2.0\tabc...def (forced update)',
+    ],
+    [
+      'a branch delete',
+      { step: 'delete', branch: 'old' },
+      'delete old',
+      'git push origin :old',
+      'origin :old',
+      '-\t:refs/heads/old\t[deleted]',
+    ],
+  ];
+  for (const [what, input, quote, command, words, line] of once) {
+    test(`${what} is spent once it ran`, async ($, on) => {
+      // No remote-tracking ref moves, as with a real tag push or delete.
+      fakeWorld(on, { git: remoteSide({ [words]: [line] }) });
+      await say($, quote);
+      expect(await actOn($, { ...input, quote })).toContain('granted');
+      expect(ran(await bash($, command))).toBe(true);
+      expect(ran(await bash($, command))).toBe(false);
+    });
+  }
+  test('a push grant does not delete the branch it names', async ($, on) => {
+    const gone = remoteSide({ 'origin :old': ['-\t:refs/heads/old\t[deleted]'] });
+    fakeWorld(on, { git: gone });
+    await say($, 'push old');
+    expect(await actOn($, { step: 'push', branch: 'old', quote: 'push old' })).toContain('granted');
+    expect(ran(await bash($, 'git push origin :old'))).toBe(false);
+  });
+  test('"push it" with no default branch known grants nothing', async ($, on) => {
+    fakeWorld(on, pushing({ git: (a) => noRemoteHead(a) ?? github('fix/x')(a) }));
+    await say($, 'push it');
+    expect(await actOn($, { step: 'push', branch: 'fix/x', quote: 'push it' })).toContain(
+      'nothing granted',
+    );
+  });
+  test('"push it" takes the default branch from the remote when no remote HEAD is kept', async ($, on) => {
+    fakeWorld(on, pushing({ git: (a) => headIsFix(a) ?? github('fix/x')(a) }));
+    await say($, 'push it');
+    expect(await actOn($, { step: 'push', branch: 'fix/x', quote: 'push it' })).toContain(
+      'nothing granted',
+    );
+  });
+  test('a push is spent when it ran, though no tracking ref moved', async ($, on) => {
+    fakeWorld(on, { git: remoteSide() });
+    await say($, 'push fix/x');
+    await actOn($, { step: 'push', branch: 'fix/x', quote: 'push fix/x' });
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
+  });
+  test('a hard step that reported an error is spent anyway', async ($, on) => {
+    const forced = '+\trefs/tags/v1.2.0:refs/tags/v1.2.0\tabc...def (forced update)';
+    const w = fakeWorld(on, {
+      git: remoteSide({ '--force origin v1.2.0': [forced] }),
+      bashFails: true,
+    });
+    const quote = 'force push v1.2.0 without a lease';
+    await say($, quote);
+    await actOn($, { step: 'force-push-tag', version: 'v1.2.0', quote });
+    expect(await bash($, 'git push --force origin v1.2.0')).toMatchObject({ isError: true });
+    w.bashFails = false;
+    expect(ran(await bash($, 'git push --force origin v1.2.0'))).toBe(false);
+  });
+  test('covers only the branch it names', async ($, on) => {
+    const other = ['*\tHEAD:refs/heads/fix/y\t[new branch]'];
+    fakeWorld(on, pushing({ git: remoteSide({ 'origin HEAD:fix/y': other }) }));
+    await say($, 'push fix/x');
+    await actOn($, { step: 'push', branch: 'fix/x', quote: 'push fix/x' });
+    expect(ran(await bash($, 'git push origin HEAD:fix/y'))).toBe(false);
+  });
+});
+
+describe('taking a grant back', () => {
+  test('a stop word holds the standing grants; a new grant releases only those it covers', async ($, on) => {
+    const w = fakeWorld(on, { git: github('fix/x') });
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, "wait, don't merge yet. approve 447 though");
+    expect(
+      w.contexts?.some((c) => c.includes('"wait"') && c.includes('merge on "merge 446"')),
+    ).toBe(true);
+    expect(await mergeRan($)).toBe(false);
+    await actOn($, { step: 'approve', pulls: ['447'], quote: 'approve 447' });
+    expect(ran(await bash($, 'gh pr review 447 --approve'))).toBe(true);
+    expect(await mergeRan($)).toBe(false);
+    await endTurn($);
+    await say($, 'ok, merge 446 now');
+    await actOn($, MERGE_446);
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('"no rush" holds nothing, and "no problem" before a quote grants', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, 'ship it, no rush');
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([expect.objectContaining({ held: false })]);
+    expect(await mergeRan($)).toBe(true);
+    await endTurn($);
+    await say($, 'no problem, merge 447');
+    const r = await actOn($, { step: 'merge', pulls: ['447'], quote: 'merge 447' });
+    expect(r).toContain('granted by');
+  });
+  test('a stop word queued into the running turn holds them too', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await queue($, 'hold on');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('cancel takes back every standing grant', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, "actually don't");
+    expect(await actOn($, { cancel: true, quote: "don't" })).toContain('took back');
+    await say($, 'thanks');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('cancel needs a quote of the latest message', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(await actOn($, { cancel: true, quote: 'stop' })).toContain('nothing taken back');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test("a session's end drops them", async ($, on) => {
+    fakeWorld(on, merging());
+    on('session.end', () => ({ sessionId: 's' }));
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } } as never);
+    expect(await mergeRan($)).toBe(false);
+  });
+});
+
+describe('the consent record', () => {
+  test('a misread after its step ran is hard, said on screen, and counted', async ($, on) => {
+    fakeWorld(on, merging());
+    fakeStore(on);
+    const toasts: string[] = [];
+    on('ui.toast', (_$: unknown, e: { text: string }) => {
+      toasts.push(e.text);
+      return { value: undefined };
+    });
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    expect(await mergeRan($)).toBe(true);
+    await settle();
+    const r = await misread($);
+    expect(r).toContain('ran on a misread');
+    expect(toasts.some((t) => t.includes('merge from "merge 446"'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.tally).toMatchObject({ grants: 1, misreads: 1, hard: 1 });
+  });
+  test('a misread before its step ran takes the grant back', async ($, on) => {
+    fakeWorld(on, merging());
+    fakeStore(on);
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await settle();
+    expect(await misread($)).toContain('nothing it granted ran');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('the status tool lists the standing grants', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.standing).toEqual([
+      expect.objectContaining({ step: 'merge', quote: 'merge 446', targets: ['446'], held: false }),
+    ]);
+  });
+  test('a grant it could not record stands, and says so', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446)).toContain('It stands, but was not recorded');
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.error).toContain('store.set');
+    expect(await mergeRan($)).toBe(true);
+  });
+});
+
+describe('act_on failing', () => {
+  test('a call that throws grants nothing, and says why', async ($, on) => {
+    const w = fakeWorld(on, merging());
+    await say($, 'merge 446');
+    w.clockFails = true;
+    expect(await actOn($, MERGE_446)).toMatch(/^review-cycle: nothing granted \(.*clock broke/);
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('tools it could not register are named in the status', async ($, on) => {
+    fakeWorld(on, { ...merging(), registerFails: 'act_on' });
+    await startSession($);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.consent.unavailable).toContain('act_on is unavailable');
+  });
+  test('its description says what a quote may not hold and how grants are spent and held', async ($, on) => {
+    const w = fakeWorld(on, merging());
+    await startSession($);
+    const description = w.descriptions?.act_on ?? '';
+    expect(description).toContain('nor share its sentence with one, before or after it');
+    expect(description).toContain('a "no" not followed by problem, worries, rush or doubt)');
+    expect(description).toContain('releases only the held ones of its step whose targets it names');
+    expect(description).toContain(
+      'a merge takes one or more pull requests, each spent once it merges',
+    );
+  });
+});
+
+describe('saving', () => {
+  test('while grants cannot be saved, each judged command says so', async ($, on) => {
+    fakeWorld(on, merging());
+    const toasts: string[] = [];
+    on('ui.toast', (_$: unknown, e: { text: string }) => {
+      toasts.push(e.text);
+      return { value: undefined };
+    });
+    on('state.set', (_$: unknown, e: { key: string }, next: any) =>
+      e.key === 'publish' ? { deny: 'disk full' } : next(e),
+    );
+    await say($, 'merge 446 and 447');
+    await actOn($, { step: 'merge', pulls: ['446', '447'], quote: 'merge 446 and 447' });
+    await settle();
+    const r = await bash($, 'gh pr merge 446');
+    expect(contextOf(r).some((c) => c.includes('could not save its standing grants'))).toBe(true);
+    expect(toasts.some((t) => t.includes('a standing grant whose step already ran'))).toBe(true);
+  });
+});
+
+describe('a reload', () => {
+  const standing = {
+    id: 'old.1',
+    record: '1-old.1',
+    step: 'merge',
+    grant: {
+      push: 'none',
+      pushNamed: [],
+      pr: false,
+      merge: true,
+      mergeNamed: ['446'],
+      mergeStack: [],
+      approve: false,
+      release: false,
+      releaseNamed: [],
+      comment: false,
+    },
+    refs: [],
+    targets: ['446'],
+    quote: 'merge 446',
+    at: 1,
+    message: 1,
+    held: false,
+  };
+  test('takes back the standing grants', async ($, on) => {
+    fakeWorld(on, merging());
+    reloadInto(on, keptRecord({ grants: [standing] }));
+    await say($, 'how is it going?');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('takes back a hold on them', async ($, on) => {
+    fakeWorld(on, merging());
+    reloadInto(on, keptRecord({ grants: [{ ...standing, held: true }] }));
+    await say($, 'how is it going?');
+    expect(await mergeRan($)).toBe(false);
+  });
+});

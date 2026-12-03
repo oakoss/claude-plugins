@@ -27,6 +27,20 @@ import {
   type World,
 } from './fixtures';
 
+// A standing grant to push fix/x and open its pull request, as act_on keeps it.
+const SHIP_FIX = {
+  id: 'old.1',
+  record: '1-old.1',
+  step: 'push-pr',
+  grant: { ...NO_GRANT_KEPT, push: 'push', pushNamed: ['fix/x'], pr: true },
+  refs: ['refs/heads/fix/x'],
+  targets: ['fix/x'],
+  quote: 'ship it',
+  at: 1,
+  message: 1,
+  held: false,
+};
+
 describe('a reload of the module', () => {
   test('keeps what reviewers saw in the host state', async ($, on) => {
     fakeWorld(on);
@@ -45,8 +59,8 @@ describe('a reload of the module', () => {
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
-    expect(published?.shape).toBe('publish-1');
-    expect(published?.value.grant).toMatchObject({ push: 'push' });
+    expect(published?.shape).toBe('publish-4');
+    expect(published?.value.grants).toEqual([expect.objectContaining({ step: 'push' })]);
     expect(published?.value.mandate).toBeNull();
     await $.prompt.submit({
       text: '/pr-kit:do-epic cpl-czgp',
@@ -115,58 +129,49 @@ describe('a reload of the module', () => {
     expect(status.roundsSinceCommit).toBe(2);
   });
 
-  test('a yes inside a pasted block is not the user answering', async ($, on) => {
+  test('words inside a pasted block are not the user asking', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    const paste = '<pasted_content id="c986">\n❯ yes\n</pasted_content id="c986">';
-    await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
+    const paste = '<pasted_content id="c986">\n❯ push fix/x\n</pasted_content id="c986">';
+    const grant = async () =>
+      (
+        (await $.tool.call({
+          tool: 'mcp__review-cycle__act_on',
+          step: 'push',
+          branch: 'fix/x',
+          quote: 'push fix/x',
+        })) as { result: string }
+      ).result;
     await say($, paste);
+    expect(await grant()).toContain('nothing granted');
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
-    await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
-    await say($, `yes\n\n${paste}`);
+    await say($, `push fix/x\n\n${paste}`);
+    expect(await grant()).toContain('granted by');
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
-  test("takes back the latest message's grant, so a step it covered still runs", async ($, on) => {
+  test('takes back a standing grant, so a step it covers still runs', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    const message = {
-      tree: null,
-      nudged: true,
-      prWindow: false,
-      grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-    };
-    reloadInto(on, keptRecord({ message }));
+    reloadInto(on, keptRecord({ grants: [SHIP_FIX] }));
     await startSession($);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
 
-  test("takes back a kept grant's pull request, the step the reload used to refuse", async ($, on) => {
+  test("takes back a standing grant's pull request", async ($, on) => {
     fakeWorld(on);
-    const message = {
-      tree: null,
-      nudged: true,
-      prWindow: false,
-      grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-    };
-    reloadInto(on, keptRecord({ message }));
+    reloadInto(on, keptRecord({ grants: [SHIP_FIX] }));
     await startSession($);
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
   });
 
-  test('a message heard before the take-back applies on top of the record', async ($, on) => {
+  test('a message heard before the take-back leaves a standing grant standing', async ($, on) => {
     const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
-    const message = {
-      tree: null,
-      nudged: true,
-      prWindow: false,
-      grant: { ...NO_GRANT_KEPT, push: 'push', pr: true },
-    };
     const tree = treeId(w, w.work);
     const review = {
       type: 'review-cycle:code-reviewer',
       trees: [tree, tree],
       reviewedPaths: ['a.ts'],
     };
-    await sayBeforeRecall($, on, { message, reviews: [review] }, 'fix the parser');
-    expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
+    await sayBeforeRecall($, on, { grants: [SHIP_FIX], reviews: [review] }, 'fix the parser');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
   });
 
@@ -176,7 +181,7 @@ describe('a reload of the module', () => {
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
   });
 
-  test('a newer message replaces the kept grant', async ($, on) => {
+  test('a standing grant is kept across messages, and a hold on it too', async ($, on) => {
     fakeWorld(on);
     let kept: any = null;
     on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
@@ -186,13 +191,16 @@ describe('a reload of the module', () => {
     await startSession($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.value.grant.push).toBe('push');
-    await say($, 'not yet');
+    expect(kept?.value.grants).toEqual([expect.objectContaining({ step: 'push', held: false })]);
+    await say($, 'and the lexer');
     await settle();
-    expect(kept?.value.grant.push).toBe('none');
+    expect(kept?.value.grants).toEqual([expect.objectContaining({ held: false })]);
+    await say($, 'wait');
+    await settle();
+    expect(kept?.value.grants).toEqual([expect.objectContaining({ held: true })]);
   });
 
-  test("a session's end clears the kept grant", async ($, on) => {
+  test("a session's end clears the kept grants", async ($, on) => {
     fakeWorld(on);
     on('session.end', () => ({ sessionId: 's' }));
     let kept: any = null;
@@ -203,10 +211,10 @@ describe('a reload of the module', () => {
     await startSession($);
     await asked($, ASK.ship);
     await settle();
-    expect(kept?.value.grant.pr).toBe(true);
+    expect(kept?.value.grants).toHaveLength(1);
     await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
     await settle();
-    expect(kept?.value.grant).toEqual(NO_GRANT_KEPT);
+    expect(kept?.value.grants).toEqual([]);
   });
 
   test('takes back an epic mandate, so the job keeps pushing', async ($, on) => {
@@ -310,17 +318,7 @@ describe('a reload of the module', () => {
   for (const [name, fields] of [
     ['a mandate on no epic', { mandate: { epic: '' } }],
     ['a mandate that is not one', { mandate: 'cpl-czgp' }],
-    [
-      'a grant that is not one',
-      {
-        message: {
-          tree: null,
-          nudged: true,
-          prWindow: false,
-          grant: { ...NO_GRANT_KEPT, push: 'everything' },
-        },
-      },
-    ],
+    ['a standing grant that is not one', { grants: [{ ...SHIP_FIX, step: 'everything' }] }],
     ['no pushes', { pushed: undefined }],
     ['a push that names no commit', { pushed: [['/repo/.git\torigin/x', 'zz']] }],
     [
@@ -341,7 +339,7 @@ describe('a reload of the module', () => {
       reloadInto(on, { ...keptRecord({ reviews: [review] }), ...fields });
       await startSession($);
       expect(toasts).toEqual([
-        "review-cycle could not read the user's grant it kept, so it starts this load with none",
+        "review-cycle could not read the user's grants it kept, so it starts this load with none",
       ]);
       const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
       expect(status.reviews).toBe(1);

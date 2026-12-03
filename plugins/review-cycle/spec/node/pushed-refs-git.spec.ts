@@ -110,8 +110,15 @@ describe('pushes, from remote-tracking reflogs', () => {
       g(b, 'push', '-q');
       g(a, 'fetch', '-q');
     });
-    expect(seen).toEqual([{ name: 'origin/main', id: mine }]);
+    expect(seen).toEqual([{ name: 'origin/main', id: mine, branch: 'main' }]);
     expect(g(a, 'rev-parse', 'origin/main').trim()).not.toBe(mine);
+  });
+  test('a push to a remote whose name holds a slash names the branch after it', async () => {
+    g(a, 'remote', 'add', 'team/origin', join(dir, 'remote.git'));
+    const seen = await pushedWith(a, () => {
+      g(a, 'push', '-q', 'team/origin', 'HEAD:refs/heads/fix/x');
+    });
+    expect(seen.map((p) => [p.name, p.branch])).toEqual([['team/origin/fix/x', 'fix/x']]);
   });
   test('a push that creates a branch is seen', async () => {
     expect(

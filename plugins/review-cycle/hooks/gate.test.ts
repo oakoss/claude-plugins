@@ -3,6 +3,7 @@ import { describe, expect, test } from 'claude-code/testing';
 import {
   ASK,
   asked,
+  asksFor,
   bash,
   contextOf,
   denied,
@@ -35,10 +36,9 @@ import {
   type World,
 } from './fixtures';
 
-// consent.ts offeredTargets reads the offer only as an answer's whole last
-// paragraph, unquoted.
+// How a refusal hands the agent the act_on step that grants a push to `branch`.
 const OWN_PARAGRAPH = (branch: string) =>
-  `alone in its last paragraph, without quotation marks, with no line above it ending in ':' or ',', then end your turn; their answer decides. The question: Push to \`${branch}\`? The command:`;
+  `as quote and {"step":"push","branch":"${branch}"}, then run the command again;`;
 
 describe('commands that neither commit nor push', () => {
   test('pass', async ($, on) => {
@@ -62,12 +62,12 @@ describe('asked for?', () => {
   test('a request from a peer session grants nothing', async ($, on) => {
     fakeWorld(on);
     await say($, 'push it', 'peer');
-    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
   });
   test('a commit request does not grant a push', async ($, on) => {
     fakeWorld(on);
     await say($, 'commit it');
-    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
   });
   test('a push the user asked for goes through', async ($, on) => {
     fakeWorld(on);
@@ -415,6 +415,10 @@ describe('after the command', () => {
     expect(has(unasked, 'pushed to origin/main without the user')).toBe(true);
     w.refs = { 'refs/remotes/origin/main': HEAD };
     await asked($, ASK.push);
+    const elsewhere = contextOf(await bash($, './ship.sh'));
+    expect(has(elsewhere, 'pushed to origin/main without the user')).toBe(true);
+    w.refs = { 'refs/remotes/origin/main': HEAD };
+    await asked($, 'Push `main` to `origin`?');
     expect(contextOf(await bash($, './ship.sh'))).toEqual([]);
   });
   test('a push that creates a remote-tracking ref is seen', async ($, on) => {
@@ -661,39 +665,36 @@ describe('a push the user did not ask for', () => {
     const w = fakeWorld(on);
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin fix/x');
-    expect(denied(r, "the user's latest message doesn't ask for a push, so nothing ran.")).toBe(
-      true,
-    );
-    expect(denied(r, 'the question mcp__review-cycle__offer gives for step push,')).toBe(true);
+    expect(denied(r, 'the user has not asked for a push, so nothing ran.')).toBe(true);
+    expect(denied(r, 'ask the user in your own words whether to push `fix/x`')).toBe(true);
+    expect(
+      denied(
+        r,
+        'when the user\'s latest message already asks to push `fix/x` to `origin`, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
+      ),
+    ).toBe(true);
+    expect(
+      denied(
+        r,
+        'then run the command again; otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn, and when they answer, call act_on so.',
+      ),
+    ).toBe(true);
     expect(denied(r, 'The command: git push origin fix/x')).toBe(true);
     expect(w.asked).toBeUndefined();
   });
-  test('runs once the next message says yes to the question', async ($, on) => {
+  test('runs once the user asks for it and act_on grants it', async ($, on) => {
     fakeWorld(on);
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
-    await ($ as any).turn.complete({
-      answer: 'Fixed.\n\nPush `fix/x` to `origin`?',
-      durationMs: 1,
-      isAborted: false,
-      turnId: 'main-1',
-      reason: 'answer',
-    });
-    await say($, 'yes');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
   test('stays refused when the next message asks for something else', async ($, on) => {
     fakeWorld(on);
     await say($, 'fix the parser');
-    await ($ as any).turn.complete({
-      answer: 'Fixed.\n\nPush `fix/x` to `origin`?',
-      durationMs: 1,
-      isAborted: false,
-      turnId: 'main-1',
-      reason: 'answer',
-    });
+    await endTurn($, 'answer', 'Fixed.\n\nPush `fix/x` to `origin`?');
     await say($, 'not yet, rename the helper first');
-    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'has not asked for a push')).toBe(true);
   });
   test('a commit with it is refused whole, and the commit alone runs', async ($, on) => {
     fakeWorld(on);
@@ -738,19 +739,25 @@ describe('a push the user did not ask for', () => {
     expect(ran(await bash($, 'git commit --dry-run -am x'))).toBe(true);
   });
   for (const text of ['push it', 'ship it', 'yes, push it']) {
-    test(`a request in the user's own words grants nothing: ${text}`, async ($, on) => {
+    test(`a request in the user's own words grants nothing until act_on quotes it: ${text}`, async ($, on) => {
       fakeWorld(on);
       await endTurn($, 'answer', `Done.\n\n${ASK.push}`);
       await say($, text);
-      expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+      expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
     });
   }
-  for (const text of ["wait, don't push", 'stop', 'yes']) {
-    test(`a message typed into the running turn leaves its grant alone: ${text}`, async ($, on) => {
+  test('a message typed into the running turn leaves its grant alone', async ($, on) => {
+    fakeWorld(on);
+    await asked($, ASK.push);
+    await queue($, 'yes');
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
+  for (const text of ["wait, don't push", 'stop']) {
+    test(`a stop typed into the running turn holds its grant: ${text}`, async ($, on) => {
       fakeWorld(on);
       await asked($, ASK.push);
       await queue($, text);
-      expect(ran(await bash($, 'git push'))).toBe(true);
+      expect(ran(await bash($, 'git push origin fix/x'))).toBe(false);
     });
   }
   test('a yes typed into the running turn grants nothing new', async ($, on) => {
@@ -787,8 +794,8 @@ describe('a force push', () => {
     fakeWorld(on);
     await asked($, ASK.push);
     const r = await bash($, 'git push --force-with-lease origin fix/x');
-    expect(denied(r, "doesn't ask for a force push")).toBe(true);
-    expect(denied(r, '"Force-push `fix/x` to `origin` with a lease?"')).toBe(true);
+    expect(denied(r, 'has not asked for a force push')).toBe(true);
+    expect(denied(r, asksFor(ASK.lease))).toBe(true);
     await asked($, ASK.lease);
     expect(ran(await bash($, 'git push --force-with-lease origin fix/x'))).toBe(true);
   });
@@ -797,7 +804,7 @@ describe('a force push', () => {
     await asked($, ASK.lease);
     const r = await bash($, 'git push --force origin fix/x');
     expect(denied(r, 'Use `--force-with-lease --force-if-includes` instead;')).toBe(true);
-    expect(denied(r, 'without a lease?"')).toBe(true);
+    expect(denied(r, '"step":"force-push-bare"')).toBe(true);
     expect(denied(await bash($, 'git push origin +fix/x'), 'a bare --force')).toBe(true);
     await asked($, 'Force-push `fix/x` to `origin` without a lease?');
     expect(ran(await bash($, 'git push --force origin fix/x'))).toBe(true);
@@ -817,7 +824,8 @@ describe('a force push', () => {
 
 describe('a push the user asked for', () => {
   test('"delete the branch" deletes a remote branch', async ($, on) => {
-    fakeWorld(on, pushing({}));
+    const gone = ['-\t:refs/heads/fix/x\t[deleted]'];
+    fakeWorld(on, pushing({ git: remoteSide({ 'origin --delete fix/x': gone }) }));
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push origin --delete fix/x'))).toBe(false);
     await asked($, 'Delete `fix/x` from `origin`?');
@@ -839,10 +847,7 @@ describe('a push the user asked for', () => {
     await asked($, ASK.push);
     const r = await bash($, 'git push');
     expect(ran(r)).toBe(true);
-    // This world answers no dry run, so the only note says where it went is unchecked.
-    expect(contextOf(r)).toEqual([
-      'review-cycle ran the push the user asked for without fully checking where it goes: its dry run named no ref it would update. If it may have reached the default branch or a tag they did not name, tell them.',
-    ]);
+    expect(contextOf(r)).toEqual([]);
   });
   test('a reviewed commit beside it is not reported either', async ($, on) => {
     fakeStore(on);
@@ -1000,7 +1005,7 @@ describe('a push the user asked for', () => {
         if (armed && a.includes('for-each-ref')) {
           armed = false;
           void ($ as any).prompt.submit({
-            text: 'stop',
+            text: 'also update the docs',
             origin: { kind: 'composer' },
             wait: false,
             turnId: 't',
@@ -1167,7 +1172,7 @@ describe('the prUpdates setting', () => {
     fakeWorld(on, pushing({ git: openPull([OWN_PULL]) }));
     await say($, 'fix the failing test');
     const r = await bash($, 'git push');
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
     expect(denied(r, 'prUpdates')).toBe(false);
   });
   for (const [what, pulls, why] of [
@@ -1181,7 +1186,7 @@ describe('the prUpdates setting', () => {
       fakeWorld(on, pushing({ settings: { local: updating('push fixes') }, git }));
       await say($, 'fix the failing test');
       const r = await bash($, 'git push');
-      expect(denied(r, "doesn't ask for a push")).toBe(true);
+      expect(denied(r, 'has not asked for a push')).toBe(true);
       expect(
         denied(
           r,
@@ -1196,7 +1201,7 @@ describe('the prUpdates setting', () => {
     await say($, 'fix the failing test');
     expect(denied(await bash($, 'git push origin main'), 'default branch')).toBe(true);
     expect(
-      denied(await bash($, 'git push --force-with-lease'), "doesn't ask for a force push"),
+      denied(await bash($, 'git push --force-with-lease'), 'has not asked for a force push'),
     ).toBe(true);
   });
   test('a push to a branch its tool rebuilds asks', async ($, on) => {
@@ -1211,7 +1216,7 @@ describe('the prUpdates setting', () => {
     async ($, on) => {
       fakeWorld(on, pushing({ settings: { project: updating('ask') }, git: openPull([OWN_PULL]) }));
       await say($, 'fix the failing test');
-      expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+      expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
     },
   );
 });
@@ -1332,14 +1337,10 @@ describe('a repository that pushes to its default branch', () => {
   });
   test('opted in, a force, a delete or a tag on the default branch still asks', async ($, on) => {
     openedRemote(on, ON);
-    // A lease granted for another branch reaches the default-branch check.
+    // A lease granted for another branch covers no force of the default branch.
     await asked($, ASK.lease);
-    expect(
-      denied(
-        await bash($, 'git push origin --force-with-lease main'),
-        '`main`, the default branch',
-      ),
-    ).toBe(true);
+    const forced = await bash($, 'git push origin --force-with-lease main');
+    expect(denied(forced, 'has not asked for a force push')).toBe(true);
     await say($, 'fix the parser');
     expect(denied(await bash($, 'git push origin --delete main'), 'deletes')).toBe(true);
     expect(denied(await bash($, 'git push origin v1'), 'the tag `v1`')).toBe(true);
@@ -1360,7 +1361,7 @@ describe('the stop-before setting', () => {
     fakeWorld(on, pushing({ settings: { local: stops('commit') } }));
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
-    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.stopBefore).toBe('push');
   });
@@ -1403,7 +1404,7 @@ describe('the stop-before setting', () => {
     ],
     ['git push origin v1', TAG, 'it pushes the tag `v1`', 'Push the `v1` tag?'],
     // push.followTags carries a new annotated tag along with the branch.
-    ['git push', [NEW_BRANCH, ...TAG], 'it pushes the tag `v1`', 'Push the `v1` tag?'],
+    ['git push', [NEW_BRANCH, ...TAG], 'it pushes the tag `v1`', 'split'],
     [
       'git push',
       'fail',
@@ -1411,7 +1412,12 @@ describe('the stop-before setting', () => {
       'unchecked',
     ],
     ['git push --tags', null, 'it pushes tags', 'runs'],
-    ['git push origin --delete old', null, 'it deletes a remote branch', 'runs'],
+    [
+      'git push origin --delete old',
+      ['-\t:refs/heads/old\t[deleted]'],
+      'it deletes a remote branch',
+      'Delete `old` from `origin`?',
+    ],
     ['git push --all', null, 'it pushes every branch', 'runs'],
     ['git push origin "$BRANCH"', null, 'its remote or branch is built at run time', 'refused'],
   ];
@@ -1438,14 +1444,21 @@ describe('the stop-before setting', () => {
         expect(denied(await bash($, command), 'cannot check that a reviewer saw')).toBe(true);
         return;
       }
+      // A grant for one ref covers no push that lands another.
+      if (then === 'split') {
+        expect(denied(await bash($, command), 'run it as one command for each')).toBe(true);
+        return;
+      }
       if (then !== 'runs') {
-        expect(denied(await bash($, command), 'which the request did not name')).toBe(true);
+        // A delete's refusal names the step with a stand-in branch.
+        const pin = then.startsWith('Delete') ? '"step":"delete"' : asksFor(then);
+        expect(denied(await bash($, command), pin)).toBe(true);
         await asked($, then);
       }
       expect(ran(await bash($, command))).toBe(true);
     });
   }
-  test('a yes to the offer the refusal suggests lets the push run', async ($, on) => {
+  test('a grant of the step the refusal hands over lets the push run', async ($, on) => {
     const git = remoteSide({
       'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
     });
@@ -1453,11 +1466,10 @@ describe('the stop-before setting', () => {
     await say($, 'push it');
     const r = await bash($, 'git push origin main');
     expect(denied(r, OWN_PARAGRAPH('main'))).toBe(true);
-    await ($ as any).turn.complete({ answer: 'Done.\n\nPush to `main`?', reason: 'answer' });
-    await say($, 'yes');
+    await asked($, 'Push to `main`?');
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
-  // Asked for the force and the target apart, each yes would drop the other's grant.
+  // A force and its target are granted together, by one step naming both.
   const forced: [string, string, string][] = [
     [
       'git push --force origin main',
@@ -1469,43 +1481,37 @@ describe('the stop-before setting', () => {
       '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
       'Force-push the `v1` tag without a lease?',
     ],
+    // act_on grants no leased force of a tag, so a lease asks for the bare one.
     [
       'git push --force-with-lease origin v1',
       '+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)',
-      'Force-push the `v1` tag with a lease?',
-    ],
-    [
-      'git push origin main v1',
-      ' \trefs/heads/main:refs/heads/main\tabc..def\n*\trefs/tags/v1:refs/tags/v1\t[new tag]',
-      'Push `main` and the `v1` tag?',
+      'Force-push the `v1` tag without a lease?',
     ],
   ];
   for (const [command, line, question] of forced) {
-    test(`${command}: one yes to "${question}" runs it`, async ($, on) => {
+    test(`${command}: one grant of "${question}" runs it`, async ($, on) => {
       const git = remoteSide({ [command.replace(/^git push /, '')]: line.split('\n') });
       fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
       await say($, 'fix the parser');
-      const hint = `The question: ${question} The command:`;
-      expect(denied(await bash($, command), hint)).toBe(true);
-      await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-      await say($, 'yes');
+      expect(denied(await bash($, command), asksFor(question))).toBe(true);
+      await asked($, question);
       expect(ran(await bash($, command))).toBe(true);
     });
   }
-  test('a typed bare force that names no tag asks the forced tag question, whose yes runs it', async ($, on) => {
-    const command = 'git push --force origin v1';
-    const git = remoteSide({
-      '--force origin v1': ['+\trefs/tags/v1:refs/tags/v1\tabc...def (forced update)'],
-    });
+  test('a push of a branch and a tag is granted as two pushes', async ($, on) => {
+    const lines = [
+      ' \trefs/heads/main:refs/heads/main\tabc..def',
+      '*\trefs/tags/v1:refs/tags/v1\t[new tag]',
+    ];
+    const git = remoteSide({ 'origin main v1': lines });
     fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
-    await say($, 'force push without a lease');
-    const question = 'Force-push the `v1` tag without a lease?';
-    expect(denied(await bash($, command), `The question: ${question} The command:`)).toBe(true);
-    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-    await say($, 'yes');
-    expect(ran(await bash($, command))).toBe(true);
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push origin main v1');
+    expect(denied(r, 'run it as one command for each')).toBe(true);
+    expect(denied(r, '{"step":"push","branch":"main"}')).toBe(true);
+    expect(denied(r, '{"step":"push-tag","version":"v1"}')).toBe(true);
   });
-  test('a yes to the lease question for the default branch runs a lease-forced push', async ($, on) => {
+  test('a lease grant for the default branch runs a lease-forced push', async ($, on) => {
     const command = 'git push --force-with-lease origin main';
     const git = remoteSide({
       '--force-with-lease origin main': [
@@ -1514,51 +1520,37 @@ describe('the stop-before setting', () => {
     });
     fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
     await say($, 'fix the parser');
-    const question = 'Force-push `main` to `origin` with a lease?';
-    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-    await say($, 'yes');
+    await asked($, 'Force-push `main` to `origin` with a lease?');
     expect(ran(await bash($, command))).toBe(true);
   });
-  test('a yes to a forced push of another branch still asks before the default branch', async ($, on) => {
+  test('a forced push granted for another branch does not force the default branch', async ($, on) => {
     const git = remoteSide({
       '--force origin main': ['+\trefs/heads/main:refs/heads/main\tabc...def (forced update)'],
     });
     fakeWorld(on, pushing({ settings: { local: stops('push') }, git }));
     await say($, 'fix the parser');
-    await ($ as any).turn.complete({
-      answer: 'Done.\n\nForce-push `fix/x` to `origin` without a lease?',
-      reason: 'answer',
-    });
-    await say($, 'yes');
+    await asked($, 'Force-push `fix/x` to `origin` without a lease?');
     const r = await bash($, 'git push --force origin main');
-    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
+    expect(denied(r, '{"step":"force-push-bare","branch":"main"}')).toBe(true);
   });
-  test("a yes to the offer tool's push question for the default branch runs it at once", async ($, on) => {
+  test('a grant to push the default branch runs it at once', async ($, on) => {
     const git = remoteSide({
       'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
     });
     fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
     await say($, 'fix the parser');
-    await ($ as any).turn.complete({
-      answer: 'Done.\n\nPush `main` to `origin`?',
-      reason: 'answer',
-    });
-    await say($, 'yes');
+    await asked($, 'Push `main` to `origin`?');
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
-  test('a yes to a push question for another branch still asks before the default branch', async ($, on) => {
+  test('a push granted for another branch still asks before the default branch', async ($, on) => {
     const git = remoteSide({
       'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
     });
     fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
     await say($, 'fix the parser');
-    await ($ as any).turn.complete({
-      answer: 'Done.\n\nPush `fix/x` to `origin`?',
-      reason: 'answer',
-    });
-    await say($, 'yes');
+    await asked($, ASK.push);
     const r = await bash($, 'git push origin main');
-    expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
+    expect(denied(r, '{"step":"push","branch":"main"}')).toBe(true);
   });
   const named: [string, readonly string[], string][] = [
     [
@@ -1570,28 +1562,27 @@ describe('the stop-before setting', () => {
   ];
   for (const [command, lines, question] of named) {
     for (const rung of ['push', 'never stop']) {
-      test(`stopping before ${rung}, ${command} first asks "${question}", and a yes runs it`, async ($, on) => {
+      test(`stopping before ${rung}, ${command} first asks for "${question}", and its grant runs it`, async ($, on) => {
         const git = remoteSide({ [command.replace(/^git push /, '')]: lines });
         fakeWorld(on, pushing({ settings: { local: stops(rung) }, git }));
         await say($, 'fix the parser');
-        expect(denied(await bash($, command), `The question: ${question} The command:`)).toBe(true);
-        await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-        await say($, 'yes');
+        expect(denied(await bash($, command), asksFor(question))).toBe(true);
+        await asked($, question);
         expect(ran(await bash($, command))).toBe(true);
       });
     }
   }
-  test('a push to a feature branch still asks the plain push question', async ($, on) => {
+  test('a push to a feature branch still asks for the plain push', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('push') } }));
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push'), 'such as "Push `fix/x` to `origin`?"')).toBe(true);
+    expect(denied(await bash($, 'git push'), asksFor(ASK.push))).toBe(true);
   });
-  test('a push no yes can cover says what to change instead of asking', async ($, on) => {
+  test('a push no grant can cover says what to change instead of asking', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('push') } }));
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin "$BRANCH"');
     expect(denied(r, 'Write the remote and branch out.')).toBe(true);
-    expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
+    expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
   // The Review gate off, since a dry run that fails leaves coverage unchecked.
   test(
@@ -1612,7 +1603,8 @@ describe('the stop-before setting', () => {
       fakeWorld(on, pushing({ git }));
       await asked($, ASK.push);
       const r = await bash($, 'git push origin main other');
-      expect(denied(r, '`main`, the default branch, which the request did not name')).toBe(true);
+      expect(denied(r, '{"step":"push","branch":"main"}')).toBe(true);
+      expect(denied(r, '"branch":"other"')).toBe(false);
     },
   );
   test("a user's push never deletes the default branch, even named", async ($, on) => {
@@ -1621,7 +1613,7 @@ describe('the stop-before setting', () => {
     await asked($, 'Push to `main`?');
     const r = await bash($, 'git push origin :main');
     expect(denied(r, 'it deletes `main`, the default branch')).toBe(true);
-    expect(denied(r, 'The gate never does that for the user')).toBe(true);
+    expect(denied(r, 'never does that for the user')).toBe(true);
   });
   test('a git step before a push the user asked for asks, since it can change where it goes', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
@@ -1629,14 +1621,14 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'git fetch && git push');
     expect(denied(r, '`git fetch` runs before it in the same command')).toBe(true);
   });
-  test('a remote branch delete asks a question its reply grants', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git: remoteSide({}) }));
+  test('a remote branch delete asks, and a grant to delete it runs it', async ($, on) => {
+    const git = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin --delete old');
-    expect(denied(r, '"Delete `fix/x` from `origin`?"')).toBe(true);
+    expect(denied(r, '"step":"delete"')).toBe(true);
     expect(denied(r, '`gh pr merge --delete-branch`')).toBe(true);
-    await endTurn($, 'answer', 'Delete `old` from `origin`?');
-    await say($, 'yes');
+    await asked($, 'Delete `old` from `origin`?');
     expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
   });
   test("a pull request's push runs unnoted, but still asks before main", async ($, on) => {
@@ -1742,7 +1734,7 @@ describe('the stop-before setting', () => {
     fakeWorld(on, pushing({}));
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin main');
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
     expect(denied(r, 'asks whatever the setting')).toBe(false);
   });
   test('a force push asks whatever the setting', async ($, on) => {
@@ -1770,8 +1762,8 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { settings: { local: stops('open PR') } });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr create --fill');
-    expect(denied(r, "doesn't ask for a pull request")).toBe(true);
-    expect(denied(r, 'The question: Open a pull request? The command:')).toBe(true);
+    expect(denied(r, 'has not asked for a pull request')).toBe(true);
+    expect(denied(r, asksFor('Open a pull request?'))).toBe(true);
   });
   test('by default a pull request asks, and a request for one lets it run', async ($, on) => {
     const w = fakeWorld(on);
@@ -1838,7 +1830,9 @@ describe('the stop-before setting', () => {
   test('a merge asks at a merge rung and runs once asked for', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr merge 116 --squash'), "doesn't ask for a merge")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 116 --squash'), 'has not asked for a merge')).toBe(
+      true,
+    );
     await asked($, 'Merge #116?');
     expect(ran(await bash($, 'gh pr merge 116 --squash --delete-branch'))).toBe(true);
   });
@@ -1877,7 +1871,7 @@ describe('the stop-before setting', () => {
       git: github('oakum/version-packages'),
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr merge 62'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 62'), 'has not asked for a release')).toBe(true);
     await asked($, 'Release #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
@@ -1887,7 +1881,9 @@ describe('the stop-before setting', () => {
       git: github('oakum/version-packages'),
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr merge 62 --auto'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 62 --auto'), 'has not asked for a release')).toBe(
+      true,
+    );
     expect(ran(await bash($, 'gh pr merge 116'))).toBe(false);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.stopBefore).toBe('release');
@@ -1904,7 +1900,7 @@ describe('the stop-before setting', () => {
       git: github('oakum/version-packages'),
     });
     await asked($, 'Merge #62?');
-    expect(denied(await bash($, 'gh pr merge 62'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 62'), 'has not asked for a release')).toBe(true);
     await asked($, 'Release #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
   });
@@ -1912,10 +1908,8 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'should we push the stack?');
     const refused = await bash($, 'gh stack push');
-    expect(denied(refused, "doesn't ask for a forced push")).toBe(true);
-    expect(denied(refused, 'The question: Force-push the stack with a lease? The command:')).toBe(
-      true,
-    );
+    expect(denied(refused, 'has not asked for a forced push')).toBe(true);
+    expect(denied(refused, asksFor('Force-push the stack with a lease?'))).toBe(true);
   });
   test('a merge whose pull request cannot be looked up asks where a release would', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fail') });
@@ -1947,7 +1941,9 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'GitHub did not answer in time')).toBe(true);
     expect(denied(r, 'Run the same command again')).toBe(true);
     const views = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
-    expect(views.map((c) => c.init?.timeoutMs)).toEqual([5000, 10_000]);
+    // The merge lookup for the grant, retried; then the release lookup the
+    // setting alone needs.
+    expect(views.map((c) => c.init?.timeoutMs)).toEqual([5000, 10_000, 5000]);
   });
   test('a lookup that answers on its second try lets the merge run', async ($, on) => {
     let tries = 0;
@@ -2010,7 +2006,7 @@ describe('the stop-before setting', () => {
   test('an approval and a merge are asked for apart', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await asked($, 'Approve #116?');
-    expect(denied(await bash($, 'gh pr merge 116'), "doesn't ask for a merge")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 116'), 'has not asked for a merge')).toBe(true);
     expect(ran(await bash($, 'gh pr review 116 -a'))).toBe(true);
     await asked($, 'Merge #116?');
     expect(denied(await bash($, 'gh pr review 116 --approve=true'), 'an approval')).toBe(true);
@@ -2027,7 +2023,7 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const comment = await bash($, 'gh pr comment 116 --body done');
     expect(denied(comment, 'a comment on GitHub')).toBe(true);
-    expect(denied(comment, "with no line above it ending in ':' or ','")).toBe(true);
+    expect(denied(comment, 'call mcp__review-cycle__act_on')).toBe(true);
     expect(denied(await bash($, 'gh pr review 116 -c -b ok'), 'a comment on GitHub')).toBe(true);
     expect(denied(await bash($, 'gh issue comment 9 --body ok'), 'a comment on GitHub')).toBe(true);
     await asked($, 'Reply to the review on #116?');
@@ -2051,23 +2047,20 @@ describe('the stop-before setting', () => {
       true,
     );
     const question = 'Force-push the stack with a lease and open its pull requests?';
-    expect(denied(r, `The question: ${question} The command:`)).toBe(true);
-    await endTurn($, 'answer', question);
-    await say($, 'yes');
+    expect(denied(r, asksFor(question))).toBe(true);
+    await asked($, question);
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
-  test('a lease asked in the message still has gh stack submit ask for both, since the answer is a new message', async ($, on) => {
+  test('a stack push grant still has gh stack submit ask for its pull requests', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    await endTurn($, 'answer', 'Force-push the stack with a lease?');
-    await say($, 'yes');
+    await asked($, ASK.stackLease);
     const r = await bash($, 'gh stack submit --auto');
     expect(denied(r, 'also pushes every active branch')).toBe(true);
     // gh stack link pushes plainly, so it is never asked a lease.
     const link = await bash($, 'gh stack link feat/a feat/b');
-    expect(denied(link, "doesn't ask for a pull request")).toBe(true);
+    expect(denied(link, 'has not asked for a pull request')).toBe(true);
     expect(denied(link, 'also pushes every active branch')).toBe(false);
-    await endTurn($, 'answer', 'Force-push the stack with a lease and open its pull requests?');
-    await say($, 'yes');
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
   test('where the setting allows a push its lease cannot bound, gh stack submit still asks for both; gh stack link never for a lease', async ($, on) => {
@@ -2077,7 +2070,7 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'gh stack submit --auto');
     expect(denied(r, 'also pushes every active branch')).toBe(true);
     const link = await bash($, 'gh stack link feat/a feat/b');
-    expect(denied(link, "doesn't ask for a pull request")).toBe(true);
+    expect(denied(link, 'has not asked for a pull request')).toBe(true);
     expect(denied(link, 'also pushes every active branch')).toBe(false);
   });
   test('gh stack is read: moving around runs, a stack push asks for its lease', async ($, on) => {
@@ -2099,18 +2092,22 @@ describe('the stop-before setting', () => {
   });
   test('gh stack link pushes its branches: the default one needs naming', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    await asked($, ASK.ship);
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
     const link = await bash($, 'gh stack link main feat/a');
     expect(denied(link, '`main`, the default branch')).toBe(true);
-    expect(denied(link, OWN_PARAGRAPH('main'))).toBe(true);
+    expect(denied(link, 'The gate never does that for the user.')).toBe(true);
+    expect(denied(link, '`!` before it at their prompt runs it')).toBe(true);
+    expect(denied(link, 'mcp__review-cycle__act_on')).toBe(false);
     expect(ran(await bash($, 'gh stack link feat/a feat/b'))).toBe(true);
     expect(denied(await bash($, 'cd .. && gh stack link feat/a'), 'Run it on its own')).toBe(true);
   });
-  test('gh stack link with no push asked for first asks the question naming the default branch', async ($, on) => {
+  test('gh stack link with only a pull request granted still asks for its push', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await asked($, 'Open a pull request?');
-    expect(denied(await bash($, 'gh stack link main feat/a'), OWN_PARAGRAPH('main'))).toBe(true);
-    expect(denied(await bash($, 'gh stack link feat/a feat/b'), "doesn't ask for a push")).toBe(
+    expect(
+      denied(await bash($, 'gh stack link main feat/a'), 'The gate never does that for the user.'),
+    ).toBe(true);
+    expect(denied(await bash($, 'gh stack link feat/a feat/b'), 'has not asked for a push')).toBe(
       true,
     );
   });
@@ -2136,7 +2133,7 @@ describe('the stop-before setting', () => {
     await asked($, 'Merge #3?');
     const refused = await bash($, 'gh stack merge 3 --yes --squash');
     expect(denied(refused, 'merges #2, #3 together')).toBe(true);
-    expect(denied(refused, 'The question: Merge #2 and #3? The command:')).toBe(true);
+    expect(denied(refused, asksFor('Merge #2 and #3?'))).toBe(true);
     await asked($, 'Merge #2 and #3?');
     expect(ran(await bash($, 'gh stack merge 3 --yes --squash'))).toBe(true);
     const looked = w.calls.map((c) => c.argv.join(' ')).filter((a) => a.startsWith('gh '));
@@ -2144,7 +2141,7 @@ describe('the stop-before setting', () => {
     expect(looked.some((a) => a.startsWith('gh pr view 2 '))).toBe(true);
     expect(looked.some((a) => a.startsWith('gh pr view 3 '))).toBe(true);
   });
-  test('a stack push runs on a push request while it overwrites only what this agent pushed', async ($, on) => {
+  test('a stack push the setting lets through runs while it overwrites only what this agent pushed', async ($, on) => {
     const MINE = 'a'.repeat(40);
     const THEIRS_TIP = 'b'.repeat(40);
     const catalog = JSON.stringify({
@@ -2169,7 +2166,7 @@ describe('the stop-before setting', () => {
       return github('spike/two')(a);
     };
     const w = fakeWorld(on, {
-      settings: { local: stops('push') },
+      settings: { local: stops('open PR') },
       git: answers,
       files: { '/repo/.git/gh-stack': catalog },
       shell(this: World, command: string) {
@@ -2178,12 +2175,11 @@ describe('the stop-before setting', () => {
         this.reflogs = { 'refs/remotes/origin/spike/two': [`${MINE} update by push`] };
       },
     });
-    await asked($, ASK.push);
+    await say($, 'fix the parser');
     expect(denied(await bash($, 'gh stack push'), 'never saw this agent push')).toBe(true);
     // A forced push the user asked for runs, and the gate records what it pushed.
     await asked($, ASK.stackLease);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
-    await asked($, ASK.push);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
     // Someone else pushed to the branch since.
     onRemote = THEIRS_TIP;
@@ -2211,6 +2207,7 @@ describe('the stop-before setting', () => {
       'origin spike/one': [newBranch('spike/one')],
       'origin fix/x': [newBranch('fix/x')],
       'origin :old spike/two': ['-\t:refs/heads/old\t[deleted]', newBranch('spike/two')],
+      '--delete origin spike/two': ['-\t:refs/heads/spike/two\t[deleted]'],
       '--force origin spike/two': [
         '+\trefs/heads/spike/two:refs/heads/spike/two\ta...b (forced update)',
       ],
@@ -2240,16 +2237,12 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'git push origin spike/one'))).toBe(true);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     // A delete is judged as any push is, not steered to a command that cannot delete.
+    await asked($, 'Delete `spike/two` from `origin`?');
     expect(ran(await bash($, 'git push --delete origin spike/two'))).toBe(true);
     // A refusal of its own comes before the steer.
     expect(denied(await bash($, 'git push --force origin spike/two'), 'without a lease')).toBe(
       true,
     );
-    // A push that also deletes is steered for the layer it updates.
-    await asked($, 'Delete `old` from `origin`?');
-    expect(
-      denied(await bash($, 'git push origin :old spike/two'), 'is a layer of a gh-stack stack'),
-    ).toBe(true);
   });
   test('without a stack catalog, a push gets no extra dry run for it', async ($, on) => {
     const w = fakeWorld(on, { git: remoteSide() });
@@ -2311,7 +2304,7 @@ describe('the stop-before setting', () => {
       stacks: [{ trunk: { branch: 'main' }, branches: [{ branch: 'spike/two' }] }],
     });
     fakeWorld(on, {
-      settings: { local: stops('push') },
+      settings: { local: stops('open PR') },
       files: { '/repo/.git/gh-stack': catalog },
       git: (a) =>
         a === 'git symbolic-ref --quiet --short HEAD'
@@ -2328,7 +2321,7 @@ describe('the stop-before setting', () => {
     });
     reloadInto(on, keptRecord({ pushed: [['/repo/.git\torigin/spike/two', MINE]] }));
     await startSession($);
-    await asked($, ASK.push);
+    await say($, 'fix the parser');
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
   });
   test('a stack number is read as a stack, and only a 404 reads it as a pull request', async ($, on) => {
@@ -2377,12 +2370,6 @@ describe('the stop-before setting', () => {
     expect(ran(await bash($, 'gh stack merge 3 --yes'))).toBe(true);
     await asked($, 'Merge up to #2?');
     expect(denied(await bash($, 'gh stack merge 3 --yes'), 'merges #2, #3 together')).toBe(true);
-    await endTurn($, 'answer', 'Both layers are green.\n\nMerge up to #3?');
-    await say($, 'yes');
-    expect(ran(await bash($, 'gh stack merge 3 --yes'))).toBe(true);
-    await endTurn($, 'answer', 'Merge up to #3?\n\nOr hold off.');
-    await say($, 'yes');
-    expect(denied(await bash($, 'gh stack merge 3 --yes'), 'merges #2, #3 together')).toBe(true);
   });
   test('a merge yes naming another pull request does not reach the version pull request', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('oakum/version-packages') });
@@ -2390,113 +2377,41 @@ describe('the stop-before setting', () => {
     const other = 'it merges #130, and the user asked to merge #131';
     expect(denied(await bash($, 'gh pr merge 130'), other)).toBe(true);
   });
-  test('a refused yes names the question it answered', async ($, on) => {
+  test("a yes to a question in the agent's own words grants nothing until act_on quotes it", async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn(
-      $,
-      'answer',
-      'Should I squash-merge #3, then #4? They touch different files, so neither needs a rebase after the other merges.',
-    );
+    await endTurn($, 'answer', 'Should I squash-merge #3, then #4? They touch different files.');
     await say($, 'Ok, lets do that');
-    const r = await bash($, 'gh pr merge 3 --squash');
-    expect(denied(r, 'a question the gate does not read')).toBe(true);
-    expect(denied(r, '("Should I squash-merge #3')).toBe(true);
-    const viaMcp = await mcp($, 'mcp__github__merge_pull_request', {
-      owner: 'o',
-      repo: 'r',
-      pullNumber: 3,
-    });
-    expect(denied(viaMcp, '("Should I squash-merge #3')).toBe(true);
-    // A prompt queued into the turn keeps the reason; a later message drops it.
-    await queue($, 'also update the docs');
-    expect(denied(await bash($, 'gh pr merge 3 --squash'), '("Should I squash-merge #3')).toBe(
-      true,
-    );
-    await say($, 'thanks');
-    expect(denied(await bash($, 'gh pr merge 3 --squash'), 'does not read')).toBe(false);
-  });
-  test("a session's end drops the reason a refused yes gave", async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    on('session.end', () => ({ sessionId: 's' }));
-    await endTurn(
-      $,
-      'answer',
-      'Should I squash-merge #3, then #4? They touch different files, so neither needs a rebase after the other merges.',
-    );
-    await say($, 'Ok, lets do that');
-    expect(denied(await bash($, 'gh pr merge 3 --squash'), '("Should I squash-merge #3')).toBe(
-      true,
-    );
-    await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } });
-    const r = await bash($, 'gh pr merge 3 --squash');
-    expect(denied(r, 'merge')).toBe(true);
-    expect(denied(r, '("Should I squash-merge #3')).toBe(false);
-  });
-  test('a refused yes names its reason only for the steps the offer named', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('pr') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Should I open a PR? After that, CI will run.');
-    await say($, 'yes');
-    expect(
-      denied(await bash($, 'gh pr create --fill'), 'a question the gate does not read ("Should I'),
-    ).toBe(true);
-    const merge = await bash($, 'gh pr merge 3 --squash');
-    expect(denied(merge, "doesn't ask for a merge")).toBe(true);
-    expect(denied(merge, 'does not read')).toBe(false);
-  });
-  test('a merge offer the gate cannot read names its reason on the release it is', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', 'Should I merge #62? After that, CI will run.');
-    await say($, 'yes');
-    expect(
-      denied(await bash($, 'gh pr merge 62'), 'a question the gate does not read ("Should I'),
-    ).toBe(true);
-  });
-  test("a merge offer's reason stays off a push it never offered", async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('push') }, git: remoteSide({}) }));
-    await endTurn($, 'answer', 'Should I merge #3? After that, CI will run.');
-    await say($, 'yes');
-    const r = await bash($, 'git push origin fix/x');
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
-    expect(denied(r, '(their')).toBe(false);
-  });
-  test('a refused yes to a push names its question too', async ($, on) => {
-    fakeWorld(on, pushing({ settings: { local: stops('push') }, git: remoteSide({}) }));
-    await review($);
-    await endTurn($, 'answer', 'Should I commit and push? After that, CI will run.');
-    await say($, 'yes');
-    expect(
-      denied(
-        await bash($, 'git push origin fix/x'),
-        'a question the gate does not read ("Should I',
-      ),
-    ).toBe(true);
-    expect(
-      denied(
-        await bash($, 'git push origin --delete old'),
-        'a question the gate does not read ("Should I',
-      ),
-    ).toBe(true);
-  });
-  test('a yes to a squash-merge offer listing pull requests in turn merges each', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Squash-merge #3 and #4?');
-    await say($, 'yes');
+    expect(denied(await bash($, 'gh pr merge 3 --squash'), 'has not asked for a merge')).toBe(true);
+    const quote = 'Ok, lets do that';
+    const r = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'merge',
+      pulls: ['3', '4'],
+      method: 'squash',
+      quote,
+    } as never);
+    expect((r as { result: string }).result).toContain('granted by');
     expect(ran(await bash($, 'gh pr merge 3 --squash'))).toBe(true);
-    expect(ran(await bash($, 'gh pr merge 4 --squash'))).toBe(true);
+  });
+  test('a grant to squash-merge several pull requests merges each, and no other', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
+    await asked($, 'Squash-merge #3 and #4?');
     const other = 'it merges #5, and the user asked to merge #3, #4';
     expect(denied(await bash($, 'gh pr merge 5 --squash'), other)).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 3 --squash'))).toBe(true);
+    expect(ran(await bash($, 'gh pr merge 4 --squash'))).toBe(true);
   });
   test('a GitHub MCP merge is judged as gh pr merge, under any server name', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const pr = { owner: 'o', repo: 'r', pullNumber: 116, commit_message: 'long text' };
     const r = await mcp($, 'mcp__github__merge_pull_request', pr);
-    expect(denied(r, "doesn't ask for a merge")).toBe(true);
+    expect(denied(r, 'has not asked for a merge')).toBe(true);
     expect(
       denied(r, 'mcp__github__merge_pull_request {"owner":"o","repo":"r","pullNumber":116}'),
     ).toBe(true);
     const other = 'mcp__gh__work__merge_pull_request';
-    expect(denied(await mcp($, other, pr), "doesn't ask for a merge")).toBe(true);
+    expect(denied(await mcp($, other, pr), 'has not asked for a merge')).toBe(true);
     await asked($, 'Merge #116?');
     expect(denied(await mcp($, other, pr), 'review-cycle')).toBe(false);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
@@ -2613,7 +2528,7 @@ describe('the stop-before setting', () => {
     expect(denied(main, 'it pushes to `main`, the default branch')).toBe(true);
     await asked($, ASK.push);
     const unnamed = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' });
-    expect(denied(unnamed, 'which the request did not name')).toBe(true);
+    expect(denied(unnamed, '{"step":"push","branch":"main"}')).toBe(true);
     await asked($, 'Push to `main`?');
     expect(ran(await mcp($, 'mcp__github__create_branch', { ...at, branch: 'main' }))).toBe(true);
   });
@@ -2628,9 +2543,8 @@ describe('the stop-before setting', () => {
       ];
       for (const [push, question] of pushes) {
         await say($, 'fix the parser');
-        expect(denied(await push(), `The question: ${question} The command:`)).toBe(true);
-        await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-        await say($, 'yes');
+        expect(denied(await push(), asksFor(question))).toBe(true);
+        await asked($, question);
         expect(ran(await push())).toBe(true);
       }
     });
@@ -2645,8 +2559,7 @@ describe('the stop-before setting', () => {
       await say($, 'fix the parser');
       const r = await bash($, command);
       expect(denied(r, 'the gate never does that for the user')).toBe(true);
-      expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
-      expect(denied(r, 'The question:')).toBe(false);
+      expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
       await say($, 'push the v1 tag');
       expect(ran(await bash($, command))).toBe(false);
     }
@@ -2659,7 +2572,7 @@ describe('the stop-before setting', () => {
     });
     await say($, 'fix the parser');
     const push = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc');
-    expect(denied(push, 'The question: Push to `main`? The command:')).toBe(true);
+    expect(denied(push, asksFor('Push to `main`?'))).toBe(true);
     // The review check reads the targets first, and its failure refuses the push.
     const git = await bash($, 'git push origin main');
     expect(denied(git, 'the gate failed while checking this command')).toBe(true);
@@ -2669,7 +2582,7 @@ describe('the stop-before setting', () => {
     const moved = 'gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true';
     await say($, 'fix the parser');
     const r = await bash($, moved);
-    expect(denied(r, 'The question: Push the `v1` tag?')).toBe(false);
+    expect(denied(r, asksFor('Push the `v1` tag?'))).toBe(false);
     await say($, 'push the v1 tag');
     expect(denied(await bash($, moved), 'bare force')).toBe(true);
   });
@@ -2678,9 +2591,8 @@ describe('the stop-before setting', () => {
     const moved = 'gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true';
     await say($, 'fix the parser');
     const question = 'Force-push the `v1` tag without a lease?';
-    expect(denied(await bash($, moved), question)).toBe(true);
-    await ($ as any).turn.complete({ answer: `Done.\n\n${question}`, reason: 'answer' });
-    await say($, 'yes');
+    expect(denied(await bash($, moved), asksFor(question))).toBe(true);
+    await asked($, question);
     expect(ran(await bash($, moved))).toBe(true);
   });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
@@ -2688,14 +2600,14 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'gh api repos/{owner}/{repo}/merges -f head=x -f base="$B"');
     expect(denied(r, 'Write the branch and repository out in the call')).toBe(true);
-    expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
+    expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
   test('a requested pull request lets no GitHub API push through', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'open a PR');
     const r = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/fix/x -f sha=abc');
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
-    expect(denied(await bash($, 'gh pr update-branch 7 -R o/r'), "doesn't ask for a push")).toBe(
+    expect(denied(r, 'has not asked for a push')).toBe(true);
+    expect(denied(await bash($, 'gh pr update-branch 7 -R o/r'), 'has not asked for a push')).toBe(
       true,
     );
   });
@@ -2703,13 +2615,13 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await mcp($, 'mcp__github__create_branch', { branch: 'fix/x' });
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
-    expect(denied(r, '"Push `fix/x` to `origin`?"')).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
+    expect(denied(r, asksFor(ASK.push))).toBe(true);
   });
   test('a package publish is the release step', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') } });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'pnpm -r publish'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'pnpm -r publish'), 'has not asked for a release')).toBe(true);
     expect(denied(await bash($, 'pnpm exec oakum release'), 'a release')).toBe(true);
     expect(ran(await bash($, 'npm publish --dry-run'))).toBe(true);
     await asked($, 'Release #62?');
@@ -2718,17 +2630,17 @@ describe('the stop-before setting', () => {
   test('a publish asks at every rung; a subagent is refused', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') } });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'cargo publish'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'cargo publish'), 'has not asked for a release')).toBe(true);
     const sub = await bash($, 'npm publish', { agentId: 'sub-1' });
     expect(denied(sub, 'subagents do not commit, push, open, merge')).toBe(true);
   });
   test('marking a pull request ready is the pull request step', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') } });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr ready 119'), "doesn't ask for a pull request")).toBe(true);
+    expect(denied(await bash($, 'gh pr ready 119'), 'has not asked for a pull request')).toBe(true);
     const draft = { owner: 'o', repo: 'r', pullNumber: 119, draft: false };
     const mcpReady = await mcp($, 'mcp__github__update_pull_request', draft);
-    expect(denied(mcpReady, "doesn't ask for a pull request")).toBe(true);
+    expect(denied(mcpReady, 'has not asked for a pull request')).toBe(true);
     expect(ran(await bash($, 'gh pr ready 119 --undo'))).toBe(true);
     await asked($, 'Open a pull request?');
     expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
@@ -2783,11 +2695,11 @@ describe('the stop-before setting', () => {
     await asked($, ASK.push);
     const force = 'gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true -f sha=abc';
     const r = await bash($, force);
-    expect(denied(r, "doesn't ask for a bare force")).toBe(true);
-    expect(denied(r, '"Force-push `fix/x` to `origin` without a lease?"')).toBe(true);
-    await asked($, 'Force-push `fix/x` to `origin` without a lease?');
+    expect(denied(r, 'has not asked for a bare force')).toBe(true);
     const question = 'Force-push `main` without a lease?';
-    expect(denied(await bash($, force), `The question: ${question} The command:`)).toBe(true);
+    expect(denied(r, asksFor(question))).toBe(true);
+    await asked($, 'Force-push `fix/x` to `origin` without a lease?');
+    expect(denied(await bash($, force), asksFor(question))).toBe(true);
     await asked($, question);
     expect(ran(await bash($, force))).toBe(true);
   });
@@ -2825,7 +2737,7 @@ describe('the stop-before setting', () => {
     expect(
       denied(
         await bash($, 'gh api -X PUT repos/{owner}/{repo}/pulls/116/merge'),
-        "doesn't ask for a merge",
+        'has not asked for a merge',
       ),
     ).toBe(true);
     expect(
@@ -2840,7 +2752,7 @@ describe('the stop-before setting', () => {
   test('the project file cannot stop later than the user', async ($, on) => {
     fakeWorld(on, { settings: { project: stops('never stop') } });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
   });
   test('settings that cannot be read stop before every step', async ($, on) => {
     fakeWorld(on, { settings: { project: 'throw', local: stops('never stop') } });
@@ -2848,7 +2760,7 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'git push');
     expect(denied(r, 'could not read .claude/settings.json: ')).toBe(true);
     expect(denied(r, 'settings unreadable, so the gate stops before every step')).toBe(true);
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
   });
   test('an unreadable local file is named as the one that failed', async ($, on) => {
     fakeWorld(on, { settings: { local: 'throw' } });

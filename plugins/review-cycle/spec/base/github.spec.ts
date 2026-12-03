@@ -61,14 +61,17 @@ describe('gh api', () => {
 
   test('a review thread reply and resolve are marked; an unresolve or top-level comment is not', () => {
     const reply = { kind: 'comment', thread: 'reply' };
-    expect(one('gh api repos/{owner}/{repo}/pulls/116/comments/5/replies -f body=x')).toEqual(
-      reply,
-    );
+    const on116 = { lookup: ['116'] };
+    expect(one('gh api repos/{owner}/{repo}/pulls/116/comments/5/replies -f body=x')).toEqual({
+      ...reply,
+      ...on116,
+    });
     expect(
       one('gh api repos/{owner}/{repo}/pulls/116/comments -F in_reply_to=5 -f body=x'),
-    ).toEqual(reply);
+    ).toEqual({ ...reply, ...on116 });
     expect(one('gh api repos/{owner}/{repo}/pulls/116/comments --input body.json')).toEqual({
       kind: 'comment',
+      ...on116,
     });
     const mutation = (name: string) =>
       one(`gh api graphql -f query='mutation { ${name}(input:{}) { x } }'`);
@@ -78,9 +81,11 @@ describe('gh api', () => {
     expect(mutation('unresolveReviewThread')).toEqual({ kind: 'comment' });
     expect(one('gh api repos/{owner}/{repo}/issues/9/comments -f body=x')).toEqual({
       kind: 'comment',
+      lookup: ['9'],
     });
     expect(one('gh api repos/{owner}/{repo}/pulls/116/comments -f body=x')).toEqual({
       kind: 'comment',
+      ...on116,
     });
     expect(one("gh api graphql -f query='mutation { addComment(input:{}) { x } }'")).toEqual({
       kind: 'comment',
@@ -449,9 +454,21 @@ describe('GitHub MCP tools', () => {
       { owner: '--json', repo: 'r', pullNumber: 5 },
       merge({ cannot: 'unnamed', selector: '5' }),
     ],
-    ['mcp__github__pull_request_review_write', { event: 'APPROVE' }, { kind: 'approve' }],
-    ['mcp__github__pull_request_review_write', { event: 'approve' }, { kind: 'approve' }],
-    ['mcp__github__pull_request_review_write', { method: 'create' }, { kind: 'comment' }],
+    [
+      'mcp__github__pull_request_review_write',
+      { event: 'APPROVE' },
+      { kind: 'approve', lookup: { cannot: 'unnamed' } },
+    ],
+    [
+      'mcp__github__pull_request_review_write',
+      { event: 'approve', owner: 'o', repo: 'r', pullNumber: 447 },
+      { kind: 'approve', lookup: ['447', '--repo', 'o/r'] },
+    ],
+    [
+      'mcp__github__pull_request_review_write',
+      { method: 'create' },
+      { kind: 'comment', lookup: { cannot: 'unnamed' } },
+    ],
     ['mcp__github__add_issue_comment', {}, { kind: 'comment' }],
     ['mcp__github__add_reply_to_pull_request_comment', {}, { kind: 'comment', thread: 'reply' }],
     ['mcp__github__add_comment_to_pending_review', {}, { kind: 'comment' }],

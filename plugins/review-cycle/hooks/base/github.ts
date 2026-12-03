@@ -42,11 +42,13 @@ export type GhAction =
   | { kind: 'pr' }
   // `auto` waits for what GitHub requires to merge: `gh pr merge --auto`.
   | { kind: 'merge'; admin: boolean; auto: boolean; lookup: readonly string[] | Unlookable }
-  | { kind: 'approve' }
+  // `lookup`, on an approve or a comment: the pull request it names, as a
+  // merge's, when its words name one.
+  | { kind: 'approve'; lookup?: readonly string[] | Unlookable }
   // `thread`: a reply to a review thread, which review-cycle's reply tool posts
   // instead, or a resolve, which it does only under one setting. It cannot
   // unresolve.
-  | { kind: 'comment'; thread?: 'reply' | 'resolve' }
+  | { kind: 'comment'; thread?: 'reply' | 'resolve'; lookup?: readonly string[] | Unlookable }
   // `tag`: the release a `gh release` write or a REST call acts on; null when
   // the words cannot show it, or for a package publish, which names none.
   | { kind: 'release'; tag: string | null }
@@ -259,15 +261,14 @@ function restAction(
   if (byTag !== undefined) return { kind: 'release', tag: byTag };
   if (path.startsWith('releases/')) return { kind: 'release', tag: null };
   const pull = /^pulls\/([^/]+)\/(.+)$/.exec(path);
+  const numbered = (number: string): readonly string[] | Unlookable =>
+    where !== 'fixed'
+      ? { cannot: where }
+      : /^\d+$/.test(number)
+        ? [number, ...(repo === null ? [] : ['--repo', repo])]
+        : { cannot: 'unnamed' };
   if (pull?.[2] === 'merge') {
-    const number = pull[1] ?? '';
-    const lookup: readonly string[] | Unlookable =
-      where !== 'fixed'
-        ? { cannot: where }
-        : /^\d+$/.test(number)
-          ? [number, ...(repo === null ? [] : ['--repo', repo])]
-          : { cannot: 'unnamed' };
-    return { kind: 'merge', admin: false, auto: false, lookup };
+    return { kind: 'merge', admin: false, auto: false, lookup: numbered(pull[1] ?? '') };
   }
   if (pull?.[2] === 'update-branch') {
     const number = pull[1] ?? '';
@@ -288,17 +289,20 @@ function restAction(
         remedy: 'Write the event out with `-f event=…`.',
       };
     }
-    return { kind: field('event')?.toUpperCase() === 'APPROVE' ? 'approve' : 'comment' };
+    const lookup = numbered(pull[1] ?? '');
+    return { kind: field('event')?.toUpperCase() === 'APPROVE' ? 'approve' : 'comment', lookup };
   }
+  const commented = /^(?:pulls|issues)\/(\d+)\/comments/.exec(path)?.[1];
+  const on = commented === undefined ? {} : { lookup: numbered(commented) };
   if (/^pulls\/[^/]+\/comments\/[^/]+\/replies\/?$/.test(path)) {
-    return { kind: 'comment', thread: 'reply' };
+    return { kind: 'comment', thread: 'reply', ...on };
   }
   // An --input body may hold anything, so only a field written out counts.
   if (/^pulls\/[^/]+\/comments\/?$/.test(path) && call.fields.has('in_reply_to')) {
-    return { kind: 'comment', thread: 'reply' };
+    return { kind: 'comment', thread: 'reply', ...on };
   }
   if (/^(pulls|issues)\/[^/]+\/comments(\/|$)|^(pulls|issues)\/comments(\/|$)/.test(path)) {
-    return { kind: 'comment' };
+    return { kind: 'comment', ...on };
   }
   // With no branch named, the contents API commits to the default branch.
   if (path.startsWith('contents/')) {
@@ -601,21 +605,18 @@ export function mcpAction(tool: string, input: Record<string, unknown>): GhActio
   if (name === 'create_pull_request' || name === 'create_pull_request_with_copilot') {
     return { kind: 'pr' };
   }
-  if (name === 'merge_pull_request') {
-    const number = text(input.pullNumber);
-    const numbered = number !== null && /^\d+$/.test(number);
-    const lookup =
-      numbered && repo !== null
-        ? [number, '--repo', repo]
-        : { cannot: 'unnamed' as const, ...(numbered ? { selector: number } : {}) };
-    return { kind: 'merge', admin: false, auto: false, lookup };
-  }
+  const number = text(input.pullNumber);
+  const numbered = number !== null && /^\d+$/.test(number);
+  const lookup =
+    numbered && repo !== null
+      ? [number, '--repo', repo]
+      : { cannot: 'unnamed' as const, ...(numbered ? { selector: number } : {}) };
+  if (name === 'merge_pull_request') return { kind: 'merge', admin: false, auto: false, lookup };
   if (name === 'pull_request_review_write') {
-    return { kind: text(input.event)?.toUpperCase() === 'APPROVE' ? 'approve' : 'comment' };
+    return { kind: text(input.event)?.toUpperCase() === 'APPROVE' ? 'approve' : 'comment', lookup };
   }
   if (name === 'update_pull_request_branch') {
-    const number = text(input.pullNumber);
-    if (number === null || !/^\d+$/.test(number) || repo === null) {
+    if (number === null || !numbered || repo === null) {
       return {
         kind: 'push',
         ref: asking('the pull request it updates cannot be looked up', false),

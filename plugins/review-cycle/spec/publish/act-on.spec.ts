@@ -1,0 +1,368 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  actOnRefusal,
+  grantFor,
+  quoteRefusal,
+  refsFor,
+  stopWordIn,
+  type Branches,
+} from '../../hooks/publish/act-on';
+import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
+import { inputOf, offerOf, type Offer } from '../../hooks/publish/offers';
+
+const offer = (input: object): Offer => {
+  const c = offerOf(input);
+  if ('error' in c) throw new Error(c.error);
+  return c.offer;
+};
+
+const ON_FIX: Branches = { current: 'fix/x', defaults: ['main', 'master'] };
+const said = (text: string, before = '') => ({ text, before });
+const refusal = (input: object, quote: string, text: string, before = '', b = ON_FIX) =>
+  actOnRefusal(offer(input), quote, said(text, before), b);
+
+const STEPS: [object, Partial<Grant>][] = [
+  [
+    { step: 'merge', pulls: ['3', '4'], method: 'squash' },
+    { merge: true, mergeNamed: ['3', '4'] },
+  ],
+  [
+    { step: 'merge', pulls: ['Oakoss/linesmith#53'] },
+    { merge: true, mergeNamed: ['oakoss/linesmith#53'] },
+  ],
+  [
+    { step: 'release', pulls: ['130'] },
+    { merge: true, mergeNamed: ['130'], release: true },
+  ],
+  [
+    { step: 'release', versions: ['v1.2.0', 'pkg@2.0.0'] },
+    {
+      release: true,
+      releaseNamed: ['v1.2.0', 'pkg@2.0.0'],
+      push: 'push',
+      pushNamed: ['tag:v1.2.0', 'tag:pkg@2.0.0'],
+    },
+  ],
+  [
+    { step: 'merge-release', pulls: ['130'] },
+    { merge: true, mergeNamed: ['130'], release: true },
+  ],
+  [{ step: 'approve', pulls: ['5'] }, { approve: true }],
+  [{ step: 'comment', pulls: ['5'] }, { comment: true }],
+  [{ step: 'stack' }, { mergeStack: ['stack'] }],
+  [{ step: 'stack', pulls: ['9'] }, { mergeStack: ['upto:9'] }],
+  [
+    { step: 'push', branch: 'Fix/X' },
+    { push: 'push', pushNamed: ['fix/x'] },
+  ],
+  [
+    { step: 'force-push', branch: 'fix/x' },
+    { push: 'lease', pushNamed: ['fix/x'] },
+  ],
+  [
+    { step: 'force-push-bare', branch: 'fix/x' },
+    { push: 'bare', pushNamed: ['fix/x'] },
+  ],
+  [
+    { step: 'push-pr', branch: 'fix/x' },
+    { push: 'push', pushNamed: ['fix/x'], pr: true },
+  ],
+  [{ step: 'delete', branch: 'fix/x' }, { push: 'push' }],
+  [
+    { step: 'push-tag', version: 'v1.2.0' },
+    { push: 'push', pushNamed: ['tag:v1.2.0'] },
+  ],
+  [
+    { step: 'force-push-tag', version: 'v1.2.0' },
+    { push: 'bare', pushNamed: ['tag:v1.2.0'] },
+  ],
+  [{ step: 'pr' }, { pr: true }],
+  [{ step: 'stack-push' }, { push: 'lease' }],
+  [{ step: 'stack-submit' }, { push: 'lease', pr: true }],
+];
+
+describe('grantFor', () => {
+  test.each(STEPS)('%o grants %o and nothing more', (input, part) => {
+    expect(grantFor(offer(input))).toEqual({ ...NO_GRANT, ...part });
+  });
+});
+
+describe('inputOf, which refusals hand the agent for act_on', () => {
+  test.each(STEPS.map(([input]) => [input]))('%o is read back as the same step', (input) => {
+    const o = offer(input);
+    expect(offerOf(inputOf(o))).toEqual({ offer: o });
+  });
+});
+
+describe('refsFor', () => {
+  test.each([
+    [{ step: 'push', branch: 'fix/x' }, ['refs/heads/fix/x']],
+    [{ step: 'delete', branch: 'old' }, ['refs/heads/old']],
+    [{ step: 'push-tag', version: 'v1' }, ['refs/tags/v1']],
+    [{ step: 'release', versions: ['v1', 'v2'] }, ['refs/tags/v1', 'refs/tags/v2']],
+    [{ step: 'release', pulls: ['130'] }, []],
+    [{ step: 'stack-push' }, []],
+  ])('%o', (input, refs) => {
+    expect(refsFor(offer(input))).toEqual(refs);
+  });
+});
+
+describe('quoteRefusal', () => {
+  test.each([
+    ['merge 446', 'please merge 446 now'],
+    ['merge  446', 'merge 446'],
+    ["don't release", 'merge it but don’t release'],
+    ['#446', 'merge #446.'],
+  ])('takes %j from %j', (quote, text) => {
+    expect(quoteRefusal(quote, said(text))).toBeNull();
+  });
+  test.each([
+    ['', 'merge 446', 'empty'],
+    ['  ', 'merge 446', 'empty'],
+    ['ok', 'look at it', 'not in'],
+    ['merge 44', 'merge 446', 'not in'],
+    ['Merge 446', 'merge 446', 'not in'],
+    ['merge 447', 'merge 446', 'not in'],
+    ['merge 446', '', 'no message'],
+  ])('refuses %j from %j', (quote, text, why) => {
+    expect(quoteRefusal(quote, said(text))).toContain(why);
+  });
+});
+
+describe('actOnRefusal grants', () => {
+  test.each([
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446', ''],
+    [{ step: 'merge', pulls: ['446'] }, 'merge it', 'merge it', 'CI is green.\n\nMerge #446?'],
+    [{ step: 'merge', pulls: ['446'] }, 'yes', 'yes', 'Merge #446?'],
+    [{ step: 'merge', pulls: ['3'] }, 'yes', 'yes', 'Squash-merge #3?'],
+    [{ step: 'merge', pulls: ['446', '447'] }, 'merge 446 and 447', 'merge 446 and 447', ''],
+    [{ step: 'push', branch: 'fix/x' }, 'push it', 'push it', ''],
+    [{ step: 'push-pr', branch: 'fix/x' }, 'ship it', 'ship it', ''],
+    [{ step: 'pr' }, 'open a PR', 'open a PR', ''],
+    [{ step: 'force-push', branch: 'fix/x' }, 'force push it', 'force push it', ''],
+    [
+      { step: 'force-push-bare', branch: 'fix/x' },
+      'force push fix/x without a lease',
+      'force push fix/x without a lease',
+      '',
+    ],
+    [{ step: 'push', branch: 'main' }, 'push main', 'push main', ''],
+    [{ step: 'push-tag', version: 'v1.2.0' }, 'push v1.2.0', 'push v1.2.0', ''],
+    [{ step: 'release', versions: ['v1.2.0'] }, 'release v1.2.0', 'release v1.2.0', ''],
+    [{ step: 'delete', branch: 'old' }, 'delete old', 'delete old', ''],
+    [{ step: 'comment', pulls: ['5'] }, 'reply on #5', 'reply on #5', ''],
+    [{ step: 'stack-submit' }, 'submit the stack', 'submit the stack', ''],
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no problem, merge 446', ''],
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no worries, go ahead and merge 446', ''],
+    [{ step: 'push-pr', branch: 'fix/x' }, 'ship it', 'ship it, no rush', ''],
+  ])('%o on %j', (input, quote, text, before) => {
+    expect(refusal(input, quote, text, before)).toBeNull();
+  });
+});
+
+describe('actOnRefusal refuses', () => {
+  test.each([
+    ['a quote with a stop word', { step: 'merge', pulls: ['446'] }, "don't merge 446", 'holds'],
+    ['a step no word asks for', { step: 'merge', pulls: ['446'] }, '446', 'asks for merge'],
+    [
+      'a release named only as a merge',
+      { step: 'release', pulls: ['130'] },
+      'merge 130',
+      'cannot be undone',
+    ],
+    ['a force push named as a push', { step: 'force-push', branch: 'fix/x' }, 'push it', 'force'],
+    [
+      'a bare force without a lease named',
+      { step: 'force-push-bare', branch: 'fix/x' },
+      'force push fix/x',
+      'without a lease',
+    ],
+    ['a delete of an unnamed branch', { step: 'delete', branch: 'fix/x' }, 'delete it', 'names'],
+    [
+      'a merge with no pull request named',
+      { step: 'merge', pulls: ['446'] },
+      'merge it',
+      'names #446',
+    ],
+    ['some of two pull requests', { step: 'merge', pulls: ['446', '447'] }, 'merge 446', '#447'],
+    ['a tag push unnamed', { step: 'push-tag', version: 'v1' }, 'push it', 'names v1'],
+    ['an unnamed other branch', { step: 'push', branch: 'fix/y' }, 'push it', 'fix/y'],
+  ])('%s', (_, input, quote, why) => {
+    expect(refusal(input, quote, quote)).toContain(why);
+  });
+
+  const MERGE = { step: 'merge', pulls: ['446'] };
+  test.each([
+    [MERGE, 'merge 446', 'what would merge 446 do?'],
+    [{ step: 'merge', pulls: ['116'] }, 'merge 116', 'should we merge 116?'],
+    [{ step: 'push', branch: 'fix/x' }, 'push', 'did you push yet?'],
+    [{ step: 'release', pulls: ['116'] }, 'release #116', 'what does release #116 contain?'],
+    [MERGE, 'merge 446', 'is it ok to merge 446?'],
+    [{ step: 'merge', pulls: ['116'] }, 'should we merge 116?', 'should we merge 116?'],
+    [MERGE, 'merge 446', 'ok, should we merge 446?'],
+    [MERGE, 'merge 446', 'so should we merge 446?'],
+    [MERGE, 'merge 446', 'hmm, is it safe to merge 446?'],
+    [MERGE, 'merge 446', 'Shall we merge 446?'],
+    [MERGE, 'merge 446', 'Any reason not to merge 446?'],
+    [MERGE, 'merge 446', 'could we merge 446 later?'],
+    [MERGE, 'merge 446', 'CI passed\nshould we merge 446?'],
+    [MERGE, 'merge 446', 'could you read the logs\nshould we merge 446?'],
+    [MERGE, 'merge 446', 'Should we merge 446?!'],
+    [MERGE, 'merge 446', 'merge 446 — sound good?'],
+    [MERGE, 'merge 446', 'should we merge\n446?'],
+    [MERGE, 'merge 446', 'should we merge \n 446?'],
+    [MERGE, 'should we merge 446? yes', 'should we merge 446? yes'],
+    [MERGE, 'ok. should we merge 446?', 'ok. should we merge 446?'],
+    [MERGE, 'thanks! should we merge 446', 'thanks! should we merge 446?'],
+  ])('a question that asks, not requests: %j from %j', (input, quote, text) => {
+    expect(refusal(input, quote, text)).toBe(
+      'that is a question, not a request: answer it, then ask',
+    );
+  });
+  test.each([
+    [MERGE, 'merge 446', 'can you merge 446?'],
+    [{ step: 'push', branch: 'fix/x' }, 'push it', 'could you push it?'],
+    [MERGE, 'merge 446', 'would you merge 446?'],
+    [MERGE, 'merge 446', 'please merge 446?'],
+    [MERGE, 'merge 446', 'merge 446?'],
+    // The quote's sentence ends at its period, so the question after it is another.
+    [MERGE, 'merge 446', 'ok merge 446. right?'],
+    [MERGE, 'merge 446', 'what a week. merge 446'],
+    [MERGE, 'merge 446', 'Should we merge 446? Actually yes, merge 446.'],
+    [MERGE, 'ok. merge 446?', 'ok. merge 446?'],
+    [MERGE, 'merge 446', 'could you\nmerge 446?'],
+    [MERGE, 'merge 446', 'merge 446\nwhat about the logs?'],
+  ])('a request, though put as a question, grants: %j from %j', (input, quote, text) => {
+    expect(refusal(input, quote, text)).toBeNull();
+  });
+  test('a yes to a question about another pull request', () => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'yes', 'yes', 'Merge #447?')).toContain(
+      '#446',
+    );
+  });
+  test('a verb only in the answer above the question', () => {
+    const before = 'I could merge #446 later.\n\nWant me to look at the tests?';
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'yes', 'yes', before)).toContain('merge');
+  });
+  test('an unnamed push of a default branch checked out', () => {
+    const onMain = { current: 'main', defaults: ['main', 'master'] };
+    expect(refusal({ step: 'push', branch: 'main' }, 'push it', 'push it', '', onMain)).toContain(
+      'main',
+    );
+  });
+  test('an unnamed push when the branch could not be read', () => {
+    const unread = { current: null, defaults: ['main'] };
+    expect(refusal({ step: 'push', branch: 'fix/x' }, 'push it', 'push it', '', unread)).toContain(
+      'fix/x',
+    );
+  });
+  test('a quote not in the message', () => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', 'fix the tests')).toContain(
+      'not in',
+    );
+  });
+});
+
+describe('a stop word before the quote', () => {
+  test('in its sentence refuses', () => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', "don't merge 446")).toContain(
+      'comes before the quote',
+    );
+  });
+  test('at a later place the quote stands refuses', () => {
+    expect(
+      refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446. no, do not merge 446'),
+    ).toContain('comes before the quote');
+  });
+  test('in an earlier sentence does not', () => {
+    const text = "wait, don't merge yet. approve 447 though";
+    expect(refusal({ step: 'approve', pulls: ['447'] }, 'approve 447', text)).toBeNull();
+  });
+});
+
+describe('a stop word after the quote', () => {
+  test.each([
+    ['merge 446', 'merge 446, no, hold off'],
+    ['merge 446', 'merge 446 but wait for CI first'],
+    ['yes', 'yes, but not yet'],
+    ['merge 446', 'merge 446. actually merge 446 but wait for CI'],
+  ])('in its sentence refuses: %j in %j', (quote, text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text, 'Merge #446?')).toContain(
+      'follows the quote',
+    );
+  });
+  test.each([
+    ['merge 446', 'merge 446. wait, what about 447?'],
+    ['merge 446', 'merge 446, no rush'],
+  ])('in a later sentence, or "no rush", does not: %j in %j', (quote, text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toBeNull();
+  });
+});
+
+describe('the answered question fills in only what the quote leaves unnamed', () => {
+  test('a quote naming another pull request is not the one asked about', () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge 447', 'merge 447', 'Merge #446?');
+    expect(r).toContain('#446');
+  });
+  test("a quote naming another step does not take the question's", () => {
+    const before = 'Push `fix/x` to `origin`?';
+    const r = refusal({ step: 'push', branch: 'fix/x' }, 'merge 446', 'merge 446', before);
+    expect(r).toContain('asks for push');
+  });
+  test('a quote naming its step takes its target from the question', () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge it', 'merge it', 'Merge #446?');
+    expect(r).toBeNull();
+  });
+});
+
+describe("another repository's pull request", () => {
+  const other = { step: 'merge', pulls: ['other/x#446'] };
+  test.each(['merge other/x#446', 'merge x#446', 'merge https://github.com/other/x/pull/446'])(
+    'is named by %j',
+    (quote) => {
+      expect(refusal(other, quote, quote)).toBeNull();
+    },
+  );
+  test('is not named by its number alone', () => {
+    expect(refusal(other, 'merge 446', 'merge 446')).toContain('other/x#446');
+  });
+  test("this repository's is not named by another's", () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge other/x#446', 'merge other/x#446');
+    expect(r).toContain('#446');
+  });
+});
+
+describe('stopWordIn', () => {
+  test.each([
+    'wait',
+    'Stop.',
+    'no, not yet',
+    'hold on',
+    'don’t',
+    'do not push',
+    'cancel that',
+    'abort',
+    'no',
+    'no, merge it later',
+    'no problem? no.',
+    'no need to merge 446',
+  ])('finds one in %j', (text) => {
+    expect(stopWordIn(text)).not.toBeNull();
+  });
+  test.each([
+    'merge 446',
+    'nowhere',
+    'holder',
+    'stopwatch',
+    'note',
+    'awaited',
+    'no problem',
+    'no problems',
+    'no worries',
+    'ship it, no rush',
+    'no doubt',
+  ])('finds none in %j', (text) => {
+    expect(stopWordIn(text)).toBeNull();
+  });
+});

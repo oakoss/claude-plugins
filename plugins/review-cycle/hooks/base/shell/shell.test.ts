@@ -28,7 +28,7 @@ describe('shell aliases', () => {
       shellAliases: "# Snapshot file\nfoo() {\n  x=1\n}\nalias -- gp='git push'\n",
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gp'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'gp'), 'has not asked for a push')).toBe(true);
   });
   test("the gate's own read covers the first call, before any snapshot exists", async ($, on) => {
     const w = fakeWorld(on, {
@@ -47,7 +47,7 @@ describe('shell aliases', () => {
     expect(reads.map((c) => c.argv.slice(0, 3))).toEqual([['/bin/zsh', '-c', '-l']]);
     await say($, 'fix the parser');
     const r = (await bash($, 'gp')) as { deny?: string; context?: string[] };
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
     expect(ownReads()).toHaveLength(1);
     expect(reads[0]?.argv[3]).toContain("source '/Users/tester/.zshrc' < /dev/null");
     expect(reads[0]?.init).toEqual({
@@ -68,7 +68,7 @@ describe('shell aliases', () => {
       shellAliases: "alias -- ll='ls -l'\n",
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gp'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'gp'), 'has not asked for a push')).toBe(true);
   });
   test('with no rc file the read sources nothing and lists nothing', async ($, on) => {
     const w = fakeWorld(on, {
@@ -88,7 +88,7 @@ describe('shell aliases', () => {
       shellAliases: 'gp=git push\n',
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gp'), "doesn't ask for a push")).toBe(false);
+    expect(denied(await bash($, 'gp'), 'has not asked for a push')).toBe(false);
   });
   test("markers without this read's tag read as no answer", async ($, on) => {
     fakeWorld(on, {
@@ -106,7 +106,7 @@ describe('shell aliases', () => {
       shellAliases: "alias -- gp='git push'\n",
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gp'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'gp'), 'has not asked for a push')).toBe(true);
     await bash($, 'ls');
     expect(w.calls.filter((c) => c.argv[1] === '-c' && c.argv[2] === '-l')).toHaveLength(1);
   });
@@ -116,7 +116,7 @@ describe('shell aliases', () => {
       shellAliases: "alias -- gp='git push'\n",
     });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gp'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'gp'), 'has not asked for a push')).toBe(true);
   });
   test('with both reads failed, the note names both', async ($, on) => {
     fakeWorld(on, { ownAliases: 'throw' });

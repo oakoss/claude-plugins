@@ -73,12 +73,16 @@ export type World = {
   statuses?: (string | undefined)[];
   // Every tool the plugin registered, by short name.
   registered?: string[];
+  // Each registered tool's description, by short name.
+  descriptions?: Record<string, string>;
   // Makes registering this tool fail.
   registerFails?: string;
   // Each armed clock.after: its wait in ms, and what fires it.
   timers?: { ms: number; fire: () => void }[];
   // What $.clock.now answers; NOW unless a test moves it.
   now?: number;
+  // Makes $.clock.now reject.
+  clockFails?: boolean;
   // Environment variables beyond SHELL and HOME.
   env?: Record<string, string>;
   // What $.settings.read answers, by source; 'throw' makes that read reject.
@@ -87,8 +91,10 @@ export type World = {
   settingsRead?: () => void | Promise<void>;
   // The Bash tool reports the command as failed.
   bashFails?: boolean;
-  // Every line the plugin logged.
+  // Every line the plugin logged, but act_on's.
   logs?: string[];
+  // Every line act_on logged, granting or taking back.
+  grantLogs?: string[];
   // What a reload left in the host's store, which the load's first read of it
   // gets; 'unreadable' refuses that read. Unset, the store starts empty.
   kept?: { record: unknown } | 'unreadable';
@@ -295,6 +301,9 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         return ok(changed.map((p) => `${p}\0`).join(''));
       }
       if (a === 'git remote') return ok('origin\n');
+      // A push's dry run names fix/x, as git's does for the branch checked out.
+      const dry = remoteSide()(a);
+      if (dry !== null) return { value: { exitCode: 0, stdout: '', stderr: '', ...dry } };
       return ok();
     },
   );
@@ -326,9 +335,10 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     const path = typeof e === 'string' ? e : (e.path ?? '');
     return { value: w.files?.[path] !== undefined };
   });
-  on('tool.register', ($: unknown, e: { name: string }) => {
+  on('tool.register', ($: unknown, e: { name: string; description?: string }) => {
     if (e.name === w.registerFails) return { deny: 'registry closed' };
     (w.registered ??= []).push(e.name);
+    (w.descriptions ??= {})[e.name] = e.description ?? '';
     return { value: { tool: `mcp__review-cycle__${e.name}` } };
   });
   on('fs.stat', ($: unknown, e: { path?: string } | string) => {
@@ -381,7 +391,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     },
   );
   on('agent.list', () => ({ value: w.agents ?? [] }));
-  on('clock.now', () => ({ value: w.now ?? NOW }));
+  on('clock.now', () => (w.clockFails ? { deny: 'the clock broke' } : { value: w.now ?? NOW }));
   on(
     'clock.after',
     ($: unknown, e: { ms: number }) =>
@@ -418,7 +428,8 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     return { value: answer ?? {} };
   });
   on('ui.log', ($: unknown, e: { text: string }) => {
-    (w.logs ??= []).push(e.text);
+    const granting = /^review-cycle: .* granted by "|^review-cycle: took back /.test(e.text);
+    (granting ? (w.grantLogs ??= []) : (w.logs ??= [])).push(e.text);
     return { value: undefined };
   });
   return w;
@@ -593,17 +604,17 @@ export function keptRecord(over: Record<string, unknown>) {
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-1' } as const;
+const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-4' } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.
 export function keptHalves(record: any): { gate: unknown; publish: unknown } {
   if (typeof record !== 'object' || record === null) return { gate: record, publish: record };
-  const { message, messages, lastAnswer, mandate, pushed, ...review } = record;
-  const { grant, ...turn } = message ?? {};
+  const { message, messages, lastAnswer, mandate, pushed, grants = [], ...review } = record;
+  const { grant: _grant, ...turn } = message ?? {};
   return {
     gate: { ...review, turn: message === undefined ? undefined : turn },
-    publish: { grant, messages, lastAnswer, mandate, pushed },
+    publish: { messages, lastAnswer, mandate, pushed, grants },
   };
 }
 
@@ -634,9 +645,84 @@ export const ASK = {
   stackLease: 'Force-push the stack with a lease?',
 };
 
+// The act_on input that grants the step `question` asks about, as a refusal
+// names it, written as the user would answer it.
+const PULL_REF = String.raw`#\d+|[\w.-]+\/[\w.-]+#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+`;
+const pullOf = (ref: string): string => {
+  const url = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(ref);
+  if (url) return `${url[1]}#${url[2]}`;
+  return ref.replace(/^#/, '');
+};
+const pullsIn = (list: string): string[] =>
+  [...list.matchAll(new RegExp(PULL_REF, 'g'))].map((m) => pullOf(m[0]));
+const ticks = (list: string): string[] => [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? '');
+const QUESTION_STEPS: [RegExp, (m: RegExpExecArray) => Record<string, unknown>][] = [
+  [/^Merge the stack\?$/, () => ({ step: 'stack' })],
+  [/^Merge up to (.+)\?$/, (m) => ({ step: 'stack', pulls: pullsIn(m[1] ?? '') })],
+  [/^Merge and release (.+)\?$/, (m) => ({ step: 'merge-release', pulls: pullsIn(m[1] ?? '') })],
+  [
+    /^(?:Merge|Squash-merge|Rebase-merge) (.*#\d+|.*\/pull\/\d+)\?$/,
+    (m) => ({ step: 'merge', pulls: pullsIn(m[1] ?? '') }),
+  ],
+  [/^Release (`.+)\?$/, (m) => ({ step: 'release', versions: ticks(m[1] ?? '') })],
+  [/^Release (.+)\?$/, (m) => ({ step: 'release', pulls: pullsIn(m[1] ?? '') })],
+  [/^Approve (.+)\?$/, (m) => ({ step: 'approve', pulls: pullsIn(m[1] ?? '') })],
+  [/^Reply to the review on (.+)\?$/, (m) => ({ step: 'comment', pulls: pullsIn(m[1] ?? '') })],
+  [
+    /^Push `([^`]+)` to `([^`]+)` and open a pull request\?$/,
+    (m) => ({ step: 'push-pr', branch: m[1], remote: m[2] }),
+  ],
+  [/^Push `([^`]+)` to `([^`]+)`\?$/, (m) => ({ step: 'push', branch: m[1], remote: m[2] })],
+  [
+    /^Force-push `([^`]+)`(?: to `([^`]+)`)? with a lease\?$/,
+    (m) => ({ step: 'force-push', branch: m[1], ...(m[2] && { remote: m[2] }) }),
+  ],
+  [
+    /^Force-push `([^`]+)`(?: to `([^`]+)`)? without a lease\?$/,
+    (m) => ({ step: 'force-push-bare', branch: m[1], ...(m[2] && { remote: m[2] }) }),
+  ],
+  [/^Push to `([^`]+)`\?$/, (m) => ({ step: 'push', branch: m[1] })],
+  [/^Push the `([^`]+)` tag\?$/, (m) => ({ step: 'push-tag', version: m[1] })],
+  [
+    /^Force-push the `([^`]+)` tag without a lease\?$/,
+    (m) => ({ step: 'force-push-tag', version: m[1] }),
+  ],
+  [/^Delete `([^`]+)` from `([^`]+)`\?$/, (m) => ({ step: 'delete', branch: m[1], remote: m[2] })],
+  [/^Open a pull request\?$/, () => ({ step: 'pr' })],
+  [/^Force-push the stack with a lease\?$/, () => ({ step: 'stack-push' })],
+  [
+    /^Force-push the stack with a lease and open its pull requests\?$/,
+    () => ({ step: 'stack-submit' }),
+  ],
+];
+
+export function stepAsked(question: string): Record<string, unknown> {
+  for (const [pattern, input] of QUESTION_STEPS) {
+    const m = pattern.exec(question);
+    if (m) return input(m);
+  }
+  throw new Error(`stepAsked: no step for ${JSON.stringify(question)}`);
+}
+
+// What a refusal that asks about `question` hands the agent for act_on.
+export function asksFor(question: string): string {
+  const { remote: _remote, ...input } = stepAsked(question);
+  return JSON.stringify(input);
+}
+
+// The user's answer that asks for the step, as they would type it.
+export const answerTo = (question: string): string =>
+  `${question.charAt(0).toLowerCase()}${question.slice(1)}`.replaceAll('`', '').replace(/\?$/, '');
+
+// The agent asked `question`, the user answered asking for it, and the agent
+// granted it with act_on; a grant refused throws with act_on's reason.
 export async function asked($: any, question: string) {
   await endTurn($, 'answer', `Done.\n\n${question}`);
-  await say($, 'yes');
+  const quote = answerTo(question);
+  await say($, quote);
+  const r = await $.tool.call({ tool: 'mcp__review-cycle__act_on', ...stepAsked(question), quote });
+  const result = (r as { result?: string }).result ?? '';
+  if (!result.includes('granted by')) throw new Error(`asked: ${result}`);
 }
 
 export async function skill($: any, name: string, agentId?: string) {

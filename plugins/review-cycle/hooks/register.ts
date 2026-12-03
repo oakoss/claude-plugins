@@ -25,14 +25,21 @@ import { readOwnAliases } from './base/shell/aliases-io';
 import { baseState, HUMAN } from './base/state';
 import { gatesOf } from './base/switches';
 import { onBash, onBashError, onGithubTool, onGithubToolError } from './bash';
-import { covers, UNGRANTED } from './publish/consent';
+import {
+  consentStatus,
+  onActOn,
+  onActOnError,
+  onConsentMisread,
+  onConsentMisreadError,
+  registerActOn,
+} from './publish/act-on-io';
+import { NO_GRANT } from './publish/consent';
 import { permitted } from './publish/gh-verdict';
 import { ladderOf, prUpdatesInForce } from './publish/judge';
 import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf, where } from './publish/ladder';
-import { OFFER_STEPS } from './publish/offers';
 import { prUpdatesOf } from './publish/pr-updates';
-import { answeredTurn, answerPrompt, heardPrompt, onOffer } from './publish/prompt';
+import { answeredTurn, heardPrompt } from './publish/prompt';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
@@ -131,8 +138,9 @@ async function keptPromptSubmit(
   }
 }
 
-// A message the user typed: the publish gate reads what it grants, the review
-// gate what tree it starts from and whether it carries an owed reminder.
+// A message the user typed: the publish gate keeps it for act_on to quote, the
+// review gate reads what tree it starts from and whether it carries an owed
+// reminder.
 async function onPromptSubmit(
   $: $,
   typedEvent: Input<HookFor<'prompt.submit'>>,
@@ -140,21 +148,19 @@ async function onPromptSubmit(
 ): Promise<Output<HookFor<'prompt.submit'>>> {
   await recallOnce($);
   if (!HUMAN.has(typedEvent.origin.kind)) return next(typedEvent);
-  const { e, typed, before } = heardPrompt(typedEvent);
+  const e = heardPrompt(typedEvent);
   const { review } = baseState.gates;
   if (e.turnId !== undefined) {
     if (review) queuedTurn();
     return next(e);
   }
   if (!review) {
-    answerPrompt(typed, before);
     // A new turn still ends a review-pr run, so the next legs count.
     freshTurn(null, e.command?.name);
     return next(e);
   }
   const tree = await turnTree($);
-  // Both after the await, so a reminder armed meanwhile rides on this prompt.
-  answerPrompt(typed, before);
+  // After the await, so a reminder armed meanwhile rides on this prompt.
   const { owed, waits, reviews } = freshTurn(tree, e.command?.name);
   if (owed === null || waits) return next(e);
   const reminder = reviews ? null : await reminderFor($, owed.since, tree);
@@ -245,7 +251,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'status',
       description:
-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting, or granted by their yes to an offered question. `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
+        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting (mayPush and the others), or by a standing grant act_on gave (consent.standing). `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -278,46 +284,8 @@ async function onSessionStart(
   } catch {
     // The gate works without its status tool; the skill notes when it is missing.
   }
-  try {
-    await $.tool.register({
-      name: 'offer',
-      description:
-        "Returns the one question to ask for a step you are about to offer the user, or that the gate refused (a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review, resolving its threads included). End your answer with it, word for word, on a line of its own, with nothing after it and no line above it ending in ':' or ',': only the user's bare yes to that question grants the step, and nothing else they write does.",
-      inputSchema: {
-        type: 'object',
-        properties: {
-          step: { type: 'string', enum: [...OFFER_STEPS] },
-          pulls: {
-            type: 'array',
-            items: { type: 'string' },
-            description:
-              'Pull requests: "316", or "owner/name#53" in another repository. merge takes one or more; release, merge-release, approve, comment and stack (up to) one.',
-          },
-          method: { type: 'string', enum: ['merge', 'squash', 'rebase'] },
-          branch: {
-            type: 'string',
-            description: 'For push, force-push, force-push-bare, delete and push-pr.',
-          },
-          remote: { type: 'string', description: 'For a push or delete; origin when left out.' },
-          version: {
-            type: 'string',
-            description:
-              'For a release with no pull request, push-tag or force-push-tag: its tag or <package>@<version>, "v0.25.0".',
-          },
-          versions: {
-            type: 'array',
-            items: { type: 'string' },
-            description:
-              'For a release of several at once, in place of version: one question, whose yes covers pushing each tag and creating each release.',
-          },
-        },
-        required: ['step'],
-      },
-    });
-  } catch {
-    // Without the tool, offers are read from the answer's prose.
-  }
   await registerReply($);
+  await registerActOn($);
   return next(e);
 }
 
@@ -341,13 +309,12 @@ async function onStatus(
     shellAliases: baseState.aliasError ?? baseState.shellAliases.size,
     review: gateStatus('review'),
     publish: gateStatus('publish'),
-    pushRequested: covers(publishState.answer.grant, 'push'),
-    prRequested: publishState.answer.grant.pr,
     error: null,
     worktreeTree: null,
   };
   const ladder = await ladderOf($);
-  const may = permitted(publishState.answer.grant, ladder);
+  // What may run with no grant: what the setting lets through.
+  const may = permitted(NO_GRANT, ladder);
   const from = ladder.unreadable === undefined ? where(ladder.source) : 'unreadable settings';
   status.stopBefore = { ...ladder, from, mandate: publishState.mandate };
   const updates = await prUpdatesInForce($);
@@ -359,7 +326,7 @@ async function onStatus(
   status.mayOpenPr = may.pr;
   status.mayMerge = may.merge;
   status.mayRelease = may.release;
-  status.commentRequested = publishState.answer.grant.comment;
+  status.consent = await consentStatus($);
   try {
     const root = await ensureRoot($);
     if (!root) return { result: 'Not in a git repository; review-cycle gates nothing here.' };
@@ -485,12 +452,12 @@ export const register: Register = (on, options) => {
     reviewState.reviewing = null;
     // A new turn object, as a new message makes: nudgeReview tells them apart by identity.
     reviewState.turn = { ...reviewState.turn };
-    publishState.answer = { ...UNGRANTED, unread: null, said: null };
-    // The last offer does not outlast the conversation it was made in.
+    // No message of the old conversation is left for act_on to quote.
     publishState.said = { text: '', before: '', origin: null };
     publishState.lastAnswer = '';
     // A fresh conversation may start something else, so an epic job ends here too.
     publishState.mandate = null;
+    publishState.grants = [];
     void keep($);
     return next(e);
   });
@@ -549,7 +516,10 @@ export const register: Register = (on, options) => {
   if (review) on('tool.call', { tool: 'NotebookEdit' }, onNotebookEdit);
   on('tool.call', { tool: 'Monitor' }, onMonitor).catch(onMonitorError);
   on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatus);
-  on('tool.call', { tool: 'mcp__review-cycle__offer' }, onOffer);
+  on('tool.call', { tool: 'mcp__review-cycle__act_on' }, onActOn).catch(onActOnError);
+  on('tool.call', { tool: 'mcp__review-cycle__consent_misread' }, onConsentMisread).catch(
+    onConsentMisreadError,
+  );
   on('tool.call', { tool: 'mcp__review-cycle__threads' }, onThreads);
   on('tool.call', { tool: 'mcp__review-cycle__reply' }, onReply);
 };

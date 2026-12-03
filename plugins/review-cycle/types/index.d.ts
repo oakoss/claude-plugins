@@ -30,7 +30,7 @@ export type KeptSpend = {
   output: number;
 };
 
-// What the user's latest message granted, as consent.ts's Grant.
+// What a standing grant covers, as consent.ts's Grant.
 export type KeptGrant = Readonly<{
   push: 'none' | 'push' | 'lease' | 'bare';
   pushNamed: readonly string[];
@@ -62,10 +62,42 @@ export type KeptReview = {
   reviewing: string | null;
 };
 
+// A grant act_on gave, as standing.ts's StandingGrant.
+export type KeptStanding = Readonly<{
+  id: string;
+  record: string;
+  step:
+    | 'merge'
+    | 'release'
+    | 'push'
+    | 'force-push'
+    | 'pr'
+    | 'push-pr'
+    | 'approve'
+    | 'stack'
+    | 'comment'
+    | 'delete'
+    | 'force-push-bare'
+    | 'stack-push'
+    | 'stack-submit'
+    | 'merge-release'
+    | 'push-tag'
+    | 'force-push-tag';
+  grant: KeptGrant;
+  refs: readonly string[];
+  targets: readonly string[];
+  quote: string;
+  at: number;
+  // The message count it was granted at.
+  message: number;
+  // A stop word since: it covers nothing until a grant covering it releases it.
+  held: boolean;
+}>;
+
 // What the publish gate remembers.
 export type KeptPublish = {
-  // What the latest message granted, until the next message or the session ends.
-  grant: KeptGrant;
+  // What act_on granted, until it has run, is taken back, or the session ends.
+  grants: KeptStanding[];
   messages: number;
   lastAnswer: string;
   // The epic a typed /pr-kit:do-epic started a job on, until the next turn.

@@ -14,12 +14,12 @@ import { publishState } from './state';
 
 // The consent a GitHub call is judged against.
 export function ghConsent(grant: Grant): GhConsent {
-  return { grant, unread: publishState.answer.unread };
+  return { grant };
 }
 
 // `shown`: the command as the refusal quotes it.
 export function pushConsent(shown: string): PushConsent {
-  return () => ({ unread: publishState.answer.unread, shown });
+  return () => ({ shown });
 }
 
 export function prUpdating($: $): PrUpdating {

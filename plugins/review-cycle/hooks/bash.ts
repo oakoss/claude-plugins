@@ -19,17 +19,19 @@ import {
   type Refs,
   type Repo,
 } from './base/git';
-import { mcpAction, shownCall } from './base/github';
+import { mcpAction, shownCall, type GhAction } from './base/github';
+import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
 import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import { committingAlias, readCommand, shownCommand } from './base/shell/command';
 import type { Finishes } from './base/shell/git-args';
 import { baseState } from './base/state';
-import { covers, type Grant } from './publish/consent';
-import { judgeGh, permitted, type GhLookups } from './publish/gh-verdict';
+import { spendAfter, standingFor, standingPushes } from './publish/act-on-io';
+import { covers, NO_GRANT, type Grant } from './publish/consent';
+import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, SUBAGENT } from './publish/judge';
-import { keepPublish } from './publish/keep';
+import { keepFailing, keepPublish } from './publish/keep';
 import {
   ghConsent,
   notePushed,
@@ -39,6 +41,7 @@ import {
   unaskedNotes,
 } from './publish/push-check';
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
+import type { StandingGrant, Use } from './publish/standing';
 import { publishState } from './publish/state';
 import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
@@ -58,14 +61,128 @@ export async function onGithubTool(
   if (publish && e.agentId) return deny(SUBAGENT);
   const message = publishState.messages;
   const shown = shownCall(e.tool, e);
-  const gh = await judgeGh(shown, [action], ghConsent(publishState.answer.grant), lookupsOf($));
+  const { gh, by, use } = await judgedGh($, shown, [action], NO_GRANT);
   if ('deny' in gh) return deny(gh.deny);
   const stale = publish ? overtaken(message, next.signal, 'call') : null;
   if (stale !== null) return stale;
   const r = await next(e);
   if (r.deny !== undefined) return r;
-  const notes = [...unaskedNotes($, gh.ran), ...(gh.notes ?? [])];
+  spendAfter($, use, r.isError !== true, by);
+  const notes = [...unaskedNotes($, gh.ran), ...(gh.notes ?? []), ...unsaved()];
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
+}
+
+// What a GitHub step does, with this repository read only when a standing
+// grant may need a pull request it names told apart from another's.
+// `resolved` fills in as merges and reviews named by branch are looked up.
+async function ghUse(
+  $: $,
+  actions: readonly GhAction[],
+): Promise<Extract<Use, { gh: unknown }> & { resolved: Map<string, string> }> {
+  const resolved = new Map<string, string>();
+  const named = actions.some(
+    (a) =>
+      (a.kind === 'merge' || a.kind === 'approve' || a.kind === 'comment') &&
+      Array.isArray(a.lookup),
+  );
+  if (!named || publishState.grants.length === 0) return { gh: actions, resolved };
+  const url = await lookupsOf($).repoUrl();
+  const here = /github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out ?? '')?.[1] ?? null;
+  return { gh: actions, here, resolved };
+}
+
+// The gh reads, each pull request looked up once for every grant the call is
+// judged by, keeping what it resolved to as `owner/name#n`.
+function recording(lookups: GhLookups, resolved: Map<string, string>): GhLookups {
+  const read = new Map<string, ReturnType<GhLookups['mergeTarget']>>();
+  const lookUp = async (lookup: readonly string[]) => {
+    const r = await lookups.mergeTarget(lookup);
+    const m = /\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)\s/.exec(`${r.out ?? ''} `);
+    if (m) resolved.set(lookup.join(' '), `${m[1]}#${m[2]}`);
+    return r;
+  };
+  const heads = new Map<string, ReturnType<GhLookups['pullRequest']>>();
+  return {
+    ...lookups,
+    mergeTarget: (lookup) => {
+      const key = lookup.join(' ');
+      const known = read.get(key) ?? lookUp(lookup);
+      read.set(key, known);
+      return known;
+    },
+    pullRequest: (lookup, what) => {
+      const key = `${what}\n${lookup.join('\n')}`;
+      const known = heads.get(key) ?? lookups.pullRequest(lookup, what);
+      heads.set(key, known);
+      return known;
+    },
+  };
+}
+
+// A write that updates a pull request's branch, as the branch GitHub resolves
+// it to, so a standing push grant naming that branch fits it.
+async function headsNamed(lookups: GhLookups, actions: readonly GhAction[]): Promise<GhAction[]> {
+  const named: GhAction[] = [];
+  for (const a of actions) {
+    if ((a.kind !== 'push' && a.kind !== 'unreviewed') || !('head' in a.ref)) {
+      named.push(a);
+      continue;
+    }
+    const pr = await lookups.pullRequest(a.ref.head, 'the pull request it updates');
+    named.push(
+      'asks' in pr || pr.cross || pr.branch === ''
+        ? a
+        : { ...a, ref: { branch: pr.branch, repo: pr.repo } },
+    );
+  }
+  return named;
+}
+
+// While the publish gate cannot save, a reload would bring back what this
+// session already spent.
+function unsaved(): string[] {
+  return keepFailing() && publishState.grants.length > 0
+    ? [
+        'review-cycle could not save its standing grants, so a reload would bring back one whose step already ran. Tell the user.',
+      ]
+    : [];
+}
+
+// Judged by each standing grant that fits, newest first, then by the setting
+// alone; `by` is the standing grant that let it through.
+async function judgedGh(
+  $: $,
+  shown: string,
+  actions: readonly GhAction[],
+  granted: Grant,
+): Promise<{ gh: GhVerdict; by: StandingGrant | null; use: Use }> {
+  const found = await ghUse($, actions);
+  const lookups = recording(lookupsOf($), found.resolved);
+  const pushGrants = publishState.grants.some((g) => g.grant.push !== 'none');
+  const use = pushGrants ? { ...found, gh: await headsNamed(lookups, actions) } : found;
+  // A review named by its branch is looked up as a merge is, so a standing
+  // grant can tell which pull request it reaches; one naming none still asks.
+  if (publishState.grants.some((g) => g.grant.approve || g.grant.comment)) {
+    for (const a of actions) {
+      if (a.kind !== 'approve' && a.kind !== 'comment') continue;
+      const lookup = a.lookup;
+      if (!Array.isArray(lookup)) continue;
+      const selector = (lookup as readonly string[])[0];
+      if (selector === undefined || selector.startsWith('-') || /^\d+$|\/pull\//.test(selector)) {
+        continue;
+      }
+      await lookups.mergeTarget(lookup as readonly string[]);
+    }
+  }
+  // Refused by every grant that fits, it says what the newest still lacks.
+  let lacks: GhVerdict | null = null;
+  for (const s of standingFor(use)) {
+    const mine = await judgeGh(shown, actions, ghConsent(s.grant), lookups);
+    if (!('deny' in mine)) return { gh: mine, by: s, use };
+    lacks ??= mine;
+  }
+  const gh = await judgeGh(shown, actions, ghConsent(granted), lookups);
+  return { gh: 'deny' in gh && lacks !== null ? lacks : gh, by: null, use };
 }
 
 // The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
@@ -124,7 +241,7 @@ async function judgeBash(
 ): Promise<Output<BashHook>> {
   // A newer message overtakes anything decided from this one.
   const message = publishState.messages;
-  const granted = publishState.answer.grant;
+  const granted = NO_GRANT;
   const { review, publish } = baseState.gates;
   await loadShellAliases($);
   const reading = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
@@ -145,7 +262,7 @@ async function judgeBash(
         '`gh stack rebase` and `gh stack sync` rewrite commits, so the gate checks them only as their own command. Run it alone.',
       );
     }
-    const gh = await judgeGh(quote(e.command), actions, ghConsent(granted), lookupsOf($));
+    const { gh, by, use } = await judgedGh($, quote(e.command), actions, granted);
     if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
@@ -162,7 +279,18 @@ async function judgeBash(
     }
     const stackPush = actions.some((a) => a.kind === 'stack');
     const checked = rewrite === 'alone' ? 'history' : stackPush ? 'push' : 'unchecked';
-    const ran = await watch($, await ensureRoot($), e, next, checked, granted, since, gh.ran);
+    const spend = actions.length > 0 && publishState.grants.length > 0 ? { by, use } : null;
+    const ran = await watch(
+      $,
+      await ensureRoot($),
+      e,
+      next,
+      checked,
+      by?.grant ?? granted,
+      since,
+      gh.ran,
+      spend,
+    );
     const notes = gh.notes ?? [];
     const r =
       notes.length === 0 || ran.deny !== undefined
@@ -203,6 +331,7 @@ async function judgeBash(
   const finishes = cls.commit?.finishes ?? null;
   const ran: Unasked[] = [];
   let note: string | null = null;
+  let standing: Spend | null = null;
   if (cls.push) {
     // Review before consent, so the user is never asked to publish what a review
     // would then refuse.
@@ -210,15 +339,42 @@ async function judgeBash(
       ? await gitPushUnreviewed(gitOf($), root.top, cls.push, reviewState.reviews)
       : { note: null };
     if ('deny' in coverage) return deny(`${coverage.deny} The command: ${quote(e.command)}`);
-    const verdict = await judgePush(
-      gitOf($),
-      () => ladderOf($),
-      root.top,
-      pushConsent(quote(e.command)),
-      cls.push,
-      granted,
-      prUpdating($),
-    );
+    const push = cls.push;
+    const judged = (grant: Grant) =>
+      judgePush(
+        gitOf($),
+        () => ladderOf($),
+        root.top,
+        pushConsent(quote(e.command)),
+        push,
+        grant,
+        prUpdating($),
+      );
+    // Judged by each standing grant that fits, newest first, then by the
+    // setting alone; refused by every grant that fits, it says what the newest
+    // still lacks.
+    let verdict: Awaited<ReturnType<typeof judged>> | null = null;
+    let lacks: Awaited<ReturnType<typeof judged>> | null = null;
+    if (publishState.grants.length > 0 && push.argv !== null) {
+      const t = await pushTargets(gitOf($), root.top, push.argv);
+      // A push whose words delete is read as deleting every ref, whatever its dry run shows.
+      const use: Use = {
+        git: t.refs.map((ref) => ({ ref: ref.to, deletes: ref.flag === '-' || push.deletes })),
+      };
+      standing = { by: null, use };
+      for (const s of t.failed === null ? standingFor(use) : []) {
+        const mine = await judged(s.grant);
+        if ('deny' in mine) {
+          lacks ??= mine;
+          continue;
+        }
+        verdict = mine;
+        standing = { by: s, use };
+        break;
+      }
+    }
+    verdict ??= await judged(granted);
+    if ('deny' in verdict && lacks !== null) verdict = lacks;
     if ('deny' in verdict) return deny(verdict.deny);
     // Only a push that would run is steered, so its own refusals come first.
     const layer = publish
@@ -241,7 +397,17 @@ async function judgeBash(
         : cls.history !== null
           ? 'history'
           : 'push';
-  const r = await watch($, root, e, next, checked, granted, message, ran);
+  const r = await watch(
+    $,
+    root,
+    e,
+    next,
+    checked,
+    standing?.by?.grant ?? granted,
+    message,
+    ran,
+    standing,
+  );
   if (note === null || r.deny !== undefined) return r;
   return { ...r, context: [...(r.context ?? []), note] };
 }
@@ -254,6 +420,9 @@ function quote(command: string): string {
   return shown.length > MAX_SHOWN ? `${shown.slice(0, MAX_SHOWN)}…` : shown;
 }
 
+// What a judged command does, so the standing grants it fits are spent once it
+// ran; `by` is the one it was judged by.
+type Spend = { by: StandingGrant | null; use: Use };
 // `finishes`: a `--continue` of that history command.
 type Checked = 'commit' | 'history' | 'push' | 'unchecked' | { finishes: Finishes };
 // The remote-tracking refs before a command, so a push it made can be told.
@@ -268,11 +437,12 @@ async function watch(
   e: Input<BashHook>,
   next: NextOf<BashHook>,
   checked: Checked,
-  // What the user allowed for this call: their message, or their pick.
-  granted: Grant = publishState.answer.grant,
+  // What the standing grant this call runs on allows; none when the setting let it through.
+  granted: Grant = NO_GRANT,
   // The message count `granted` was read at; a newer message stops the call.
   message: number | null = null,
   ran: readonly Unasked[] = [],
+  standing: Spend | null = null,
 ): Promise<Output<BashHook>> {
   const git = gitOf($);
   let start: Start | null = null;
@@ -288,7 +458,11 @@ async function watch(
   const stale = message === null || !publish ? null : overtaken(message, next.signal, 'command');
   if (stale !== null) return stale;
   const r = await next(e);
-  const notes = r.deny === undefined ? unaskedNotes($, ran) : [];
+  if (standing !== null && r.deny === undefined) {
+    spendAfter($, standing.use, r.isError !== true, standing.by);
+  }
+  const notes =
+    r.deny === undefined ? [...unaskedNotes($, ran), ...(standing ? unsaved() : [])] : [];
   if (root === null) {
     if (notes.length === 0 || r.deny !== undefined) return r;
     return { ...r, context: [...(r.context ?? []), ...notes] };
@@ -308,7 +482,8 @@ async function watch(
       notePushed(root, pushed);
       // A push the gate judged was told already; one from a script was not.
       const judged = ran.some((step) => step.step === 'push');
-      if (publish && pushed.length > 0 && !covers(granted, 'push') && !judged) {
+      const asked = covers(granted, 'push') || standingPushes(pushed.map((p) => p.branch));
+      if (publish && pushed.length > 0 && !asked && !judged) {
         const ladder = await ladderOf($);
         notes.push(
           permitted(granted, ladder).push
