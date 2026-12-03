@@ -286,7 +286,7 @@ describe('a resumed session', () => {
     refuse = true;
     await clock.advance(32_000);
     const listed = await tool($, 'watches');
-    expect(listed.split('\n')).toHaveLength(1);
+    expect(listed.split('\n').filter((l) => l.startsWith('https://'))).toHaveLength(1);
     expect(seen.toasts.filter((t) => t.includes('could not save its watches'))).toHaveLength(1);
   });
 
@@ -325,7 +325,7 @@ describe('a resumed session', () => {
     await start($);
     await clock.advance(1000);
     const listed = await tool($, 'watches');
-    expect(listed.split('\n')).toHaveLength(1);
+    expect(listed.split('\n').filter((l) => l.startsWith('https://'))).toHaveLength(1);
     expect(seen.toasts).toContain(
       "pr-watch restored the session's watches but skipped 1 it could not read",
     );

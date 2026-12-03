@@ -26,6 +26,8 @@ export type Pacing = {
   busy: ReadonlySet<string>;
   tried: ReadonlyMap<string, number>;
   restack: ReadonlySet<string>;
+  // Lines an event from GitHub's event stream marked to read at once.
+  woken: ReadonlySet<string>;
   pushedAt: number;
   burstUntil: number;
 };
@@ -115,7 +117,7 @@ export function dueOf(
   known: Record<string, number>,
   pacing: Pacing,
 ): Watch[] {
-  const { paused, unreachable, quota, busy, tried, restack, pushedAt, burstUntil } = pacing;
+  const { paused, unreachable, quota, busy, tried, restack, woken, pushedAt, burstUntil } = pacing;
   const due: Watch[] = [];
   const probed = new Set<string>();
   for (const w of list) {
@@ -140,7 +142,7 @@ export function dueOf(
       w.limitedUntil !== undefined ||
       (last <= pushedAt && !isSlowed) ||
       now - last >= delay ||
-      (restack.has(idOf(w)) && !isSlowed);
+      ((restack.has(idOf(w)) || woken.has(idOf(w))) && !isSlowed);
     if (isDue) due.push(w);
   }
   return due;

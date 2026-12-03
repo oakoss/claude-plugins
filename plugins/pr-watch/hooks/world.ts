@@ -24,6 +24,11 @@ export const PROPS = {
 // How gh answers; tests change it as time passes.
 // `partial` answers the PR query with its data and a failing exit, as gh does
 // when GraphQL reports an error beside the data.
+export type Piece = { stream: 'stdout' | 'stderr'; text: string };
+type Ended = { value: { code: number | null; signal: string | null } };
+// Refuses the spawn before it starts, as a missing gh does.
+type Refused = { deny: string };
+
 export type Gh = {
   pr: string;
   // The pushed-branch query's answer.
@@ -77,6 +82,10 @@ export type Gh = {
   holdStack?: boolean;
   holdPush?: boolean;
   holdView?: boolean;
+  // Answers each `gh event listen`: what it prints, then how it ended. Unset, gh
+  // is missing, so every line polls. A test's spawn hook is skipped once it waits
+  // ten seconds for a piece, so only a short test holds a stream open.
+  events?: (argv: string[], stopped: Promise<void>) => AsyncGenerator<Piece, Ended | Refused>;
   // pr-watch's prompts are refused: the hook throws, so the kit finds nothing beneath.
   wakeRejects?: boolean;
   // review-cycle's stop-before, by settings source; unset, none is.
@@ -205,7 +214,22 @@ export function world(
     contexts: [] as (readonly string[] | undefined)[],
     notified: [] as string[],
     suggested: [] as string[],
+    spawns: [] as string[],
+    // Listeners pr-watch stopped, by the spawn's index.
+    stops: [] as number[],
   };
+  on('process.spawn', async function* (_: unknown, e: { argv: string[] }, next: any) {
+    const at = seen.spawns.push(e.argv.join(' ')) - 1;
+    const signal: AbortSignal | undefined = next?.signal;
+    const stopped = new Promise<void>((resolve) => {
+      signal?.addEventListener('abort', () => {
+        seen.stops.push(at);
+        resolve();
+      });
+    });
+    if (gh.events) return yield* gh.events(e.argv, stopped);
+    return { deny: 'spawn gh ENOENT' };
+  });
   on('session.start', () => ({ cwd: '/repo' }));
   on('classic.SessionStart', () => ({ additionalContext: ['below'] }));
   on('session.id', () => ({ value: gh.session ?? 's1' }));

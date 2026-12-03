@@ -82,7 +82,10 @@ describe('the tools', () => {
     expect(await tool($, 'watch', { pull: URL })).toContain('was already watching o/r#128');
     await clock.advance(70_000);
     expect(seen.toasts).toEqual(['#128 is ready to merge']);
-    expect(await tool($, 'watches')).toBe(`${URL}: #128 ✓ ready to merge`);
+    // The world has no gh for `gh event listen`, so every line polls, said once.
+    expect(await tool($, 'watches')).toBe(
+      `${URL}: #128 ✓ ready to merge\npr-watch polls GitHub: gh was not found.`,
+    );
   });
 
   for (const wake of [true, false]) {

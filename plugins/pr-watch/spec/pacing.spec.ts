@@ -25,6 +25,7 @@ const pacing = (over: Partial<Pacing> = {}): Pacing => ({
   busy: new Set(),
   tried: new Map(),
   restack: new Set(),
+  woken: new Set(),
   pushedAt: 0,
   burstUntil: 0,
   ...over,
@@ -183,6 +184,15 @@ describe('dueOf', () => {
     expect(
       dueOf([fresh], NOW, {}, pacing({ restack: new Set(['github.com/o/r#1']), quota })),
     ).toEqual([]);
+  });
+
+  test('an event from the stream reads it at once, unless it is slowed', () => {
+    const fresh = line(1, 1000);
+    const woken = new Set(['github.com/o/r#1']);
+    expect(dueOf([fresh], NOW, {}, pacing())).toEqual([]);
+    expect(dueOf([fresh], NOW, {}, pacing({ woken }))).toEqual([fresh]);
+    expect(dueOf([{ ...fresh, failures: 1 }], NOW, {}, pacing({ woken }))).toEqual([]);
+    expect(dueOf([fresh], NOW, {}, pacing({ woken, busy: woken }))).toEqual([]);
   });
 
   test('a burst reads every 5 s', () => {
