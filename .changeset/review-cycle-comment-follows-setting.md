@@ -29,9 +29,10 @@ and `gh issue comment --delete-last` included), hiding or showing one
 again, and reopening a resolved thread. The refusal hands you the
 command to run, and with the Publish gate off they run as before.
 
-A grant to comment is now spent once its comment posts, as other steps
-are, so a second comment on that pull request asks again. A grant to
-reply on review threads still stands through its replies.
+A top-level comment now spends only itself once it posts, so a second
+comment on that pull request asks again. A grant to reply on review
+threads still stands through its replies, whether the comment posted
+before them or after.
 
 Replies and resolves on review threads still follow `prUpdates` through
 the reply tool. A release, a force push, a remote delete, a push to the

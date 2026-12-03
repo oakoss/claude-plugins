@@ -15,7 +15,7 @@ import { publishState, type PublishState } from './state';
 // KeptPublish or what a kept grant allows changes, so a reload into new code
 // starts fresh.
 const publish = atom({ plugin: 'review-cycle', key: 'publish' } as const, null, {
-  shape: 'publish-4',
+  shape: 'publish-5',
 });
 let keptText = '';
 let isKeepFailing = false;

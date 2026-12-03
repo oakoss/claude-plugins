@@ -9,7 +9,8 @@ import { OFFER_STEPS, type OfferStep } from './offers';
 // `targets`: what it names, a pull request as `<n>` or `<owner/name>#<n>`;
 // `record`: its entry's name in the consent record; `message`: the message
 // count it was granted at; `held`: a stop word since, until a grant covering
-// it releases it.
+// it releases it; `commented`: its top-level comment posted, so it covers
+// replies on review threads alone.
 export type StandingGrant = Readonly<{
   id: string;
   record: string;
@@ -21,6 +22,7 @@ export type StandingGrant = Readonly<{
   at: number;
   message: number;
   held: boolean;
+  commented?: true;
 }>;
 
 // A ref a git push updates, and whether it deletes it.
@@ -89,7 +91,8 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     }
     // A grant to comment never covers taking back what someone wrote.
     case 'comment': {
-      return a.moderates !== true && g.comment && onTarget(s, a.lookup, where);
+      if (a.moderates === true || (a.thread === undefined && s.commented === true)) return false;
+      return g.comment && onTarget(s, a.lookup, where);
     }
     case 'release': {
       return g.release;
@@ -265,12 +268,11 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         };
         break;
       }
-      // A top-level comment posts once; replies on threads keep their grant.
+      // A top-level comment posts once, and the grant still covers replies on
+      // review threads, which are several calls.
       case 'comment': {
         const posts = a.thread === undefined && a.moderates !== true;
-        if (posts && onTarget(left, a.lookup, use)) {
-          left = { ...left, grant: without(g, { comment: false }) };
-        }
+        if (posts && onTarget(left, a.lookup, use)) left = { ...left, commented: true };
         break;
       }
       case 'unread': {
@@ -308,6 +310,7 @@ export function isStandingGrant(x: unknown): x is StandingGrant {
     typeof x.quote === 'string' &&
     Number.isFinite(x.at) &&
     Number.isFinite(x.message) &&
-    typeof x.held === 'boolean'
+    typeof x.held === 'boolean' &&
+    (x.commented === undefined || x.commented === true)
   );
 }
