@@ -258,6 +258,14 @@ export type Recording = { add: NewEntry[]; resolve: string[]; keep: string[]; mo
 
 const isId = (r: unknown): r is string => typeof r === 'string' && /^[0-9a-f]{8}$/.test(r);
 
+// Exactly the label Phase 6 gives a deferral, however quoted; any other wording
+// is another reason. Only a record refuses: stored ones must stay readable.
+const BELOW_BAR = /^[^\p{L}]*below[- ]the[- ]bar(?!\p{L})/iu;
+
+export function isBelowBar(e: Pick<NewEntry, 'kind' | 'reason'>): boolean {
+  return e.kind === 'deferred' && BELOW_BAR.test(e.reason);
+}
+
 function ids(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((r) => isId(r));
 }
@@ -296,6 +304,12 @@ export function parseRecord(input: unknown): Recording | { error: string } {
     const e = newEntryOf(raw);
     if ('error' in e) return { error: `entries[${n}]: ${e.error}` };
     add.push(e);
+  }
+  const below = add.flatMap((e, n) => (isBelowBar(e) ? [n] : []));
+  if (below.length > 0) {
+    return {
+      error: `entries[${below.join(', ')}]: a finding below the bar is not recorded; list it under the summary's Findings deferred, side below, which counts it by leg, leave it out here, and pass a carried entry's id in \`resolve\``,
+    };
   }
   const move: Move[] = [];
   for (const [n, raw] of rawMove.entries()) {

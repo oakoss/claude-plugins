@@ -69,6 +69,44 @@ describe('parseRecord', () => {
     const r = parseRecord({ entries: [finding()], resolve: ['0000beef'], keep: ['0000cafe'] });
     expect(r).toEqual({ add: [finding()], resolve: ['0000beef'], keep: ['0000cafe'], move: [] });
   });
+  // The reason shapes recorded cycles used for the bar, as the ledger holds them.
+  const BELOW =
+    "a finding below the bar is not recorded; list it under the summary's Findings deferred, side below, which counts it by leg, leave it out here, and pass a carried entry's id in `resolve`";
+  // Phase 6's label, however an agent quotes or bullets it.
+  test.each([
+    'below the bar',
+    'below the bar (re-graded): a rare file name',
+    'Below the bar; the publish-off path is shared',
+    'below the bar.',
+    ' below-the-bar',
+    '`below the bar`',
+    '`below the bar (re-graded)`',
+    '"below the bar"',
+    '(below the bar)',
+    '- below the bar',
+  ])('refuses a deferral labelled %j, naming every one', (reason) => {
+    expect(refusal({ entries: [finding(), finding({ reason })] })).toBe(`entries[1]: ${BELOW}`);
+    expect(refusal({ entries: [finding({ reason }), finding(), finding({ reason })] })).toBe(
+      `entries[0, 2]: ${BELOW}`,
+    );
+  });
+  test.each([
+    ['deferred', 'needs a new dependency'],
+    ['deferred', 'held at the ceiling'],
+    ['deferred', 'pre-existing'],
+    ['deferred', 'Held at the ceiling, not below the bar'],
+    ['deferred', 'pre-existing, and below the bar anyway'],
+    ['deferred', 'below the barrier the API sets'],
+    ['deferred', 'below-threshold inputs need a schema migration not in this PR'],
+    ['deferred', 'Below the threshold (55/100)'],
+    ['left-alone', 'below the bar'],
+    ['left-alone', 'below the 10-minute threshold the timer never fires; measured 3 runs'],
+    ['left-alone', 'deliberate design: the bar for a rewrite is higher'],
+    ['rebutted', 'below the bar, measured: the count is never reached'],
+    ['question', 'below the bar or not is the question'],
+  ] as const)('records a %s finding whose reason is %j', (kind, reason) => {
+    expect(parseRecord({ entries: [finding({ kind, reason })] })).not.toHaveProperty('error');
+  });
   test('refuses a fixed finding and points at resolve', () => {
     expect(refusal({ entries: [finding({ kind: 'fixed' as never })] })).toContain('`resolve`');
   });
@@ -497,6 +535,14 @@ describe('storedOf', () => {
     });
     const recordedLine = recorded(finding({ line: null }));
     expect(storedOf({ entries: [recordedLine], updated: 5 }).entries).toEqual([recordedLine]);
+  });
+  // A record refuses these now; the ones already stored stay readable.
+  test('reads a below-the-bar entry stored before records refused them', () => {
+    const below = recorded(finding({ reason: 'below the bar: a rare case' }));
+    expect(storedOf({ entries: [below], updated: 5 })).toMatchObject({
+      entries: [below],
+      unreadable: 0,
+    });
   });
   test('counts a value that is not a ledger as unreadable, keeping its stamp', () => {
     for (const junk of ['garbage', [good], { items: [good] }, { entries: 'x' }, null]) {
