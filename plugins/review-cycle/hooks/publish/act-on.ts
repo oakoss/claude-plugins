@@ -272,6 +272,26 @@ function stopBefore(text: string, quote: string): string | null {
   return stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
 }
 
+const ASKING = /^(?:what|which|would|should|does|do|did|why|how|is|are|was|when|where)(?![\w'])/i;
+const REQUESTING = /^(?:(?:can|could|will|would) (?:you|we)|please)(?![\w'])/i;
+
+// Whether the quote stands in a question that asks rather than requests:
+// "should we merge 116?" asks, while "can you merge 446?" and "merge 446?" request.
+function asksAbout(text: string, quote: string): boolean {
+  const at = quotedAt(text, quote);
+  if (at === -1) return false;
+  const ends = [...text.slice(0, at).matchAll(/[.!?;](?=\s)/g)];
+  const start = (ends.at(-1)?.index ?? -1) + 1;
+  const close = /[.!?;](?=\s|$)/.exec(text.slice(at));
+  if (close?.[0] !== '?') return false;
+  const sentence = text.slice(start).trimStart();
+  if (REQUESTING.test(sentence)) return false;
+  if (sentence.startsWith(quote) && ANY_STEP.some((w) => w.exec(quote)?.index === 0)) {
+    return false;
+  }
+  return ASKING.test(sentence);
+}
+
 export type Said = { text: string; before: string };
 // The checked-out branch, null when there is none or it could not be read,
 // and the names a default branch goes by here.
@@ -305,6 +325,9 @@ export function actOnRefusal(
   const negated = stopBefore(normal(said.text), q);
   if (negated !== null) {
     return `"${negated}" comes before the quote in the same sentence, so it may be what the user is not asking for; ask them`;
+  }
+  if (asksAbout(normal(said.text), q)) {
+    return 'that is a question, not a request: answer it, then ask';
   }
   // The question answers only what the quote leaves unnamed.
   const question = questionOf(said.before);

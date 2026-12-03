@@ -81,6 +81,23 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('granted');
     expect(await mergeRan($)).toBe(true);
   });
+  test('a question about a step grants nothing; a request put as one does', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'should we merge 446?');
+    expect(await actOn($, MERGE_446)).toContain('that is a question, not a request');
+    expect(await mergeRan($)).toBe(false);
+    await say($, 'can you merge 446?');
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test('a refused merge in another repository hands over its pull request with it', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'fix the parser');
+    const other = await bash($, 'gh pr merge 446 -R other/x');
+    expect(denied(other, '{"step":"merge","pulls":["other/x#446"]}')).toBe(true);
+    const here = await bash($, 'gh pr merge 446');
+    expect(denied(here, '{"step":"merge","pulls":["446"]}')).toBe(true);
+  });
   test("a push grant admits an update of its pull request's branch", async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'push fix/x');

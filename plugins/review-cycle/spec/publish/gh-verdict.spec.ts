@@ -490,7 +490,7 @@ describe('a merge', () => {
       deny: expect.stringContaining('{"step":"release","pulls":["62"]}'),
     });
     expect(r).not.toMatchObject({ deny: expect.stringContaining('v0.25.0') });
-    expect(w.calls).toEqual(['ladder', 'pullRequest 62 --repo o/r']);
+    expect(w.calls).toEqual(['ladder', 'pullRequest 62 --repo o/r', 'repoUrl']);
   });
 
   test("asked for, still asks for oakum's version pull request, found by its branch", async () => {

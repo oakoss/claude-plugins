@@ -20,6 +20,7 @@ import {
   type Needs,
   type Unnamed,
 } from './push-verdict';
+import { mergedPull, pullKey } from './standing';
 
 // `unreadable` names the settings file that could not be read, and why.
 // `retired` names a retired rung the setting in force was read from.
@@ -695,17 +696,17 @@ export async function judgeGh(
         }
         if ('asks' in which) return refuse('merge', which.asks);
         const step = which.step;
+        // A pull request named with its repository keeps it unless that is this one.
+        const named = target === null ? mergedPull(lookup, null) : null;
+        const home = named?.includes('#') ? await homeOf(lookups) : null;
         const pull =
           target !== null
             ? target.home
               ? target.number
               : `${target.repo}#${target.number}`
-            : 'cannot' in lookup
+            : named === null
               ? undefined
-              : lookup
-                  .map((x) => /^(?:\d+|https:\/\/\S+\/pull\/(\d+)\/?)$/.exec(x))
-                  .map((m) => m?.[1] ?? m?.[0])
-                  .find((n) => n !== undefined);
+              : pullKey(named, home?.repo);
         if (step === 'release' && !mayHere.release && !anyRelease && granted.release) {
           const named = granted.releaseNamed.map((v) => `\`${v}\``).join(', ');
           const merging =
