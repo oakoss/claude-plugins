@@ -48,7 +48,13 @@ export type GhAction =
   // `thread`: a reply to a review thread, which review-cycle's reply tool posts
   // instead, or a resolve, which it does only under one setting. It cannot
   // unresolve.
-  | { kind: 'comment'; thread?: 'reply' | 'resolve'; lookup?: readonly string[] | Unlookable }
+  // `moderates`: it dismisses, deletes, hides or reopens what someone wrote.
+  | {
+      kind: 'comment';
+      thread?: 'reply' | 'resolve';
+      moderates?: true;
+      lookup?: readonly string[] | Unlookable;
+    }
   // `tag`: the release a `gh release` write or a REST call acts on; null when
   // the words cannot show it, or for a package publish, which names none.
   | { kind: 'release'; tag: string | null }
@@ -282,6 +288,10 @@ function restAction(
     return { kind: 'push', ref: { head: [number, ...(repo === null ? [] : ['--repo', repo])] } };
   }
   if (pull?.[2] === 'reviews' || pull?.[2]?.startsWith('reviews/')) {
+    const lookup = numbered(pull[1] ?? '');
+    if (method === 'DELETE' || /\/dismissals\/?$/.test(path)) {
+      return { kind: 'comment', moderates: true, lookup };
+    }
     if (unknown('event')) {
       return {
         kind: 'unread',
@@ -289,8 +299,10 @@ function restAction(
         remedy: 'Write the event out with `-f event=…`.',
       };
     }
-    const lookup = numbered(pull[1] ?? '');
     return { kind: field('event')?.toUpperCase() === 'APPROVE' ? 'approve' : 'comment', lookup };
+  }
+  if (method === 'DELETE' && /^(pulls|issues)\/comments\/[^/]+\/?$/.test(path)) {
+    return { kind: 'comment', moderates: true };
   }
   const commented = /^(?:pulls|issues)\/(\d+)\/comments/.exec(path)?.[1];
   const on = commented === undefined ? {} : { lookup: numbered(commented) };
@@ -381,6 +393,10 @@ const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
       'updateIssueComment',
       'updatePullRequestReview',
       'updatePullRequestReviewComment',
+    ].map((name) => [name, { kind: 'comment' } as const]),
+  ),
+  ...Object.fromEntries(
+    [
       'deleteIssueComment',
       'deletePullRequestReview',
       'deletePullRequestReviewComment',
@@ -388,7 +404,7 @@ const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
       'unresolveReviewThread',
       'minimizeComment',
       'unminimizeComment',
-    ].map((name) => [name, { kind: 'comment' } as const]),
+    ].map((name) => [name, { kind: 'comment', moderates: true } as const]),
   ),
   addPullRequestReviewThreadReply: { kind: 'comment', thread: 'reply' },
   resolveReviewThread: { kind: 'comment', thread: 'resolve' },
@@ -634,7 +650,11 @@ export function mcpAction(tool: string, input: Record<string, unknown>): GhActio
     return input.draft === false || input.draft === 'false' ? { kind: 'pr' } : null;
   }
   if (name === 'add_reply_to_pull_request_comment') return { kind: 'comment', thread: 'reply' };
-  if (MCP_COMMENT.has(name)) return { kind: 'comment' };
+  if (MCP_COMMENT.has(name)) {
+    const issue = text(input.issue_number) ?? number;
+    const on = issue !== null && /^\d+$/.test(issue) && repo !== null;
+    return on ? { kind: 'comment', lookup: [issue, '--repo', repo] } : { kind: 'comment' };
+  }
   // gh's lookup of the default branch needs the repository spelled out.
   if (repo === null) return { kind: 'push', ref: asking('it does not name its repository', false) };
   const branch = branchOf(text(input.branch) ?? undefined, 'it names no branch', true);

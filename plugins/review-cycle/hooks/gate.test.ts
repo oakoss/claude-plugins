@@ -2043,6 +2043,42 @@ describe('the stop-before setting', () => {
     await asked($, 'Comment on #116?');
     expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
   });
+  test('taking back what someone wrote asks, while a comment or review runs unasked', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    for (const command of [
+      ...[
+        'dismissPullRequestReview',
+        'deletePullRequestReview',
+        'deleteIssueComment',
+        'minimizeComment',
+        'unresolveReviewThread',
+      ].map((name) => `gh api graphql -f query='mutation { ${name}(input:{}) { x } }'`),
+      'gh api -X PUT repos/{owner}/{repo}/pulls/116/reviews/7/dismissals -f message=x',
+      'gh api -X DELETE repos/{owner}/{repo}/issues/comments/5',
+    ]) {
+      expect(denied(await bash($, command), 'dismisses, deletes, hides or reopens')).toBe(true);
+    }
+    expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
+    expect(ran(await bash($, 'gh pr review 116 --request-changes -b fix'))).toBe(true);
+  });
+  test('a comment the gate cannot place says so rather than name a sample', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await say($, 'fix the parser');
+    const issue = await mcp($, 'mcp__github__add_issue_comment', {
+      owner: 'o',
+      repo: 'r',
+      issue_number: 446,
+      body: 'x',
+    });
+    expect(denied(issue, '{"step":"comment","pulls":["446"]}')).toBe(true);
+    const node = await bash($, `gh api graphql -f query='mutation { addComment(input:{}) { x } }'`);
+    expect(denied(node, 'cannot tell which pull request or issue it lands on')).toBe(true);
+    expect(denied(node, '116')).toBe(false);
+    await asked($, 'Comment on #446?');
+    const again = { owner: 'o', repo: 'r', issue_number: 446, body: 'x' };
+    expect(ran(await mcp($, 'mcp__github__add_issue_comment', again))).toBe(true);
+  });
   test('the hard steps still ask past every rung', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
     await say($, 'fix the parser');

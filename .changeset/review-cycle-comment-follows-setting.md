@@ -16,7 +16,15 @@ When a comment is refused, the step the agent is handed now names the
 pull request or issue it lands on ("comment on #446", or
 `other/x#446` for another repository) instead of the sample `#116`, and
 reads as a comment rather than a reply to a review. `gh issue comment`
-names its issue the same way, so a grant to comment there covers it.
+and the GitHub MCP server's `add_issue_comment` name their issue the
+same way, so a grant to comment there covers them. A comment the gate
+cannot place, such as GraphQL's `addComment`, which names its subject by
+a node id, is refused at the rung saying so, with no sample number, and the agent
+is told to comment by number instead.
+
+Taking back what someone wrote still asks whatever the setting:
+dismissing or deleting a review, deleting a comment, hiding or showing
+one again, and reopening a resolved thread.
 
 A grant to comment is now spent once its comment posts, as other steps
 are, so a second comment on that pull request asks again. A grant to

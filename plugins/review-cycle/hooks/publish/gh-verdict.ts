@@ -457,6 +457,11 @@ function askComment(shown: string): string {
   return `show the user what the replies would say, then ${askThem({ step: 'comment', pull: '116' }, shown)}`;
 }
 
+const MODERATES = 'it dismisses, deletes, hides or reopens what someone wrote';
+// A grant covers a comment only on the pull request or issue it names.
+const UNPLACED =
+  'The gate cannot tell which pull request or issue it lands on, so no grant covers it: comment with `gh pr comment <number>` or `gh issue comment <number>` instead, or give the user the command to run themselves.';
+
 // The pull request or issue a comment lands on, as act_on names it: by its
 // number here, with its repository elsewhere; null when the gate cannot tell.
 async function commentedOn(
@@ -535,15 +540,17 @@ export async function judgeGh(
           }
           break;
         }
-        if (!may.comment) {
+        // Taking back what someone wrote asks whatever the setting.
+        const moderates = action.moderates === true;
+        if (moderates ? !granted.comment && !isCore(ladder) : !may.comment) {
           const pull = await commentedOn(lookups, action.lookup);
-          const ask =
-            pull === null
-              ? askThem({ step: 'comment', pull: '116' }, shown)
-              : askFor({ step: 'comment', pull }, shown);
-          return { deny: `${notAsked('comment', ladder)}, so nothing ran. To go ahead, ${ask}` };
+          const always = moderates ? ` This asks whatever the setting: ${MODERATES}.` : '';
+          const unplaced = moderates ? handOver(shown) : `${UNPLACED} The command: ${shown}`;
+          const then =
+            pull === null ? unplaced : `To go ahead, ${askFor({ step: 'comment', pull }, shown)}`;
+          return { deny: `${notAsked('comment', ladder)}, so nothing ran.${always} ${then}` };
         }
-        if (!granted.comment) ran.push({ step: 'comment', ladder });
+        if (!granted.comment && !moderates) ran.push({ step: 'comment', ladder });
         break;
       }
       case 'approve': {
