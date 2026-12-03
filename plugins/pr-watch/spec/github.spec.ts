@@ -125,6 +125,14 @@ const read = (author: string, minute: number, url: string, did: string, isBot = 
   isClean: false,
 });
 
+// A run of the CI workflow on the head commit, started at 21:36:45.
+const run = (databaseId: number, status: string, conclusion: string | null) => ({
+  ...suite({ databaseId, createdAt: '2026-12-02T21:36:45Z' }),
+  status,
+  conclusion,
+});
+const shown = (suites: unknown[]) => parsePull(prOutput(suites)).workflows;
+
 describe('parsePull', () => {
   test('reads the branch and repository it merges from, when GitHub says both', () => {
     const head = { headRefName: 'feat/x', headRepository: { nameWithOwner: 'me/r' } };
@@ -139,6 +147,39 @@ describe('parsePull', () => {
     expect(w).toMatchObject({ attempt: 2, isRerun: true });
     const [first] = parsePull(prOutput([suite({ runAttempt: undefined })])).workflows;
     expect(first).toMatchObject({ attempt: 1, isRerun: false });
+  });
+
+  describe('a workflow run twice on one commit, the same second', () => {
+    const passed = run(46_976_191_562, 'COMPLETED', 'SUCCESS');
+    const cancelled = run(46_976_192_144, 'COMPLETED', 'CANCELLED');
+    const running = run(46_976_192_200, 'IN_PROGRESS', null);
+    test('the run that passed stands over its cancelled duplicate, in either order', () => {
+      for (const suites of [
+        [passed, cancelled],
+        [cancelled, passed],
+      ]) {
+        expect(shown(suites)).toEqual([expect.objectContaining({ conclusion: 'SUCCESS' })]);
+      }
+    });
+    test('a run still going stands over a cancelled one, in either order', () => {
+      for (const suites of [
+        [running, cancelled],
+        [cancelled, running],
+      ]) {
+        expect(shown(suites)).toEqual([expect.objectContaining({ status: 'running' })]);
+      }
+    });
+    test('a lone cancelled run still shows cancelled', () => {
+      expect(shown([cancelled])).toEqual([expect.objectContaining({ conclusion: 'CANCELLED' })]);
+    });
+    test('two runs not cancelled keep the newest', () => {
+      const older = {
+        ...passed,
+        workflowRun: { ...passed.workflowRun, createdAt: '2026-12-02T21:30:00Z' },
+      };
+      const failed = run(46_976_192_300, 'COMPLETED', 'FAILURE');
+      expect(shown([failed, older])).toEqual([expect.objectContaining({ conclusion: 'FAILURE' })]);
+    });
   });
 
   test('reads the run’s id, leaving it out when GitHub sends none', () => {

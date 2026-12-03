@@ -280,6 +280,14 @@ const isOlder = (a: any, b: any) =>
   isTime(a.startedAt) &&
   (!isTime(b.startedAt) || Date.parse(a.startedAt) < Date.parse(b.startedAt));
 
+// A concurrency group can cancel a duplicate run started the same second, so
+// a run not cancelled stands over a cancelled one whatever their order.
+export function standsOver(run: Workflow, seen: Workflow): boolean {
+  const cancelled = run.conclusion === 'CANCELLED';
+  if (cancelled !== (seen.conclusion === 'CANCELLED')) return !cancelled;
+  return Date.parse(run.startedAt) >= Date.parse(seen.startedAt);
+}
+
 // A commit's check suites. Those with no workflow run come from GitHub Apps,
 // not Actions, and can sit queued forever; they count only as required checks.
 function checksOf(suites: any): Checks {
@@ -323,7 +331,7 @@ function checksOf(suites: any): Checks {
       continue;
     }
     const seen = newest.get(w.id);
-    if (!seen || Date.parse(w.startedAt) >= Date.parse(seen.startedAt)) newest.set(w.id, w);
+    if (!seen || standsOver(w, seen)) newest.set(w.id, w);
   }
   if ([...apps.values()].some(({ run }) => run.status !== 'COMPLETED')) isRequiredPending = true;
   const failedApps = [...apps.values()].flatMap(({ app, name, run }) =>
