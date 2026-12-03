@@ -63,19 +63,45 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Installs pnpm (version from `packageManager`), Node, and the
-      # dependencies in one step; `require-lockfile` is `--frozen-lockfile`.
+      # Installs pnpm (version from `packageManager`) and Node, restoring the
+      # pnpm store; the next step installs the dependencies, with retries.
       - name: Setup pnpm and Node
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-          require-lockfile: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
 
       # One pass writes package.json, the changelog, and the declared
       # extra-files (each plugin.json plus its marketplace.json entry), so the
       # PR already carries the full release shape the bump gate expects.
+      #
+      # Retried only on exit 2, oakum's `unverified`: a GitHub read or write it
+      # could not complete, as a 500 from `git/blobs` was until a rerun cleared
+      # it. Exit 1 is a refusal and stands. The run force-updates
+      # `oakum/version-packages` and creates or updates its pull request, so an
+      # attempt after one that got partway lands the same pull request. Each
+      # attempt starts from the checked-out commit, since a failed one may have
+      # left its version edits in the tree.
       - name: Create or update version PR
-        run: pnpm exec oakum ci version-pr
+        run: |
+          start="$(git rev-parse HEAD)"
+          branch="$(git symbolic-ref -q --short HEAD || true)"
+          for attempt in 1 2 3; do
+            code=0
+            pnpm exec oakum ci version-pr || code=$?
+            if [ "$code" -ne 2 ] || [ "$attempt" -eq 3 ]; then exit "$code"; fi
+            echo "::warning title=oakum ci version-pr::attempt $attempt could not verify a GitHub request (exit 2); trying again in $((attempt * 15))s"
+            sleep "$((attempt * 15))"
+            if [ -n "$branch" ]; then
+              git checkout -q -f -B "$branch" "$start"
+            else
+              git checkout -q -f --detach "$start"
+            fi
+            git clean -fdq
+          done
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
@@ -119,7 +145,10 @@ jobs:
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-          require-lockfile: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
 
       # The annotated tag's tagger comes from git config, not from the API
       # token, so attribution needs this as well as the token below. Resolved

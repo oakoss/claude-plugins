@@ -84,13 +84,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Installs pnpm (version from `packageManager`), Node, and the
-      # dependencies in one step; `require-lockfile` is `--frozen-lockfile`.
+      # Installs pnpm (version from `packageManager`) and Node, restoring the
+      # pnpm store; the next step installs the dependencies, with retries.
       - name: Setup pnpm and Node
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-          require-lockfile: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
 
       # Fork pull requests cannot read secrets, so minting is guarded on the PR
       # coming from this repository. Without the guard the mint fails and takes
@@ -146,13 +149,16 @@ jobs:
       - name: Harden and checkout
         uses: $/.github/actions/harden-checkout
 
-      # Installs pnpm (version from `packageManager`), Node, and the
-      # dependencies in one step; `require-lockfile` is `--frozen-lockfile`.
+      # Installs pnpm (version from `packageManager`) and Node, restoring the
+      # pnpm store; the next step installs the dependencies, with retries.
       - name: Setup pnpm and Node
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-          require-lockfile: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
 
       - name: Lint markdown
         run: pnpm exec markdownlint-cli2 "**/*.md"
@@ -240,13 +246,17 @@ jobs:
       - name: Harden and checkout
         uses: $/.github/actions/harden-checkout
 
-      # Installs pnpm (version from `packageManager`), Node, and the
-      # workspace's dependencies, TypeScript among them.
+      # Installs pnpm (version from `packageManager`) and Node, restoring the
+      # pnpm store; the next step installs the workspace's dependencies,
+      # TypeScript among them, with retries.
       - name: Setup pnpm and Node
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-          require-lockfile: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
 
       # Against types/claude-code/claude-code.d.ts (AGENTS.md says where it
       # comes from).
