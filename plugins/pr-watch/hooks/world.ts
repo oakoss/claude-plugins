@@ -217,7 +217,12 @@ export function world(
     spawns: [] as string[],
     // Listeners pr-watch stopped, by the spawn's index.
     stops: [] as number[],
+    logs: [] as string[],
   };
+  on('ui.log', (_: unknown, e: { text: string }) => {
+    seen.logs.push(e.text);
+    return { value: undefined };
+  });
   on('process.spawn', async function* (_: unknown, e: { argv: string[] }, next: any) {
     const at = seen.spawns.push(e.argv.join(' ')) - 1;
     const signal: AbortSignal | undefined = next?.signal;

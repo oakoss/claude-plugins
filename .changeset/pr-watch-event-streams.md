@@ -19,5 +19,6 @@ streaming is not available, pr-watch polls as before: no `gh`, a `gh`
 without `gh event`, an account without access, a subscription GitHub
 refuses, or a stream that keeps ending. It tries again later: after an
 hour for the account, or half an hour for one pull request. The
-`watches` tool says which: `events live`, `polling: <why>`, or one
-closing line when every pull request polls. There is nothing to set.
+`watches` tool says which: `events live`, `events restarting`,
+`polling: <why>` (with how gh last ended), or one closing line when
+every pull request polls. There is nothing to set.

@@ -51,6 +51,7 @@ import {
   LISTENING,
   linesOf,
   listenArgs,
+  PULL_RETRY_MS,
 } from './streams';
 import {
   answerOf,
@@ -184,11 +185,12 @@ let config = { isAwake: true, tells: tellsOf('checks and comments', 'never') };
 
 const woken = new Set<string>();
 // A reload kills every listener; the next tick starts them again.
-type Listener = {
-  stream: HookStream<ProcessSpawnChunk, ProcessSpawnResult>;
-  isAttached: boolean;
-};
+type Spawned = HookStream<ProcessSpawnChunk, ProcessSpawnResult>;
+// `stream` is null until the spawn starts.
+type Listener = { stream: Spawned | null; isAttached: boolean };
 const listeners = new Map<string, Listener>();
+// Streams whose stop was refused, tried again each tick.
+const stopping = new Map<string, Spawned>();
 // With `why`, the pull request polls until `until`; without, it restarts then.
 const waits = new Map<string, { until: number; earlyExits: number; why?: string }>();
 let accountPolls: { until: number; why: string } | null = null;
@@ -784,43 +786,55 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
 // One `gh event listen` for the pull request, until it ends or is stopped.
 // Each event, and each attach, marks the line for a read at the next tick.
 async function listen($: $, id: string, url: string): Promise<void> {
-  const startedAt = await $.clock.now();
-  const stream = $.process.spawn({ argv: listenArgs(url) });
-  const self: Listener = { stream, isAttached: false };
+  // Reserved before any await, so a tick that overlaps this one starts no other.
+  const self: Listener = { stream: null, isAttached: false };
   listeners.set(id, self);
   const seen = new Map<string, number>();
-  let rest = '';
-  let stderr = '';
+  const out = { rest: '' };
+  const err = { rest: '', lines: [] as string[] };
   let failure: string | null = null;
+  let exit: ProcessSpawnResult | null = null;
+  let startedAt: number | null = null;
   try {
+    startedAt = await $.clock.now();
+    const stream = $.process.spawn({ argv: listenArgs(url) });
+    self.stream = stream;
+    // Stopped while it started.
+    if (listeners.get(id) !== self) {
+      stopStream($, id, stream);
+      return;
+    }
     for await (const { stream: pipe, text } of stream) {
+      const buffer = pipe === 'stderr' ? err : out;
+      const read = linesOf(buffer.rest, text);
+      buffer.rest = read.rest;
       if (pipe === 'stderr') {
-        stderr = (stderr + text).slice(-2000);
-        if (text.includes(LISTENING)) {
-          self.isAttached = true;
-          woken.add(id);
+        for (const line of read.lines) {
+          if (line.includes(LISTENING)) {
+            self.isAttached = true;
+            woken.add(id);
+          } else err.lines = [...err.lines, line].slice(-3);
         }
         continue;
       }
-      const read = linesOf(rest, text);
-      rest = read.rest;
       const now = await $.clock.now();
       for (const line of read.lines) {
         const e = eventOf(line);
         if (e && !isRepeat(seen, e, now)) woken.add(id);
       }
     }
+    exit = await stream.result;
   } catch (error) {
     failure = errorText(error);
   }
-  // Stopped on purpose: the line went, or its pull request closed.
   if (listeners.get(id) !== self) return;
   listeners.delete(id);
   const now = await $.clock.now();
   const ended = endedOf({
     failure,
-    stderr,
-    ranMs: now - startedAt,
+    lines: err.rest.trim() === '' ? err.lines : [...err.lines, err.rest],
+    exit,
+    ranMs: startedAt === null ? 0 : now - startedAt,
     isAttached: self.isAttached,
     earlyExits: waits.get(id)?.earlyExits ?? 0,
   });
@@ -833,22 +847,44 @@ async function listen($: $, id: string, url: string): Promise<void> {
   }
 }
 
+// A listener that failed in pr-watch's own code waits as a refused one does,
+// so the next tick does not start it again.
+function listenFailed(id: string, at: number, error: unknown): void {
+  listeners.delete(id);
+  const why = `pr-watch's event listener failed: ${errorText(error)}`;
+  waits.set(id, { until: at + PULL_RETRY_MS, earlyExits: 0, why });
+}
+
+// Ends a listener's stream; one whose stop is refused is kept to try again.
+function stopStream($: $, id: string, stream: Spawned): void {
+  void stream.return({ code: null, signal: null }).then(
+    () => stopping.delete(id),
+    (error) => {
+      if (!stopping.has(id)) {
+        $.ui.log(`pr-watch could not stop the event stream for ${id}: ${errorText(error)}`);
+      }
+      stopping.set(id, stream);
+    },
+  );
+}
+
 // Starts a listener for each open pull request on the list that has none and
 // is not waiting, and stops those whose line went or whose pull request closed.
 async function syncStreams($: $, list: readonly Watch[]): Promise<void> {
   const now = await $.clock.now();
   if (accountPolls !== null && now >= accountPolls.until) accountPolls = null;
   const open = new Map(list.filter((w) => isStreamable(w)).map((w) => [idOf(w), w.url]));
+  for (const [id, stream] of stopping) stopStream($, id, stream);
   for (const [id, l] of listeners) {
     if (open.has(id)) continue;
     listeners.delete(id);
-    void l.stream.return({ code: null, signal: null }).catch(() => null);
+    if (l.stream !== null) stopStream($, id, l.stream);
   }
   for (const id of waits.keys()) if (!open.has(id)) waits.delete(id);
   if (accountPolls !== null) return;
   for (const [id, url] of open) {
     if (listeners.has(id) || now < (waits.get(id)?.until ?? 0)) continue;
-    void listen($, id, url).catch(() => null);
+    void listen($, id, url).catch((error: unknown) => listenFailed(id, now, error));
   }
 }
 
@@ -857,8 +893,9 @@ async function syncStreams($: $, list: readonly Watch[]): Promise<void> {
 function streamNote(w: Watch): string {
   if (!isStreamable(w) || accountPolls !== null) return '';
   if (listeners.get(idOf(w))?.isAttached) return ' (events live)';
-  const why = waits.get(idOf(w))?.why;
-  return why === undefined ? '' : ` (polling: ${why})`;
+  const wait = waits.get(idOf(w));
+  if (wait === undefined || listeners.has(idOf(w))) return '';
+  return wait.why === undefined ? ' (events restarting)' : ` (polling: ${wait.why})`;
 }
 
 async function tick($: $): Promise<void> {

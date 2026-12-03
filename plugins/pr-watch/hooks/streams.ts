@@ -74,38 +74,51 @@ export type Ended =
   | { kind: 'restart'; after: number; earlyExits: number }
   | { kind: 'poll'; why: string; scope: 'account' | 'pull'; after: number };
 
-// What follows a listener that ended on its own: `failure` is why it could not
-// start, `stderr` what gh said.
+const poll = (why: string, scope: 'account' | 'pull', after: number): Ended => ({
+  kind: 'poll',
+  why,
+  scope,
+  after,
+});
+
+// What follows a listener that ended on its own. `failure`: why the spawn
+// itself was refused, before gh ran; `lines`: the last stderr lines of this
+// attempt alone, so an earlier warning decides nothing; `exit`: how gh ended.
 export function endedOf(how: {
   failure: string | null;
-  stderr: string;
+  lines: readonly string[];
+  exit: { code: number | null; signal: string | null } | null;
   ranMs: number;
   isAttached: boolean;
   earlyExits: number;
 }): Ended {
-  const said = `${how.failure ?? ''}\n${how.stderr}`;
-  if (said.includes('ENOENT')) {
-    return { kind: 'poll', why: 'gh was not found', scope: 'account', after: ACCOUNT_RETRY_MS };
+  if (how.failure !== null && /\bENOENT\b/.test(how.failure)) {
+    return poll('gh was not found', 'account', ACCOUNT_RETRY_MS);
   }
-  if (said.includes('unknown command "event"')) {
-    const why = 'this gh has no `gh event` command';
-    return { kind: 'poll', why, scope: 'account', after: ACCOUNT_RETRY_MS };
+  const said = how.lines.join('\n');
+  if (/unknown command ["']event["'] for ["']gh["']/.test(said)) {
+    return poll('this gh has no `gh event` command', 'account', ACCOUNT_RETRY_MS);
   }
-  if (/not enabled/i.test(said)) {
-    const why = 'Event Streams is not enabled for this account';
-    return { kind: 'poll', why, scope: 'account', after: ACCOUNT_RETRY_MS };
+  const off = /^(?:gh: )?HTTP 403\b.*\bnot enabled for this (account|repository)\b/im.exec(said);
+  if (off) {
+    const why = `Event Streams is not enabled for this ${off[1]?.toLowerCase()}`;
+    return poll(why, off[1]?.toLowerCase() === 'account' ? 'account' : 'pull', ACCOUNT_RETRY_MS);
   }
-  if (/\b422\b/.test(said)) {
-    const why = 'GitHub refused the subscription (HTTP 422)';
-    return { kind: 'poll', why, scope: 'pull', after: PULL_RETRY_MS };
+  if (/^(?:gh: )?HTTP 422\b/m.test(said)) {
+    return poll('GitHub refused the subscription (HTTP 422)', 'pull', PULL_RETRY_MS);
   }
   const isEarly = !how.isAttached || how.ranMs < EARLY_MS;
   const earlyExits = isEarly ? how.earlyExits + 1 : 0;
   if (earlyExits >= EARLY_LIMIT) {
-    const line = how.stderr.trim().split('\n').at(-1) ?? '';
-    const why = `the event stream kept ending${line === '' ? '' : ` (${line.slice(0, 120)})`}`;
-    return { kind: 'poll', why, scope: 'pull', after: PULL_RETRY_MS };
+    const ended = how.exit === null ? null : exitText(how.exit);
+    const last = how.lines.at(-1) ?? how.failure ?? '';
+    const parts = [ended, last.slice(0, 120)].filter((p) => p !== null && p !== '');
+    const why = `the event stream kept ending${parts.length > 0 ? ` (${parts.join(': ')})` : ''}`;
+    return poll(why, 'pull', PULL_RETRY_MS);
   }
   const after = earlyExits >= 2 ? RESTART_MS[1] : RESTART_MS[0];
   return { kind: 'restart', after: after ?? 5000, earlyExits };
 }
+
+const exitText = (exit: { code: number | null; signal: string | null }): string =>
+  typeof exit.signal === 'string' ? `killed by ${exit.signal}` : `exit ${exit.code ?? '?'}`;

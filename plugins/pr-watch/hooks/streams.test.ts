@@ -89,6 +89,49 @@ describe('event streams', () => {
     expect(seen.spawns).toHaveLength(1);
   });
 
+  test('ticks that overlap start one listener', async ($, on) => {
+    // One gate holds both ticks' store writes, and lets them go together.
+    const held = gates(1);
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson(),
+      view: OPEN_VIEW,
+      events: async function* (_argv, stopped) {
+        yield LISTENING;
+        await stopped;
+        return { value: { code: null, signal: 'SIGTERM' } };
+      },
+    };
+    const seen = world(on, gh);
+    await start($);
+    await tool($, 'watch', { pull: '128' });
+    gh.storeHold = () => held.waits[0] ?? Promise.resolve();
+    for (let i = 0; i < 5; i++) await clock.advance(1000);
+    expect(seen.spawns).toHaveLength(0);
+    gh.storeHold = undefined;
+    held.open(0);
+    await flush();
+    await tickAndFlush(clock);
+    expect(seen.spawns).toHaveLength(1);
+    await tool($, 'unwatch', { pull: '128' });
+    await tickAndFlush(clock);
+    expect(seen.stops).toEqual([0]);
+  });
+
+  test('an attach line split across pieces still asks for one read', async ($, on) => {
+    const { clock, seen } = await watching($, on, async function* (_argv, stopped) {
+      yield { stream: 'stderr', text: 'Listening for ' };
+      yield { stream: 'stderr', text: 'events.\n' };
+      await stopped;
+      return { value: { code: null, signal: 'SIGTERM' } };
+    });
+    const first = reads(seen.runs);
+    await tickAndFlush(clock);
+    await tickAndFlush(clock);
+    expect(reads(seen.runs)).toBe(first + 1);
+    expect(await tool($, 'watches')).toContain('(events live)');
+  });
+
   test('a stream that keeps ending restarts with backoff, then that line polls', async ($, on) => {
     const { clock, seen } = await watching($, on, async function* () {
       yield { stream: 'stderr', text: 'connection reset\n' };
@@ -96,6 +139,7 @@ describe('event streams', () => {
     });
     await tickAndFlush(clock);
     expect(seen.spawns).toHaveLength(1);
+    expect(await tool($, 'watches')).toContain('(events restarting)');
     await tickAndFlush(clock, 5000);
     expect(seen.spawns).toHaveLength(2);
     await tickAndFlush(clock, 30_000);
@@ -103,7 +147,7 @@ describe('event streams', () => {
     await tickAndFlush(clock, 60_000);
     expect(seen.spawns).toHaveLength(3);
     expect(await tool($, 'watches')).toContain(
-      '(polling: the event stream kept ending (connection reset))',
+      '(polling: the event stream kept ending (exit 1: connection reset))',
     );
     // Half an hour later it tries the stream again.
     await tickAndFlush(clock, 30 * 60_000);

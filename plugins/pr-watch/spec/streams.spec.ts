@@ -69,33 +69,68 @@ describe('isRepeat', () => {
 });
 
 describe('endedOf', () => {
-  const how = { failure: null, stderr: '', ranMs: 0, isAttached: false, earlyExits: 0 };
+  const how = {
+    failure: null,
+    lines: [] as string[],
+    exit: null,
+    ranMs: 0,
+    isAttached: false,
+    earlyExits: 0,
+  };
+  const restarts = { kind: 'restart', after: 5000, earlyExits: 1 };
   test('no gh, or an account without access, polls every pull request', () => {
     const missing = endedOf({ ...how, failure: 'pr-watch: $.process.spawn: spawn gh ENOENT' });
     expect(missing).toMatchObject({ kind: 'poll', scope: 'account', why: 'gh was not found' });
     const denied = endedOf({
       ...how,
-      stderr: 'HTTP 403: Event subscriptions are not enabled for this account',
+      lines: ['HTTP 403: Event subscriptions are not enabled for this account (https://x)'],
     });
     expect(denied).toMatchObject({ kind: 'poll', scope: 'account' });
-    const older = endedOf({ ...how, stderr: 'unknown command "event" for "gh"\n' });
-    expect(older).toMatchObject({ kind: 'poll', scope: 'account' });
+    for (const quote of ['"', "'"]) {
+      const line = `unknown command ${quote}event${quote} for ${quote}gh${quote}`;
+      expect(endedOf({ ...how, lines: [line] })).toMatchObject({ kind: 'poll', scope: 'account' });
+    }
   });
-  test('a refused subscription polls that pull request', () => {
-    const r = endedOf({ ...how, stderr: 'HTTP 422: subscription limit reached' });
+  test('a repository without access, or a refused subscription, polls that pull request', () => {
+    const repo = endedOf({
+      ...how,
+      lines: ['HTTP 403: Event subscriptions are not enabled for this repository'],
+    });
+    expect(repo).toMatchObject({
+      kind: 'poll',
+      scope: 'pull',
+      why: 'Event Streams is not enabled for this repository',
+    });
+    const r = endedOf({ ...how, lines: ['HTTP 422: Validation Failed (subscription limit)'] });
     expect(r).toMatchObject({ kind: 'poll', scope: 'pull' });
   });
-  test('early exits restart with backoff, then poll', () => {
-    const one = endedOf(how);
-    expect(one).toEqual({ kind: 'restart', after: 5000, earlyExits: 1 });
+  test('words that only look like a cause restart rather than poll', () => {
+    for (const line of [
+      'error fetching https://api.github.com/repos/o/r/pull/422',
+      'open /home/u/.config/gh/hosts.yml: ENOENT',
+      'feature not enabled yet; retrying',
+    ]) {
+      expect(endedOf({ ...how, lines: [line] })).toEqual(restarts);
+    }
+  });
+  test('early exits restart with backoff, then poll, naming how gh ended', () => {
+    expect(endedOf(how)).toEqual(restarts);
     expect(endedOf({ ...how, earlyExits: 1 })).toEqual({
       kind: 'restart',
       after: 30_000,
       earlyExits: 2,
     });
-    const last = endedOf({ ...how, earlyExits: EARLY_LIMIT - 1, stderr: 'connection reset\n' });
-    expect(last).toMatchObject({ kind: 'poll', scope: 'pull' });
-    expect(last.kind === 'poll' && last.why).toContain('connection reset');
+    const last = endedOf({
+      ...how,
+      earlyExits: EARLY_LIMIT - 1,
+      lines: ['connection reset'],
+      exit: { code: 1, signal: null },
+    });
+    expect(last).toMatchObject({
+      kind: 'poll',
+      scope: 'pull',
+      why: 'the event stream kept ending (exit 1: connection reset)',
+    });
   });
   test('a stream that ran a while restarts at once and forgets its early exits', () => {
     const r = endedOf({ ...how, isAttached: true, ranMs: EARLY_MS, earlyExits: 2 });
