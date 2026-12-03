@@ -72,7 +72,12 @@ describe('a push the user did not ask for', () => {
     const at = await judge('git push origin fix/x', world());
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'To push, stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn. When they answer, call mcp__review-cycle__act_on with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
+        'otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn, and when they answer, call act_on so.',
+      ),
+    });
+    expect(at).toMatchObject({
+      deny: expect.stringContaining(
+        'To push, when the user\'s latest message already asks to push `fix/x` to `origin`, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
       ),
     });
   });

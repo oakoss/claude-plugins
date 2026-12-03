@@ -138,23 +138,25 @@ export function inputOf(o: Offer): Record<string, unknown> {
   }
 }
 
-// How a refusal asks: the agent puts the question in its own words and ends
-// its turn, and the user's answer grants through act_on. `sample`: the step
-// carries stand-in names for the agent to replace. Several steps each need
-// their own command, since one standing grant judges a command whole.
+// How a refusal asks: a request already in the user's latest message grants
+// now; otherwise the agent asks in its own words, ends its turn, and grants
+// from the answer. `sample`: the step carries stand-in names for the agent to
+// replace. Several steps each need their own command, since one standing
+// grant judges a command whole.
 export function askUser(offers: readonly Offer[], shown: string, sample = false): string {
   const [first] = offers;
   if (first === undefined) return `The command: ${shown}`;
   const real = sample
     ? ', with the real pull request, branch or version in place of the example'
     : '';
-  const call = (o: Offer) =>
-    `call mcp__review-cycle__act_on with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real}`;
+  const call = (o: Offer, when = '') =>
+    `call mcp__review-cycle__act_on ${when}with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real}`;
   if (offers.length === 1) {
-    return `stop, ask the user in your own words whether to ${phraseOffer(first)}, and end your turn. When they answer, ${call(first)}; act_on says what their words do not cover. The command: ${shown}`;
+    const what = phraseOffer(first);
+    return `when the user's latest message already asks to ${what}, ${call(first, 'now ')}, then run the command again; otherwise stop, ask the user in your own words whether to ${what}, and end your turn, and when they answer, call act_on so. act_on says what their words do not cover. The command: ${shown}`;
   }
   const each = offers.map((o) => `${phraseOffer(o)} (${call(o)})`).join('; ');
-  return `run it as one command for each of these, and for each stop, ask the user in your own words, and end your turn; when they answer, grant it: ${each}. The command: ${shown}`;
+  return `run it as one command for each of these, and grant each with act_on, now when the user's latest message already asks for it, otherwise once they answer, after you stop, ask them in your own words, and end your turn: ${each}. The command: ${shown}`;
 }
 
 type Checked = { offer: Offer } | { error: string };

@@ -343,15 +343,27 @@ export async function pushedRefs(
   root: string,
   before: Refs,
   after: Refs,
-): Promise<{ name: string; id: string }[]> {
-  const pushed: { name: string; id: string }[] = [];
+): Promise<{ name: string; id: string; branch: string }[]> {
+  const moved: { name: string; id: string }[] = [];
   for (const [ref, id] of after) {
     if (before.get(ref) === id) continue;
     const log = await reflogSince(git, root, ref, before.get(ref));
     const push = log.find((e) => e.message.startsWith('update by push'));
-    if (push) pushed.push({ name: ref.slice('refs/remotes/'.length), id: push.id });
+    if (push) moved.push({ name: ref.slice('refs/remotes/'.length), id: push.id });
   }
-  return pushed;
+  if (moved.length === 0) return [];
+  const r = await git(['git', 'remote'], { cwd: root });
+  const remotes = r.exitCode === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+  return moved.map((p) => ({ ...p, branch: branchOfTracking(p.name, remotes) }));
+}
+
+// The branch of a remote-tracking name (`team/origin/fix/x`), read against the
+// remotes there are, the longest first, since a remote's name may hold a slash.
+export function branchOfTracking(name: string, remotes: readonly string[]): string {
+  const remote = remotes
+    .filter((r) => name.startsWith(`${r}/`))
+    .toSorted((a, b) => b.length - a.length)[0];
+  return remote === undefined ? name.slice(name.indexOf('/') + 1) : name.slice(remote.length + 1);
 }
 
 // A digest of HEAD and every reviewable change against it, blob ids included:

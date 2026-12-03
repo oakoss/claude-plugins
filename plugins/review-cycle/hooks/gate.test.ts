@@ -38,7 +38,7 @@ import {
 
 // How a refusal hands the agent the act_on step that grants a push to `branch`.
 const OWN_PARAGRAPH = (branch: string) =>
-  `as quote and {"step":"push","branch":"${branch}"}; act_on says what their words do not cover. The command:`;
+  `as quote and {"step":"push","branch":"${branch}"}, then run the command again;`;
 
 describe('commands that neither commit nor push', () => {
   test('pass', async ($, on) => {
@@ -670,7 +670,13 @@ describe('a push the user did not ask for', () => {
     expect(
       denied(
         r,
-        'When they answer, call mcp__review-cycle__act_on with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
+        'when the user\'s latest message already asks to push `fix/x` to `origin`, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
+      ),
+    ).toBe(true);
+    expect(
+      denied(
+        r,
+        'then run the command again; otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn, and when they answer, call act_on so.',
       ),
     ).toBe(true);
     expect(denied(r, 'The command: git push origin fix/x')).toBe(true);
@@ -2089,14 +2095,18 @@ describe('the stop-before setting', () => {
     await asked($, 'Force-push the stack with a lease and open its pull requests?');
     const link = await bash($, 'gh stack link main feat/a');
     expect(denied(link, '`main`, the default branch')).toBe(true);
-    expect(denied(link, OWN_PARAGRAPH('main'))).toBe(true);
+    expect(denied(link, 'The gate never does that for the user.')).toBe(true);
+    expect(denied(link, '`!` before it at their prompt runs it')).toBe(true);
+    expect(denied(link, 'mcp__review-cycle__act_on')).toBe(false);
     expect(ran(await bash($, 'gh stack link feat/a feat/b'))).toBe(true);
     expect(denied(await bash($, 'cd .. && gh stack link feat/a'), 'Run it on its own')).toBe(true);
   });
   test('gh stack link with only a pull request granted still asks for its push', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await asked($, 'Open a pull request?');
-    expect(denied(await bash($, 'gh stack link main feat/a'), OWN_PARAGRAPH('main'))).toBe(true);
+    expect(
+      denied(await bash($, 'gh stack link main feat/a'), 'The gate never does that for the user.'),
+    ).toBe(true);
     expect(denied(await bash($, 'gh stack link feat/a feat/b'), 'has not asked for a push')).toBe(
       true,
     );

@@ -235,7 +235,7 @@ describe('a push through GitHub', () => {
     expect(
       await judge([{ kind: 'merge', admin: false, auto: false, lookup: ['62'] }], release),
     ).toMatchObject({
-      deny: expect.stringContaining('{"step":"release","versions":["v0.25.0"]}'),
+      deny: expect.stringContaining('{"step":"release","pulls":["62"]}'),
     });
   });
 
@@ -433,7 +433,7 @@ describe('a refusal that names a step', () => {
   ])('$step: says to ask, and hands act_on an input that grants it', (sample) => {
     const refusal = askThem(sample, 'git x');
     expect(refusal).toContain('ask the user in your own words');
-    expect(refusal).toContain('call mcp__review-cycle__act_on with the words of theirs');
+    expect(refusal).toContain('call mcp__review-cycle__act_on now with the words of theirs');
     expect(refusal).toContain('in place of the example');
     const input = /as quote and (\{.+?\}), with the real/.exec(refusal)?.[1] ?? '';
     const c = offerOf(JSON.parse(input));
@@ -487,8 +487,9 @@ describe('a merge', () => {
       w,
     );
     expect(r).toMatchObject({
-      deny: expect.stringContaining('{"step":"release","versions":["v0.25.0"]}'),
+      deny: expect.stringContaining('{"step":"release","pulls":["62"]}'),
     });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('v0.25.0') });
     expect(w.calls).toEqual(['ladder', 'pullRequest 62 --repo o/r']);
   });
 
@@ -809,10 +810,10 @@ describe('a merge', () => {
       },
     );
 
-    test('an --auto merge without one asks as any merge does', async () => {
+    test('an --auto merge without one asks as any merge does, naming its pull request', async () => {
       const r = await judge([merge(true)], world('merge'));
       expect(r).toMatchObject({
-        deny: expect.stringContaining('{"step":"merge","pulls":["116"]}'),
+        deny: expect.stringContaining('{"step":"merge","pulls":["1"]}'),
       });
     });
   });
@@ -1025,8 +1026,9 @@ describe('gh stack', () => {
     const r = await judge([link({ remote: null }, 'main', 'feat/a')], world('push'), asked);
     expect(r).toMatchObject({ deny: expect.stringContaining('`main`, the default branch') });
     expect(r).toMatchObject({
-      deny: expect.stringContaining('{"step":"push","branch":"main"}'),
+      deny: expect.stringContaining('The gate never does that for the user.'),
     });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('act_on') });
     const ladder = await judge([link({ remote: null }, 'main')], world('release'));
     expect(ladder).toMatchObject({ deny: expect.stringContaining('the default branch') });
     const named = grant({ push: 'push', pr: true, pushNamed: ['main'] });

@@ -12,9 +12,9 @@ import { askUser, type Offer } from './offers';
 import {
   askingReason,
   coveredRefusal,
+  handOver,
   pushOutcome,
   refusedTail,
-  unnamedTail,
   unnamedTarget,
   type Needed,
   type Needs,
@@ -722,7 +722,16 @@ export async function judgeGh(
             deny: `the user asked to release ${named}, and merging ${merging} releases what it carries, which the gate does not read, so nothing ran. To go ahead, ${ask}`,
           };
         }
-        if (!mayHere[step]) return refuse(step, null);
+        if (!mayHere[step]) {
+          const known: Offer | null =
+            pull === undefined
+              ? null
+              : step === 'release'
+                ? { step, pull }
+                : { step, pulls: [pull] };
+          const then = known === null ? null : `To go ahead, ${askFor(known, shown)}`;
+          return refuse(step, null, null, then);
+        }
         if (!asked[step] && mayHere[step]) ran.push({ step, ladder });
         break;
       }
@@ -801,10 +810,11 @@ export async function judgeGh(
             const { branches, r } = link;
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
+            // The grants that fit a link name no branch, so none covers the default one.
             const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
             if (u !== null) {
               return {
-                deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${unnamedTail(u, shown)}`,
+                deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${handOver(shown)}`,
               };
             }
             if (!may.push) return refuse('push', null);

@@ -141,11 +141,14 @@ export type Needs =
   | { note: string; why?: string };
 export type Blocker = Exclude<Needs, { note: string }>;
 
-const HAND_OVER = 'Give them the command to run themselves, and say why it is needed.';
+// What nothing grants the agent, the user runs: `! <command>` at the prompt.
+const HAND_OVER =
+  'Give them the command to run themselves (`!` before it at their prompt runs it), and say why it is needed.';
+export const handOver = (shown: string): string =>
+  `The gate never does that for the user. ${HAND_OVER} The command: ${shown}`;
 
 export function unnamedTail({ offers }: Unnamed, shown: string): string {
-  if (offers !== null) return `To push there, ${askUser(offers, shown)}`;
-  return `The gate never does that for the user. ${HAND_OVER} The command: ${shown}`;
+  return offers === null ? handOver(shown) : `To push there, ${askUser(offers, shown)}`;
 }
 
 // The refusal of a push the user asked for that still needs something.

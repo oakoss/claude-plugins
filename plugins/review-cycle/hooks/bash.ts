@@ -101,6 +101,7 @@ function recording(lookups: GhLookups, resolved: Map<string, string>): GhLookups
     if (m) resolved.set(lookup.join(' '), `${m[1]}#${m[2]}`);
     return r;
   };
+  const heads = new Map<string, ReturnType<GhLookups['pullRequest']>>();
   return {
     ...lookups,
     mergeTarget: (lookup) => {
@@ -109,7 +110,32 @@ function recording(lookups: GhLookups, resolved: Map<string, string>): GhLookups
       read.set(key, known);
       return known;
     },
+    pullRequest: (lookup, what) => {
+      const key = `${what}\n${lookup.join('\n')}`;
+      const known = heads.get(key) ?? lookups.pullRequest(lookup, what);
+      heads.set(key, known);
+      return known;
+    },
   };
+}
+
+// A write that updates a pull request's branch, as the branch GitHub resolves
+// it to, so a standing push grant naming that branch fits it.
+async function headsNamed(lookups: GhLookups, actions: readonly GhAction[]): Promise<GhAction[]> {
+  const named: GhAction[] = [];
+  for (const a of actions) {
+    if ((a.kind !== 'push' && a.kind !== 'unreviewed') || !('head' in a.ref)) {
+      named.push(a);
+      continue;
+    }
+    const pr = await lookups.pullRequest(a.ref.head, 'the pull request it updates');
+    named.push(
+      'asks' in pr || pr.cross || pr.branch === ''
+        ? a
+        : { ...a, ref: { branch: pr.branch, repo: pr.repo } },
+    );
+  }
+  return named;
 }
 
 // While the publish gate cannot save, a reload would bring back what this
@@ -130,8 +156,10 @@ async function judgedGh(
   actions: readonly GhAction[],
   granted: Grant,
 ): Promise<{ gh: GhVerdict; by: StandingGrant | null; use: Use }> {
-  const use = await ghUse($, actions);
-  const lookups = recording(lookupsOf($), use.resolved);
+  const found = await ghUse($, actions);
+  const lookups = recording(lookupsOf($), found.resolved);
+  const pushGrants = publishState.grants.some((g) => g.grant.push !== 'none');
+  const use = pushGrants ? { ...found, gh: await headsNamed(lookups, actions) } : found;
   // A review named by its branch is looked up as a merge is, so a standing
   // grant can tell which pull request it reaches; one naming none still asks.
   if (publishState.grants.some((g) => g.grant.approve || g.grant.comment)) {
@@ -454,7 +482,7 @@ async function watch(
       notePushed(root, pushed);
       // A push the gate judged was told already; one from a script was not.
       const judged = ran.some((step) => step.step === 'push');
-      const asked = covers(granted, 'push') || standingPushes(pushed.map((p) => p.name));
+      const asked = covers(granted, 'push') || standingPushes(pushed.map((p) => p.branch));
       if (publish && pushed.length > 0 && !asked && !judged) {
         const ladder = await ladderOf($);
         notes.push(

@@ -127,15 +127,11 @@ export function standingFor(use: Use): StandingGrant[] {
   return publishState.grants.filter((g) => fits(g, use)).toReversed();
 }
 
-// Whether a standing grant names every branch a push the gate did not judge
-// reached, each as `<remote>/<branch>`.
-export function standingPushes(names: readonly string[]): boolean {
-  const use: Use = {
-    git: names.map((n) => ({ ref: `refs/heads/${n.slice(n.indexOf('/') + 1)}`, deletes: false })),
-  };
+// Whether a standing grant names every branch a push the gate did not judge reached.
+export function standingPushes(branches: readonly string[]): boolean {
+  const use: Use = { git: branches.map((b) => ({ ref: `refs/heads/${b}`, deletes: false })) };
   return publishState.grants.some((g) => fits(g, use));
 }
-
 // After a command ran: what is left of each standing grant that fits it,
 // whichever grant or setting let it through. A step that reported an error
 // spends nothing, except a hard one, which may have run anyway. `by`: the

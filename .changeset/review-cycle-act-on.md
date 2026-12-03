@@ -4,10 +4,12 @@ review-cycle: minor
 
 You grant a step in your own words now; the exact yes is gone. When the
 gate refuses a push, pull request, merge, release, approval or reply past
-your stop-before setting, the agent asks you in its own words and ends its
-turn. Answer however you like ("push it", "merge 446 once CI is green",
-"ship it"). The agent then calls the new `act_on` tool with your words,
-verbatim, and the step the refusal named. The `offer` tool and its fixed
+your stop-before setting, it hands the agent the step. When your latest
+message already asks for it ("merge 446"), the agent calls the new
+`act_on` tool at once with your words, verbatim, and runs the step.
+Otherwise it asks you in its own words and ends its turn, and you answer
+however you like ("push it", "merge 446 once CI is green", "ship it"),
+which the agent quotes the same way. The `offer` tool and its fixed
 questions are removed, and a bare "yes" no longer grants anything by
 itself. It grants only when the agent quotes it with `act_on` and the
 question it answered names the step.

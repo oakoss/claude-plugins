@@ -68,6 +68,26 @@ describe('act_on', () => {
     expect(w.grantLogs).toContain(r);
     expect(await mergeRan($)).toBe(true);
   });
+  test('a refusal of a step the latest message asks for has act_on called now', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    const r = await bash($, 'gh pr merge 446');
+    expect(
+      denied(
+        r,
+        'when the user\'s latest message already asks to merge #446, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"merge","pulls":["446"]}',
+      ),
+    ).toBe(true);
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
+  });
+  test("a push grant admits an update of its pull request's branch", async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
+    await say($, 'push fix/x');
+    const quote = 'push fix/x';
+    expect(await actOn($, { step: 'push', branch: 'fix/x', quote })).toContain('granted');
+    expect(ran(await bash($, 'gh pr update-branch 7 -R o/r'))).toBe(true);
+  });
   test('a merge of several merges each once', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 377 and 378');
