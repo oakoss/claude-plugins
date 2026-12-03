@@ -1596,7 +1596,7 @@ describe('the stop-before setting', () => {
   // The Review gate off, since a dry run that fails leaves coverage unchecked.
   test(
     'a push the user asked for that git partly rejects is judged by the refs it lands',
-    { options: { enabled: false, publishGate: true } },
+    { options: { enabled: false, publish: 'on' } },
     async ($, on) => {
       const lines = [
         `To ${REMOTE}`,

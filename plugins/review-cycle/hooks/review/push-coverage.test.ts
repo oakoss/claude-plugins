@@ -432,7 +432,7 @@ describe('a stack push publishes only what a reviewer saw', () => {
   });
   test(
     'with the Review gate off, an unreviewed layer pushes',
-    { options: { enabled: false, publishGate: true } },
+    { options: { enabled: false, publish: 'on' } },
     async ($, hook) => {
       const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
       commit(w);
@@ -477,7 +477,7 @@ describe('gh stack link publishes only what a reviewer saw', () => {
   });
   test(
     'with the Review gate off, an unreviewed branch links',
-    { options: { enabled: false, publishGate: true } },
+    { options: { enabled: false, publish: 'on' } },
     async ($, on) => {
       const w = branch(on, { extra: remotes(() => true), settings: 'never stop' });
       commit(w);

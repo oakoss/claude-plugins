@@ -65,7 +65,7 @@ describe('with both gates on', () => {
 });
 
 describe('with the Publish gate off', () => {
-  const off = { options: { publishGate: false } };
+  const off = { options: { publish: 'off' } };
 
   test('an unreviewed push is still refused for coverage', off, async ($, on) => {
     commit(branch(on));
@@ -181,7 +181,7 @@ describe('with the Publish gate off', () => {
 });
 
 describe('with the Review gate off and the Publish gate on', () => {
-  const opts = { options: { enabled: false, publishGate: true } };
+  const opts = { options: { enabled: false, publish: 'on' } };
 
   test('an unreviewed push the user asked for runs', opts, async ($, on) => {
     commit(branch(on));
@@ -306,7 +306,7 @@ describe('with the Review gate off and the Publish gate unset', () => {
 });
 
 describe('with both gates off by name', () => {
-  test('nothing is gated', { options: { enabled: false, publishGate: false } }, async ($, on) => {
+  test('nothing is gated', { options: { enabled: false, publish: 'off' } }, async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push --force-with-lease'))).toBe(true);
@@ -314,23 +314,38 @@ describe('with both gates off by name', () => {
 });
 
 describe('with the Publish gate on by name', () => {
-  test(
-    'it stands on its own, as it does unset',
-    { options: { publishGate: true } },
-    async ($, on) => {
-      const w = branch(on);
-      await review($);
-      commit(w);
-      await say($, 'fix the parser');
-      expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
-      const s = await status($);
-      expect(s.publish).toMatchObject({ on: true });
-      expect(s.publish.follows).toBeUndefined();
-    },
-  );
+  test('on stands on its own', { options: { publish: 'on' } }, async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await say($, 'fix the parser');
+    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+    const s = await status($);
+    expect(s.publish).toMatchObject({ on: true });
+    expect(s.publish.follows).toBeUndefined();
+  });
   test('unset, it follows the Review gate', async ($, on) => {
     fakeWorld(on);
     const s = await status($);
     expect(s.publish).toMatchObject({ on: true, follows: 'Review gate' });
   });
+});
+
+describe('with the Publish gate unset or set outside its options', () => {
+  // The engine fills in the default, follow, for both (measured on 2.1.334).
+  const cases: Record<string, string | boolean>[] = [
+    { enabled: false },
+    { enabled: false, publish: 'yes' },
+  ];
+  for (const options of cases) {
+    test(
+      `it follows the Review gate off: ${JSON.stringify(options)}`,
+      { options },
+      async ($, on) => {
+        commit(branch(on));
+        await say($, 'fix the parser');
+        expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+      },
+    );
+  }
 });

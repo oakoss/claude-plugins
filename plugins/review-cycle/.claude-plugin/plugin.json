@@ -16,13 +16,15 @@
     "enabled": {
       "type": "boolean",
       "title": "Review gate",
-      "description": "Refuse a push of content no reviewer saw, keep a reviewer from editing the repository it reviews, and send the Review nudge. The review skill and its tools work either way. While Publish gate is unset, it follows this switch, so turning this off turns both off. Only you can change this, here in /config.",
+      "description": "Refuse a push of content no reviewer saw, keep a reviewer from editing the repository it reviews, and send the Review nudge. The review skill and its tools work either way. While Publish gate is follow, it takes this switch's value, so turning this off turns both off. Only you can change this, here in /config.",
       "default": true
     },
-    "publishGate": {
-      "type": "boolean",
+    "publish": {
+      "type": "string",
       "title": "Publish gate",
-      "description": "Stop at the step set in Stop before, and ask before a push to the default branch, a tag push and a comment on GitHub. Off, only a release, a force push, a remote delete and a merge with --admin still need you. Unset, it follows Review gate. Only you can change this, here in /config."
+      "description": "follow: take Review gate's value. on: stop at the step set in Stop before, and ask before a push to the default branch, a tag push and a comment on GitHub. off: only a release, a force push, a remote delete and a merge with --admin still need you. Only you can change this, here in /config.",
+      "options": ["follow", "on", "off"],
+      "default": "follow"
     },
     "stopBefore": {
       "type": "string",

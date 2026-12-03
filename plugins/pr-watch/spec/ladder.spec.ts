@@ -35,7 +35,7 @@ const rows = (enabled: unknown, stopBefore?: unknown) => [
   ...(stopBefore === undefined ? [] : [{ key: 'review-cycle.stopBefore', value: stopBefore }]),
 ];
 
-const publish = (value: unknown) => ({ key: 'review-cycle.publishGate', value });
+const publish = (value: unknown) => ({ key: 'review-cycle.publish', value });
 
 describe('loadedRung', () => {
   test('reads the loaded review-cycle rung, its default when unset or unknown', () => {
@@ -54,11 +54,11 @@ describe('loadedRung', () => {
     expect(loadedRung([{ key: 'review-cycles.enabled', value: true }])).toBeNull();
   });
 
-  test('reads the Publish gate once it is set, and the Review gate until then', () => {
-    expect(loadedRung([...rows(false, 'release'), publish(true)])).toBe('release');
-    expect(loadedRung([...rows(true, 'release'), publish(false)])).toBeNull();
-    expect(loadedRung([...rows(true, 'release'), publish('')])).toBe('release');
-    expect(loadedRung([...rows(false, 'release'), publish('')])).toBeNull();
+  test('reads the Publish gate on or off, and the Review gate when it follows', () => {
+    expect(loadedRung([...rows(false, 'release'), publish('on')])).toBe('release');
+    expect(loadedRung([...rows(true, 'release'), publish('off')])).toBeNull();
+    expect(loadedRung([...rows(true, 'release'), publish('follow')])).toBe('release');
+    expect(loadedRung([...rows(false, 'release'), publish('follow')])).toBeNull();
   });
 });
 
