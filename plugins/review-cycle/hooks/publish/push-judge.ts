@@ -6,7 +6,7 @@ import { messageOf, type Git } from '../base/git';
 import { pushTargets } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
-import { covers, type Grant, type UnreadOffer } from './consent';
+import { covers, type Grant } from './consent';
 import {
   askThem,
   notAsked,
@@ -15,12 +15,12 @@ import {
   type Unasked as GhUnasked,
 } from './gh-verdict';
 import { isCore } from './ladder';
+import { askUser } from './offers';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from './pr-updates';
 import {
   askingReason,
   coveredRefusal,
   neededFor,
-  offerThem,
   pushOutcome,
   refusedTail,
   unasked,
@@ -47,10 +47,8 @@ export type PrUpdating = { setting: () => Promise<PrUpdatesInForce>; reads: PrRe
 
 export const LEASE = '`--force-with-lease --force-if-includes`';
 
-// The offer the user's reply did not read, and the command as the refusal
-// quotes it; read again at each use, since a message can arrive while git
-// answers.
-export type PushConsent = () => Readonly<{ unread: UnreadOffer | null; shown: string }>;
+// The command as the refusal quotes it.
+export type PushConsent = () => Readonly<{ shown: string }>;
 
 const DELETES = 'it deletes a remote branch';
 
@@ -97,7 +95,7 @@ async function pushNeeds(
     return { change: { why, fix: 'Write the remote and branch out.' } };
   }
   const t = await pushTargets(git, top, spec.argv);
-  const u = unnamedTarget(t.refs, t.defaults, named, neededFor(spec));
+  const u = unnamedTarget(t.refs, t.defaults, named, neededFor(spec), true);
   if (u !== null) return { unnamed: u };
   const unread = [...t.defaults].filter(([, head]) => 'unreadable' in head);
   const why =
@@ -220,9 +218,9 @@ async function prUpdateFor(
   return 'why' in update ? { ...update, source } : { ...update, setting: prUpdates, source };
 }
 
-// The gate does not ask: the agent asks in its reply, so the user can answer
-// with anything at all. Their next message grants through the consent reader.
-// `always` is why this push asks whatever the setting, when it does.
+// The gate does not ask: the agent asks in its own words, and the user's
+// answer grants through act_on. `always` is why this push asks whatever the
+// setting, when it does.
 function pushRefusal(
   consent: PushConsent,
   missing: Needed,
@@ -233,7 +231,7 @@ function pushRefusal(
   needs: Blocker | null = null,
   unchecked: string | null = null,
 ): string {
-  const { unread, shown } = consent();
+  const { shown } = consent();
   const blind =
     unchecked === null
       ? ''
@@ -244,24 +242,24 @@ function pushRefusal(
       : ` The prUpdates setting lets a push to the user's own open pull request run, but not this one: ${unmet.why}.`;
   const ask = (step: 'force-push-bare' | 'force-push' | 'delete' | 'push') =>
     askThem({ step, branch: 'fix/x' }, shown);
-  // A force to a default branch or a tag asks pushQuestion's one question.
+  // A force to a default branch or a tag is granted for each ref it names.
   const forced = (step: 'force-push-bare' | 'force-push') =>
-    needs !== null && 'unnamed' in needs && needs.unnamed.offer !== null
-      ? offerThem(needs.unnamed.offer, shown)
+    needs !== null && 'unnamed' in needs && needs.unnamed.offers !== null
+      ? askUser(needs.unnamed.offers, shown)
       : ask(step);
   switch (missing) {
     case 'bare': {
       const leaseToo = covers(granted, 'lease') ? '' : ', which also needs their request';
-      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user's latest message doesn't ask for a bare force, so nothing ran.${blind} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${forced('force-push-bare')}`;
+      return `a bare --force (or a \`+refspec\`) overwrites whatever the remote holds, and the user has not asked for a bare force, so nothing ran.${blind} Use ${LEASE} instead${leaseToo}; if they want a bare --force, ${forced('force-push-bare')}`;
     }
     case 'lease': {
-      return `the user's latest message doesn't ask for a force push, so nothing ran.${blind} To force-push, ${forced('force-push')}`;
+      return `the user has not asked for a force push, so nothing ran.${blind} To force-push, ${forced('force-push')}`;
     }
     case 'push': {
       const asksAnyway = always === null ? '' : ` This push asks whatever the setting: ${always}.`;
-      const refused = `${notAsked('push', ladder, unread)}, so nothing ran.${asksAnyway}`;
-      // No answer covers it, so no question is asked, a delete's included.
-      if (needs !== null && ('change' in needs || needs.unnamed.offer === null)) {
+      const refused = `${notAsked('push', ladder)}, so nothing ran.${asksAnyway}`;
+      // Nothing grants it, so the user is not asked, a delete's included.
+      if (needs !== null && ('change' in needs || needs.unnamed.offers === null)) {
         return `${refused} ${refusedTail(needs, shown, always)}`;
       }
       if (always === DELETES) {

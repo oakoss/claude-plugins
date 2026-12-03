@@ -4,7 +4,7 @@ import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from 
 import { firstLine, messageOf } from '../base/git';
 import { standingFor } from './act-on-io';
 import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
-import { offerQuestion, UNLED } from './offers';
+import { askUser, type Offer } from './offers';
 import { publishState } from './state';
 import {
   MAX_REPLIES,
@@ -35,7 +35,7 @@ export async function registerReply($: $): Promise<void> {
     });
     await $.tool.register({
       name: 'reply',
-      description: `Replies to review threads on a pull request, and resolves the ones a commit fixed: the way to answer review findings, rather than gh. Each reply names the commit that fixed its finding, which must already be pushed; a reply that defers a finding gives no commit and is not resolved. Runs when the user asked for a reply, or unasked when their prUpdates setting allows it on their own open, unapproved pull request: 'push and reply' replies to threads a bot opened, and 'push, reply and resolve' also resolves them. A thread a person opened always needs the user's request, and is left for that person to resolve; a thread is resolved only under 'push, reply and resolve', asked or not. A refused reply says why and gives the question to ask. At most ${MAX_REPLIES} threads a call; preview: true shows what would happen without posting.`,
+      description: `Replies to review threads on a pull request, and resolves the ones a commit fixed: the way to answer review findings, rather than gh. Each reply names the commit that fixed its finding, which must already be pushed; a reply that defers a finding gives no commit and is not resolved. Runs when the user asked for a reply, or unasked when their prUpdates setting allows it on their own open, unapproved pull request: 'push and reply' replies to threads a bot opened, and 'push, reply and resolve' also resolves them. A thread a person opened always needs the user's request, and is left for that person to resolve; a thread is resolved only under 'push, reply and resolve', asked or not. A refused reply says why and how to ask the user, whose answer grants it through act_on. At most ${MAX_REPLIES} threads a call; preview: true shows what would happen without posting.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -125,9 +125,9 @@ export async function onReply(
   );
   if (repo.asks !== undefined) return { result: `review-cycle: nothing posted: ${repo.asks}` };
   const { prUpdates, unreadable } = await prUpdatesInForce($);
+  // `asked` is set per thread, from the standing grants.
   const context = {
-    // The turn's grant, so a message queued after the request keeps it.
-    asked: publishState.answer.grant.comment,
+    asked: false,
     setting: prUpdates,
     viewer: viewer.out,
     repo: repo.out,
@@ -183,7 +183,7 @@ export async function onReply(
           gh: [{ kind: 'comment', lookup: [String(facts.pull)] }],
           here: repo.out,
         }).length > 0;
-      const plan = planReply(item, facts, { ...context, asked: context.asked || standing });
+      const plan = planReply(item, facts, { ...context, asked: standing });
       if ('skip' in plan) {
         outcomes.push({ thread, outcome: 'skipped', why: plan.skip });
         return;
@@ -291,14 +291,11 @@ export async function onReply(
       `review-cycle: answered review threads without asking, since the prUpdates setting is ${prUpdates} (${what.join('; ')}): ${links}`,
     );
   }
-  const questions = [...asks].map((pull) =>
-    offerQuestion({ step: 'comment', pulls: [String(pull)] }),
-  );
-  const ask = questions.flatMap((q) => ('question' in q ? [q.question] : []));
+  const asking = [...asks].map((pull): Offer => ({ step: 'comment', pull: String(pull) }));
   const note =
-    ask.length === 0
+    asking.length === 0
       ? ''
-      : ` For the refused ones, end your reply with this question, word for word, alone in its last paragraph, ${UNLED}, and run the same call after a yes: ${ask.join(' ')}`;
+      : ` For the refused ones, ${askUser(asking, 'the same mcp__review-cycle__reply call, once granted')}`;
   return { result: `${JSON.stringify({ preview, outcomes })}${note}` };
 }
 

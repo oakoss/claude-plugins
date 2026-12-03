@@ -90,13 +90,13 @@ describe('each switch registers its own hooks', () => {
     expect(hooks.has('tool.call:NotebookEdit')).toBe(false);
     expect(hooks.has('agent.spawn:')).toBe(true);
     expect(hooks.has('tool.call:Bash')).toBe(true);
-    expect(hooks.has('tool.call:mcp__review-cycle__offer')).toBe(true);
+    expect(hooks.has('tool.call:mcp__review-cycle__act_on')).toBe(true);
   });
-  test('the Publish gate off keeps the review hooks and the offer tool', () => {
+  test('the Publish gate off keeps the review hooks and act_on', () => {
     const hooks = load(true, undefined, { publish: 'off' });
     expect(hooks.get('tool.call:Edit')).toHaveLength(2);
     expect(hooks.has('agent.spawn:')).toBe(true);
-    expect(hooks.has('tool.call:mcp__review-cycle__offer')).toBe(true);
+    expect(hooks.has('tool.call:mcp__review-cycle__act_on')).toBe(true);
   });
   test('only the user changes the Publish gate', () => {
     expect(load(true).has('config.set:review-cycle.publish')).toBe(true);
@@ -167,7 +167,7 @@ describe('with the gate on', () => {
     expect(logs).toEqual([]);
     const [unset] = load(true).get('tool.call:Bash') ?? [];
     expect(await unset?.($$, e, runs)).toEqual({
-      deny: expect.stringContaining("doesn't ask for a pull request"),
+      deny: expect.stringContaining('has not asked for a pull request'),
     });
   });
   test('a marketplace removal is judged by the marketplace review-cycle came from', async () => {

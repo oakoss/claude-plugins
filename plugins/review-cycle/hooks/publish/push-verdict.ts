@@ -3,7 +3,7 @@
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import type { PushSpec } from '../base/shell/git-args';
 import { covers, type Grant, type PushLevel } from './consent';
-import { pushQuestion, UNLED, type PushTarget } from './offers';
+import { askUser, type Offer } from './offers';
 
 export type Needed = Exclude<PushLevel, 'none'>;
 
@@ -54,20 +54,34 @@ export function namesTag(named: readonly string[], tag: string): boolean {
   );
 }
 
-// Why a push the user asked for still asks, and the offer whose yes covers it;
-// none for deleting the default branch or a tag, which no answer covers.
-export type Unnamed = { why: string; offer: null } | { why: string; offer: string; tag?: string };
+// Why a push the user asked for still asks, and the steps that grant it, one
+// per ref; none for a delete of the default branch or a tag, which nothing grants.
+export type Unnamed =
+  | { why: string; offers: null }
+  | { why: string; offers: readonly Offer[]; tag?: string };
+
+type PushTarget = { branch: string } | { tag: string };
+
+// act_on grants no leased force of a tag, only a bare one.
+function offerFor(t: PushTarget, level: Needed): Offer {
+  if ('tag' in t) return { step: level === 'push' ? 'push-tag' : 'force-push-tag', tag: t.tag };
+  const step = level === 'push' ? 'push' : level === 'lease' ? 'force-push' : 'force-push-bare';
+  return { step, branch: t.branch };
+}
 
 // A rejected or up-to-date ref lands nothing. An unreadable default branch is
-// taken to be `main` or `master`. The offer names every ref that asks, named
-// or not, at the push's force level, so one yes covers the push.
+// taken to be `main` or `master`. `every`: the steps name every ref it lands,
+// as a git push's must, since one standing grant judges it whole; else only
+// the refs that ask.
 export function unnamedTarget(
   refs: readonly DryRunRef[],
   defaults: ReadonlyMap<string, DefaultBranch>,
   named: readonly string[],
   level: Needed,
+  every = false,
 ): Unnamed | null {
-  const asking: PushTarget[] = [];
+  const landing: Offer[] = [];
+  const asking: Offer[] = [];
   const whys: string[] = [];
   let tag: string | undefined;
   for (const { flag, to, url } of refs) {
@@ -75,8 +89,9 @@ export function unnamedTarget(
     if (to.startsWith('refs/tags/')) {
       const name = to.slice('refs/tags/'.length);
       // Naming a tag asks for it to be pushed, never deleted.
-      if (flag === '-') return { why: `it deletes the tag \`${name}\``, offer: null };
-      asking.push({ tag: name });
+      if (flag === '-') return { why: `it deletes the tag \`${name}\``, offers: null };
+      landing.push(offerFor({ tag: name }, level));
+      asking.push(offerFor({ tag: name }, level));
       if (namesTag(named, name)) continue;
       // With push.followTags set, git sends an annotated tag along with what was named.
       const along = named.some((n) => n.startsWith('tag:'))
@@ -92,12 +107,15 @@ export function unnamedTarget(
       head === undefined || 'unreadable' in head
         ? /^(?:main|master)$/.test(branch)
         : branch === head.branch;
+    if (flag === '-' && isDefault) {
+      return { why: `it deletes \`${branch}\`, the default branch`, offers: null };
+    }
+    landing.push(flag === '-' ? { step: 'delete', branch } : offerFor({ branch }, level));
     if (!isDefault) continue;
-    if (flag === '-') return { why: `it deletes \`${branch}\`, the default branch`, offer: null };
     // A force still asks, opted in or not.
     const opened = head !== undefined && 'branch' in head && head.opened === true;
     if (opened && level === 'push' && flag !== '+') continue;
-    asking.push({ branch });
+    asking.push(offerFor({ branch }, level));
     if (!named.includes(branch.toLowerCase())) {
       const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
       whys.push(
@@ -105,19 +123,12 @@ export function unnamedTarget(
       );
     }
   }
-  const [first, ...rest] = asking;
-  if (whys.length === 0 || first === undefined) return null;
+  if (whys.length === 0) return null;
   return {
     why: whys.join(', and '),
-    offer: pushQuestion([first, ...rest], level),
+    offers: every ? landing : asking,
     ...(tag !== undefined && { tag }),
   };
-}
-
-// exact.ts `offered` reads a question only as the answer's whole last
-// paragraph, so a yes to it grants nothing when it shares a line.
-export function offerThem(question: string, shown: string): string {
-  return `stop and end your reply with this question alone in its last paragraph, without quotation marks, ${UNLED}, then end your turn; their answer decides. The question: ${question} The command: ${shown}`;
 }
 
 // What a push still needs once the user's request covers it, on either path:
@@ -132,28 +143,28 @@ export type Blocker = Exclude<Needs, { note: string }>;
 
 const HAND_OVER = 'Give them the command to run themselves, and say why it is needed.';
 
-export function unnamedTail({ offer }: Unnamed, shown: string): string {
-  if (offer !== null) return `To push there, ${offerThem(offer, shown)}`;
+export function unnamedTail({ offers }: Unnamed, shown: string): string {
+  if (offers !== null) return `To push there, ${askUser(offers, shown)}`;
   return `The gate never does that for the user. ${HAND_OVER} The command: ${shown}`;
 }
 
 // The refusal of a push the user asked for that still needs something.
 export function coveredRefusal(b: Blocker, shown: string): string {
-  const asked = "the user's latest message asks for a push, but";
+  const asked = 'the user asked for a push, but';
   if ('change' in b) return `${asked} ${b.change.why}, so nothing ran. ${b.change.fix}`;
   return `${asked} ${b.unnamed.why}, so nothing ran. ${unnamedTail(b.unnamed, shown)}`;
 }
 
 // How a push refused for want of a request asks: as it asks once covered, so
-// a yes is not refused again. `always`, the reason the refusal already gave,
+// a grant is not refused again. `always`, the reason the refusal already gave,
 // is not repeated.
 export function refusedTail(b: Blocker, shown: string, always: string | null): string {
   if ('change' in b) {
     const { why, fix } = b.change;
     return `No answer lets it run as written${why === always ? '' : `: ${why}`}. ${fix}`;
   }
-  const { why, offer } = b.unnamed;
-  if (offer === null) {
+  const { why, offers } = b.unnamed;
+  if (offers === null) {
     return `Even asked for, ${why}, and the gate never does that for the user. ${HAND_OVER} The command: ${shown}`;
   }
   return unnamedTail(b.unnamed, shown);

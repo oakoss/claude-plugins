@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { NO_GRANT, UNGRANTED } from '../../hooks/publish/consent';
+import { NO_GRANT } from '../../hooks/publish/consent';
 import {
   isKeptPublish,
   keptPublishOf,
@@ -13,11 +13,6 @@ const SHA = 'a'.repeat(40);
 
 function source() {
   return {
-    answer: {
-      grant: { ...NO_GRANT, pr: true, pushNamed: ['main'] },
-      unread: null,
-      said: 'push it',
-    },
     messages: 3,
     lastAnswer: 'Pushed.',
     mandate: { epic: 'cpl-7ktn' },
@@ -43,12 +38,9 @@ function source() {
 const roundTrip = (k: KeptPublish): unknown => structuredClone(k);
 
 describe('keptPublishOf', () => {
-  test('keeps the grant and drops what only the message text explains', () => {
-    const s = source();
-    const k = keptPublishOf(s);
-    expect(k.grant).toBe(s.answer.grant);
-    expect(Object.keys(k).toSorted()).toEqual(
-      ['grant', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
+  test('keeps the kept fields alone', () => {
+    expect(Object.keys(keptPublishOf(source())).toSorted()).toEqual(
+      ['grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
     );
   });
 
@@ -69,19 +61,16 @@ describe('keptPublishOf', () => {
 });
 
 describe('restoredPublishOf', () => {
-  test('takes back every kept field, the answer without its text', () => {
+  test('takes back every kept field', () => {
     const s = source();
-    expect(restoredPublishOf(keptPublishOf(s))).toEqual({
-      ...s,
-      answer: { ...s.answer, said: null },
-    });
+    expect(restoredPublishOf(keptPublishOf(s))).toEqual(s);
   });
 
   test('takes back no key a record carries beyond the kept fields', () => {
     const k = { ...keptPublishOf(source()), gateOn: false, stopBefore: 'never stop' };
     expect(isKeptPublish(k)).toBe(true);
     expect(Object.keys(restoredPublishOf(k)).toSorted()).toEqual(
-      ['answer', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
+      ['grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
     );
   });
 
@@ -95,9 +84,6 @@ describe('isKeptPublish', () => {
   type Mutate = (k: Record<string, any>) => void;
   // One field wrong at a time; every other field stays valid.
   const broken: [string, Mutate][] = [
-    ['a grant missing a field', (k) => delete k.grant.pr],
-    ['a grant with an unknown push', (k) => (k.grant.push = 'force')],
-    ['no grant', (k) => delete k.grant],
     ['a message count that is a string', (k) => (k.messages = '3')],
     ['a mandate that is not an epic id', (k) => (k.mandate = { epic: 'not an id' })],
     ['a push target without its tab', (k) => (k.pushed[0][0] = 'origin/main')],
@@ -151,7 +137,6 @@ describe('offKeptPublish', () => {
   test('drops what an answer while off settles', () => {
     const off = offKeptPublish(keptPublishOf(source()));
     expect(off).toMatchObject({
-      ...UNGRANTED,
       lastAnswer: '',
       mandate: null,
       messages: 3,

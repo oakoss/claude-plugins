@@ -19,20 +19,20 @@ describe('the off switch', () => {
 });
 
 describe('the status tool', () => {
-  test('reports uncovered paths and whether a push was asked for', async ($, on) => {
+  test('reports uncovered paths and the push the user asked for', async ($, on) => {
     fakeWorld(on);
     await asked($, ASK.push);
     const r = await $.tool.call({ tool: 'mcp__review-cycle__status' });
     const status = JSON.parse((r as { result: string }).result);
     expect(status.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
-    expect(status.pushRequested).toBe(true);
+    expect(status.consent.standing).toEqual([expect.objectContaining({ step: 'push' })]);
     expect(status.error).toBe(null);
     expect(status.snapshot).toMatch(/^[0-9a-f]{64}$/);
   });
-  test('reports no push request for a message without one', async ($, on) => {
+  test('reports no grant for a message without one', async ($, on) => {
     fakeWorld(on);
     await say($, 'fix the parser');
     const r = await $.tool.call({ tool: 'mcp__review-cycle__status' });
-    expect(JSON.parse((r as { result: string }).result).pushRequested).toBe(false);
+    expect(JSON.parse((r as { result: string }).result).consent.standing).toEqual([]);
   });
 });

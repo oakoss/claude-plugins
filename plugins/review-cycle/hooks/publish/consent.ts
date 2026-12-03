@@ -1,24 +1,22 @@
-// What a yes to an offered question grants, and how grants combine. exact.ts
-// reads a yes into one.
+// What a grant act_on gives covers, and how grants combine. act-on.ts builds one.
 
-// How far a yes lets a push go; each level covers those before it.
+// How far a grant lets a push go; each level covers those before it.
 const PUSH_LEVELS = ['none', 'push', 'lease', 'bare'] as const;
 export type PushLevel = (typeof PUSH_LEVELS)[number];
 export const pushRank = (level: PushLevel): number => PUSH_LEVELS.indexOf(level);
 
-// The steps a question or message names, lowest first.
 export const NAMED_STEPS = ['push', 'pr', 'merge', 'approve', 'release', 'comment'] as const;
 export type NamedStep = (typeof NAMED_STEPS)[number];
 
-// What the question the user said yes to grants. `push` is only the push it
+// What a step the user asked for grants. `push` is only the push it
 // named: the push a pull request needs is judged by the gate, which still asks
 // before a tag or default-branch push it would carry. `pushNamed` holds where
 // the push goes: a branch, or a tag as `tag:<name>`. `comment` is a reply on a
-// pull request. `mergeNamed` holds the pull requests a merge question named,
+// pull request. `mergeNamed` holds the pull requests a merge names,
 // as a number or `<repo>#<n>`. `mergeStack` holds the gh-stack merges a
-// question named, which cover `gh stack merge` alone: `stack` for the whole
+// step named, which cover `gh stack merge` alone: `stack` for the whole
 // stack, `upto:<n>` for the layers up to pull request <n>. `releaseNamed`
-// holds the versions a release question named, empty for one that named none.
+// holds the versions a release named, empty for one that named none.
 export type Grant = Readonly<{
   push: PushLevel;
   pushNamed: readonly string[];
@@ -96,12 +94,5 @@ export function combine(a: Grant, b: Grant): Grant {
   });
 }
 
-// Why a yes granted nothing, and the steps the answer before it named, for
-// their refusals to say.
-export type UnreadOffer = Readonly<{ why: string; steps: readonly NamedStep[] }>;
-
 export const EPIC_NAME = String.raw`[a-z][a-z0-9-]*-[a-z0-9]+(?:\.\d+)*`;
 export const EPIC_ID = new RegExp(`^${EPIC_NAME}$`, 'i');
-
-// What a message keeps of its consent, which /clear and switching the gate off drop.
-export const UNGRANTED = { grant: NO_GRANT } as const;

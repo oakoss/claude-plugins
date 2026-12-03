@@ -160,16 +160,20 @@ describe('what a push the user asked for must name', () => {
     const tags = ['tag:v1.2.0', 'tag:v1.3.0'];
     expect(plainTarget(gone('refs/tags/v1.2.0'), MAIN, tags)).toEqual({
       why: 'it deletes the tag `v1.2.0`',
-      offer: null,
+      offers: null,
     });
-    expect(plainTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'])?.offer).toBeNull();
+    expect(plainTarget(gone('refs/tags/v1.2.0'), MAIN, ['tag:*'])?.offers).toBeNull();
     // A branch that is not the default is covered as under any push grant.
     expect(plainTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
     expect(plainTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
   });
-  test('the offer it suggests is one whose yes names the target', () => {
-    expect(plainTarget(refTo('refs/heads/main'), MAIN, [])?.offer).toBe('Push to `main`?');
-    expect(plainTarget(refTo('refs/tags/v1.2.0'), MAIN, [])?.offer).toBe('Push the `v1.2.0` tag?');
+  test('the step it suggests names the target', () => {
+    expect(plainTarget(refTo('refs/heads/main'), MAIN, [])?.offers).toEqual([
+      { step: 'push', branch: 'main' },
+    ]);
+    expect(plainTarget(refTo('refs/tags/v1.2.0'), MAIN, [])?.offers).toEqual([
+      { step: 'push-tag', tag: 'v1.2.0' },
+    ]);
   });
   test('a default branch it cannot read is taken to be main or master', () => {
     expect(plainTarget(refTo('refs/heads/main'), new Map(), [])?.why).toBe(MAIN_WHY);
@@ -185,7 +189,7 @@ describe('what a push the user asked for must name', () => {
     const del = [{ flag: '-', from: '', to: 'refs/heads/main', url: URL }];
     expect(plainTarget(del, MAIN, ['main'])).toEqual({
       why: 'it deletes `main`, the default branch',
-      offer: null,
+      offers: null,
     });
   });
   test('a tag is named by its name, with or without a v, or by any-tag', () => {
@@ -229,19 +233,33 @@ describe('what a push not covered may do', () => {
 
 describe('what a push that still needs something says, on either path', () => {
   const change = { change: { why: 'it names no branch', fix: 'Name one.' } };
-  const tag = { unnamed: { why: 'it pushes the tag `v1`', offer: 'Push the `v1` tag?' } };
-  const never = { unnamed: { why: 'it deletes the tag `v1`', offer: null } };
+  const tag = {
+    unnamed: { why: 'it pushes the tag `v1`', offers: [{ step: 'push-tag' as const, tag: 'v1' }] },
+  };
+  const never = { unnamed: { why: 'it deletes the tag `v1`', offers: null } };
   test('asked for, it says what the request still lacks', () => {
     expect(coveredRefusal(change, 'cmd')).toBe(
-      "the user's latest message asks for a push, but it names no branch, so nothing ran. Name one.",
+      'the user asked for a push, but it names no branch, so nothing ran. Name one.',
     );
     expect(coveredRefusal(tag, 'cmd')).toMatch(
-      /so nothing ran\. To push there, .* The question: Push the `v1` tag\? The command: cmd$/,
+      /so nothing ran\. To push there, .*\{"step":"push-tag","version":"v1"\}.* The command: cmd$/,
     );
     expect(coveredRefusal(never, 'cmd')).toContain('The gate never does that for the user.');
   });
-  test('refused, it asks what a yes must name, or says no answer covers it', () => {
-    expect(refusedTail(tag, 'cmd', null)).toContain('The question: Push the `v1` tag?');
+  test('two refs each need their own command and grant', () => {
+    const two = {
+      unnamed: {
+        why: 'x',
+        offers: [
+          { step: 'push' as const, branch: 'main' },
+          { step: 'push-tag' as const, tag: 'v1' },
+        ],
+      },
+    };
+    expect(coveredRefusal(two, 'cmd')).toContain('run it as one command for each of these');
+  });
+  test('refused, it asks what a grant must name, or says no answer covers it', () => {
+    expect(refusedTail(tag, 'cmd', null)).toContain('{"step":"push-tag","version":"v1"}');
     expect(refusedTail(never, 'cmd', null)).toMatch(
       /^Even asked for, it deletes the tag `v1`, and the gate never does that/,
     );

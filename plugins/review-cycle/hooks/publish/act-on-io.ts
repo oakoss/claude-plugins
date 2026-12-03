@@ -67,7 +67,7 @@ export async function registerActOn($: $): Promise<void> {
     await $.tool.register({
       name: 'act_on',
       description:
-        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step as the offer tool takes it. The quote must stand in their latest message, and must neither contain a stop word (wait, stop, don\'t, do not, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt) nor follow one in its sentence. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
+        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message, and must neither contain a stop word (wait, stop, don\'t, do not, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt) nor follow one in its sentence. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -125,6 +125,15 @@ export async function registerActOn($: $): Promise<void> {
 // The standing grants a command may be judged by, newest first.
 export function standingFor(use: Use): StandingGrant[] {
   return publishState.grants.filter((g) => fits(g, use)).toReversed();
+}
+
+// Whether a standing grant names every branch a push the gate did not judge
+// reached, each as `<remote>/<branch>`.
+export function standingPushes(names: readonly string[]): boolean {
+  const use: Use = {
+    git: names.map((n) => ({ ref: `refs/heads/${n.slice(n.indexOf('/') + 1)}`, deletes: false })),
+  };
+  return publishState.grants.some((g) => fits(g, use));
 }
 
 // After a command ran: what is left of each standing grant that fits it,
@@ -230,7 +239,6 @@ export async function onActOn(
     if (why !== null) return { result: `review-cycle: nothing taken back: ${why}.` };
     const dropped = publishState.grants.length;
     publishState.grants = [];
-    publishState.answer = { ...publishState.answer, grant: NO_GRANT };
     void keepPublish($);
     const line = `review-cycle: took back ${dropped === 1 ? 'the standing grant' : `${dropped} standing grants`} on "${normal(quote)}"`;
     $.ui.log(line);

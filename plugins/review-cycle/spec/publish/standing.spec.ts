@@ -81,6 +81,30 @@ describe('fits', () => {
     expect(fits(s, { gh: [merge, pr] })).toBe(false);
     expect(fits(s, { gh: [{ kind: 'unread', why: 'x' }] })).toBe(false);
   });
+  test('a pull request grant fits the push of a branch it needs, and no tag or delete', () => {
+    const s = standing({ step: 'pr' });
+    expect(fits(s, updates('refs/heads/fix/x'))).toBe(true);
+    expect(fits(s, updates('refs/tags/v1'))).toBe(false);
+    expect(fits(s, deletes('refs/heads/fix/x'))).toBe(false);
+  });
+  test('a merge grant fits a stack merge, and a release grant a merge', () => {
+    const stackMerge: GhAction = { kind: 'stack-merge', target: 3 };
+    expect(fits(standing({ step: 'merge', pulls: ['2', '3'] }), { gh: [stackMerge] })).toBe(true);
+    expect(fits(standing({ step: 'release', versions: ['v1'] }), { gh: [merge] })).toBe(true);
+    expect(fits(standing({ step: 'approve', pulls: ['446'] }), { gh: [stackMerge] })).toBe(false);
+  });
+  test('a pull request grant fits gh stack link, not a stack push', () => {
+    const s = standing({ step: 'pr' });
+    const link: GhAction = { kind: 'stack', step: 'link', where: { remote: null } };
+    const push: GhAction = { kind: 'stack', step: 'push', where: { remote: null } };
+    expect(fits(s, { gh: [link] })).toBe(true);
+    expect(fits(s, { gh: [push] })).toBe(false);
+  });
+  test('a write past review fits a push grant for its branch', () => {
+    const s = standing({ step: 'push', branch: 'fix/x' });
+    const write: GhAction = { kind: 'unreviewed', why: 'x', ref: { branch: 'fix/x', repo: null } };
+    expect(fits(s, { gh: [write] })).toBe(true);
+  });
   test('a GitHub push to the branch it names', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });
     expect(fits(s, { gh: [pushTo('fix/x')] })).toBe(true);

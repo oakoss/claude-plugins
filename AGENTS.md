@@ -166,7 +166,7 @@ The working tree's copies load beside the released installs, not instead of them
 
 Measured on 2.1.309: with both set, `claude plugin list` shows each `@oakoss` install `✘ disabled` and each `@inline` copy `✔ loaded`, and a session already running stopped applying the released gate without a restart: `claude plugin uninstall --help`, which released 0.32.0 refused, ran.
 
-With both set, an edit to a hooks module takes effect in the session that made it, so a change to the gate or the consent reader judges that session's own next push. `CLAUDE_CODE_PLUGIN_DIRS= claude` then starts a session with none of these plugins; to run the released ones, remove the overrides too.
+With both set, an edit to a hooks module takes effect in the session that made it, so a change to the gate or to act_on judges that session's own next push. `CLAUDE_CODE_PLUGIN_DIRS= claude` then starts a session with none of these plugins; to run the released ones, remove the overrides too.
 
 ```bash
 pnpm test          # vitest: modules' pure logic and prose anchors
@@ -174,6 +174,6 @@ pnpm test:hooks    # claude plugin test: the modules' hooks
 pnpm typecheck && pnpm lint && pnpm format:check
 ```
 
-review-cycle's consent reader (`hooks/publish/exact.ts`) grants a step only on a bare yes to a question in its `QUESTIONS` table, which `offers.ts` writes; past the stop-before setting, any other message grants nothing, and the refusal hands the agent the question to ask. A question added to `offers.ts` needs its pattern in `QUESTIONS`; `spec/publish/exact.spec.ts` fails for an offer step with no sample.
+review-cycle grants a step past the stop-before setting only through its `act_on` tool (`hooks/publish/act-on.ts` checks, `act-on-io.ts` runs it): the agent quotes the user's latest message and names the step, and the grant stands until the step has run (`standing.ts`). A refusal hands the agent the step's act_on input (`offers.ts` `askUser`). A step added to `OFFER_STEPS` needs its grant in `act-on.ts` and its words in `STEP_WORDS`; `spec/publish/act-on.spec.ts` pins each step's grant and that a refusal's input reads back as the same step.
 
 Prose anchors (`plugins/<name>/spec/node/*.spec.ts`) pin wording that skills and agents load as instructions, where nothing else would notice it going missing. Write each against a mutation: remove the phrase it anchors and confirm the test fails. Read a skill and cut a section with `tests/skills.ts` (`skillText`, `section`, `expectAnchors`); its extractions throw on a missing heading rather than return nothing to check.

@@ -72,7 +72,7 @@ describe('a push the user did not ask for', () => {
     const at = await judge('git push origin fix/x', world());
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'To push, stop and end your reply with the question mcp__review-cycle__offer gives for step push,',
+        'To push, stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn. When they answer, call mcp__review-cycle__act_on with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
       ),
     });
   });
@@ -90,11 +90,13 @@ describe('a push the user did not ask for', () => {
     const bare = await judge('git push --force origin fix/x', world());
     expect(bare).toMatchObject({ deny: expect.stringContaining(`Use ${LEASE} instead`) });
     expect(bare).toMatchObject({
-      deny: expect.stringContaining('gives for step force-push-bare,'),
+      deny: expect.stringContaining('"step":"force-push-bare"'),
     });
     const lease = await judge('git push --force-with-lease origin fix/x', world());
-    expect(lease).toMatchObject({ deny: expect.stringContaining("doesn't ask for a force push") });
-    expect(lease).toMatchObject({ deny: expect.stringContaining('gives for step force-push,') });
+    expect(lease).toMatchObject({
+      deny: expect.stringContaining('has not asked for a force push'),
+    });
+    expect(lease).toMatchObject({ deny: expect.stringContaining('"step":"force-push"') });
     expect(lease).not.toMatchObject({ deny: expect.stringContaining('could not check') });
   });
 
@@ -155,7 +157,7 @@ describe('a push the user did not ask for', () => {
     expect(r).toMatchObject({
       deny: expect.stringContaining('also covers `gh pr merge --delete-branch`'),
     });
-    expect(r).toMatchObject({ deny: expect.stringContaining('gives for step delete,') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('"step":"delete"') });
   });
 
   test('a requested pull request lets the plain push through as its own', async () => {
@@ -173,14 +175,12 @@ describe('a push the user asked for', () => {
     expect(w.calls.filter((c) => c.includes('--porcelain'))).toHaveLength(1);
   });
 
-  test('to a default branch it did not name asks, with the offer that covers it', async () => {
+  test('to a default branch it did not name asks, with the step that grants it', async () => {
     const r = await judge('git push origin main', world([TO_MAIN]), grant({ push: 'push' }));
     expect(r).toMatchObject({
       deny: expect.stringContaining('which the request did not name'),
     });
-    expect(r).toMatchObject({
-      deny: expect.stringContaining('The question: Push to `main`? The command:'),
-    });
+    expect(r).toMatchObject({ deny: expect.stringContaining('{"step":"push","branch":"main"}') });
     const named = grant({ push: 'push', pushNamed: ['main'] });
     expect(await judge('git push origin main', world([TO_MAIN]), named)).toEqual({ ran: null });
   });

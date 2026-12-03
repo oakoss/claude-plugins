@@ -30,7 +30,7 @@ export type KeptSpend = {
   output: number;
 };
 
-// What the user's latest message granted, as consent.ts's Grant.
+// What a standing grant covers, as consent.ts's Grant.
 export type KeptGrant = Readonly<{
   push: 'none' | 'push' | 'lease' | 'bare';
   pushNamed: readonly string[];
@@ -96,8 +96,6 @@ export type KeptStanding = Readonly<{
 
 // What the publish gate remembers.
 export type KeptPublish = {
-  // What the latest message granted, until the next message or the session ends.
-  grant: KeptGrant;
   // What act_on granted, until it has run, is taken back, or the session ends.
   grants: KeptStanding[];
   messages: number;

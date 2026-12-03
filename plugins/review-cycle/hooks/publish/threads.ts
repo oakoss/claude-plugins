@@ -31,7 +31,7 @@ export type ReplyItem = Readonly<{
 }>;
 
 export type ReplyContext = Readonly<{
-  // The user's latest message, or the offer it answered, asked for a reply.
+  // A standing grant covers a reply on this thread's pull request.
   asked: boolean;
   setting: PrUpdates;
   viewer: string;

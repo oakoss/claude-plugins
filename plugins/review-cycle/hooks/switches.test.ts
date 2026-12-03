@@ -59,8 +59,8 @@ describe('with both gates on', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'no reviewer saw')).toBe(true);
-    expect(denied(r, "doesn't ask for a push")).toBe(false);
-    expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
+    expect(denied(r, 'has not asked for a push')).toBe(false);
+    expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
 });
 
@@ -104,7 +104,7 @@ describe('with the Publish gate off', () => {
   test('a release still asks, and --admin is still refused', off, async ($, on) => {
     fakeWorld(on, { git: github('oakum/version-packages') });
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'gh pr merge 62'), "doesn't ask for a release")).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 62'), 'has not asked for a release')).toBe(true);
     expect(denied(await bash($, 'gh pr merge 62 --admin'), 'past branch protection')).toBe(true);
     await asked($, 'Release #62?');
     expect(ran(await bash($, 'gh pr merge 62'))).toBe(true);
@@ -191,7 +191,7 @@ describe('with the Review gate off and the Publish gate on', () => {
   test('a push the user did not ask for is still refused', opts, async ($, on) => {
     commit(branch(on));
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'has not asked for a push')).toBe(true);
   });
   test(
     'a review run while off is recorded, so coverage shrinks and the record keeps it',
@@ -219,7 +219,7 @@ describe('with the Review gate off and the Publish gate on', () => {
     const write = 'gh api -X PUT repos/o/r/contents/a.md -f branch=fix/x -f message=m';
     await say($, 'fix the parser');
     const r = await bash($, write);
-    expect(denied(r, "doesn't ask for a push")).toBe(true);
+    expect(denied(r, 'has not asked for a push')).toBe(true);
     expect(denied(r, 'no reviewer sees')).toBe(false);
     await asked($, ASK.push);
     expect(ran(await bash($, write))).toBe(true);
@@ -319,7 +319,7 @@ describe('with the Publish gate on by name', () => {
     await review($);
     commit(w);
     await say($, 'fix the parser');
-    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'has not asked for a push')).toBe(true);
     const s = await status($);
     expect(s.publish).toMatchObject({ on: true });
     expect(s.publish.follows).toBeUndefined();

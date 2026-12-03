@@ -10,12 +10,12 @@ import {
 } from './kept';
 import { publishState, type PublishState } from './state';
 
-// The publish gate's memory as the host keeps it, the latest message's grant
+// The publish gate's memory as the host keeps it, the standing grants
 // included, so a reload mid-step does not ask twice. Bump the shape whenever
 // KeptPublish or what a kept grant allows changes, so a reload into new code
 // starts fresh.
 const publish = atom({ plugin: 'review-cycle', key: 'publish' } as const, null, {
-  shape: 'publish-3',
+  shape: 'publish-4',
 });
 let keptText = '';
 let isKeepFailing = false;
@@ -61,7 +61,7 @@ async function write($: $): Promise<void> {
   } catch (error) {
     if (!isKeepFailing) {
       $.ui.toast(
-        `review-cycle could not keep the user's grants for a reload, so one would bring back an earlier message's grant, or a standing grant whose step already ran: ${error instanceof Error ? error.message : String(error)}`,
+        `review-cycle could not keep the user's grants for a reload, so one would bring back a standing grant whose step already ran or that was taken back: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     isKeepFailing = true;
@@ -76,7 +76,7 @@ async function recall($: $): Promise<void> {
   if (kept === null) return;
   if (!isKeptPublish(kept)) {
     $.ui.toast(
-      "review-cycle could not read the user's grant it kept, so it starts this load with none",
+      "review-cycle could not read the user's grants it kept, so it starts this load with none",
     );
     return;
   }
@@ -109,7 +109,7 @@ async function recallOrSay($: $): Promise<void> {
     await recall($);
   } catch (error) {
     $.ui.toast(
-      `review-cycle could not take back the user's grant after a reload, so it starts this load with none: ${error instanceof Error ? error.message : String(error)}`,
+      `review-cycle could not take back the user's grants after a reload, so it starts this load with none: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }

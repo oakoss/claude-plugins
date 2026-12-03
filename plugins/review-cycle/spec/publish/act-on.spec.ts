@@ -8,8 +8,8 @@ import {
   stopWordIn,
   type Branches,
 } from '../../hooks/publish/act-on';
-import { grantOf } from '../../hooks/publish/exact';
-import { offerOf, phraseOffer, type Offer } from '../../hooks/publish/offers';
+import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
+import { inputOf, offerOf, type Offer } from '../../hooks/publish/offers';
 
 const offer = (input: object): Offer => {
   const c = offerOf(input);
@@ -22,31 +22,76 @@ const said = (text: string, before = '') => ({ text, before });
 const refusal = (input: object, quote: string, text: string, before = '', b = ON_FIX) =>
   actOnRefusal(offer(input), quote, said(text, before), b);
 
-describe('grantFor grants what a yes to the same offer grants', () => {
-  test.each([
+const STEPS: [object, Partial<Grant>][] = [
+  [
     { step: 'merge', pulls: ['3', '4'], method: 'squash' },
+    { merge: true, mergeNamed: ['3', '4'] },
+  ],
+  [
     { step: 'merge', pulls: ['Oakoss/linesmith#53'] },
-    { step: 'merge', pulls: ['x/_y#2'] },
+    { merge: true, mergeNamed: ['oakoss/linesmith#53'] },
+  ],
+  [
     { step: 'release', pulls: ['130'] },
+    { merge: true, mergeNamed: ['130'], release: true },
+  ],
+  [
     { step: 'release', versions: ['v1.2.0', 'pkg@2.0.0'] },
+    {
+      release: true,
+      releaseNamed: ['v1.2.0', 'pkg@2.0.0'],
+      push: 'push',
+      pushNamed: ['tag:v1.2.0', 'tag:pkg@2.0.0'],
+    },
+  ],
+  [
     { step: 'merge-release', pulls: ['130'] },
-    { step: 'approve', pulls: ['5'] },
-    { step: 'comment', pulls: ['5'] },
-    { step: 'stack' },
-    { step: 'stack', pulls: ['9'] },
+    { merge: true, mergeNamed: ['130'], release: true },
+  ],
+  [{ step: 'approve', pulls: ['5'] }, { approve: true }],
+  [{ step: 'comment', pulls: ['5'] }, { comment: true }],
+  [{ step: 'stack' }, { mergeStack: ['stack'] }],
+  [{ step: 'stack', pulls: ['9'] }, { mergeStack: ['upto:9'] }],
+  [
     { step: 'push', branch: 'Fix/X' },
+    { push: 'push', pushNamed: ['fix/x'] },
+  ],
+  [
     { step: 'force-push', branch: 'fix/x' },
+    { push: 'lease', pushNamed: ['fix/x'] },
+  ],
+  [
     { step: 'force-push-bare', branch: 'fix/x' },
+    { push: 'bare', pushNamed: ['fix/x'] },
+  ],
+  [
     { step: 'push-pr', branch: 'fix/x' },
-    { step: 'delete', branch: 'fix/x' },
+    { push: 'push', pushNamed: ['fix/x'], pr: true },
+  ],
+  [{ step: 'delete', branch: 'fix/x' }, { push: 'push' }],
+  [
     { step: 'push-tag', version: 'v1.2.0' },
+    { push: 'push', pushNamed: ['tag:v1.2.0'] },
+  ],
+  [
     { step: 'force-push-tag', version: 'v1.2.0' },
-    { step: 'pr' },
-    { step: 'stack-push' },
-    { step: 'stack-submit' },
-  ])('%o', (input) => {
+    { push: 'bare', pushNamed: ['tag:v1.2.0'] },
+  ],
+  [{ step: 'pr' }, { pr: true }],
+  [{ step: 'stack-push' }, { push: 'lease' }],
+  [{ step: 'stack-submit' }, { push: 'lease', pr: true }],
+];
+
+describe('grantFor', () => {
+  test.each(STEPS)('%o grants %o and nothing more', (input, part) => {
+    expect(grantFor(offer(input))).toEqual({ ...NO_GRANT, ...part });
+  });
+});
+
+describe('inputOf, which refusals hand the agent for act_on', () => {
+  test.each(STEPS.map(([input]) => [input]))('%o is read back as the same step', (input) => {
     const o = offer(input);
-    expect(grantFor(o)).toEqual(grantOf('yes', phraseOffer(o)));
+    expect(offerOf(inputOf(o))).toEqual({ offer: o });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { endTurn, fakeWorld, queue, say, updating, type Run, type World } from '../fixtures';
+import { asked, fakeWorld, queue, say, updating, type Run, type World } from '../fixtures';
 
 // GitHub's answer to THREAD_QUERY: a pullfrog thread on the user's open #109.
 const threadAnswer = (
@@ -147,35 +147,19 @@ describe('the reply tools', () => {
     expect(r.result).toBe('review-cycle: threads takes pr, a pull request number such as "109"');
   });
 
-  test('under ask, a reply refuses with the offer question, and a yes to it posts and resolves', async ($, on) => {
+  test('under ask, a reply refuses with the step to grant, and a grant of it posts', async ($, on) => {
     const w = fakeWorld(on, { git: github109() });
     await say($, 'fix the review findings');
     const refused = await replied($, { replies: [FIXED] });
     expect(refused).toContain('"outcome":"refused"');
-    expect(refused).toContain('Reply to the review on #109?');
+    expect(refused).toContain('{"step":"comment","pulls":["109"]}');
     expect(posts(w)).toBe(0);
-    await endTurn($, 'answer', 'Fixed and pushed.\n\nReply to the review on #109?');
-    await say($, 'yes');
+    await asked($, 'Reply to the review on #109?');
     // Resolving follows the setting alone, so under ask the thread stays open.
     expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
     expect([posts(w), resolves(w)]).toEqual([1, 0]);
     // Asked for, it is no unasked reply.
     expect(w.logs?.join('\n') ?? '').not.toContain('without asking');
-  });
-
-  test('a yes under a lead-in posts nothing, and the refusal says to drop the lead-in', async ($, on) => {
-    const w = fakeWorld(on, { git: github109() });
-    await say($, 'fix the review findings');
-    const refused = await replied($, { replies: [FIXED] });
-    expect(refused).toContain("with no line above it ending in ':' or ','");
-    await endTurn(
-      $,
-      'answer',
-      'It is clean. To post the pending reply:\n\nReply to the review on #109?',
-    );
-    await say($, 'yes');
-    expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"refused"');
-    expect(posts(w)).toBe(0);
   });
 
   test('push and reply posts unasked on a bot thread of your own pull request, without resolving, and says so', async ($, on) => {
@@ -230,13 +214,12 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(1);
   });
 
-  test('a subagent replies to nothing, whatever the setting or the yes', async ($, on) => {
+  test('a subagent replies to nothing, whatever the setting or the grant', async ($, on) => {
     const w = fakeWorld(on, {
       settings: { local: updating('push, reply and resolve') },
       git: github109(),
     });
-    await endTurn($, 'answer', 'Reply to the review on #109?');
-    await say($, 'yes');
+    await asked($, 'Reply to the review on #109?');
     const r = (await $.tool.call({
       tool: 'mcp__review-cycle__reply',
       agentId: 'sub-1',
@@ -246,13 +229,12 @@ describe('the reply tools', () => {
     expect(posts(w)).toBe(0);
   });
 
-  test("another repository's thread refuses, even after a yes", async ($, on) => {
+  test("another repository's thread refuses, even after a grant", async ($, on) => {
     const w = fakeWorld(on, { git: github109(threadAnswer({ repo: 'someone/else' })) });
-    await endTurn($, 'answer', 'Reply to the review on #109?');
-    await say($, 'yes');
+    await asked($, 'Reply to the review on #109?');
     const r = await replied($, { replies: [FIXED] });
     expect(r).toContain('#109 is in someone/else, not this repository');
-    expect(r).not.toContain('Reply to the review on #109?');
+    expect(r).not.toContain('"step":"comment"');
     expect(posts(w)).toBe(0);
   });
 

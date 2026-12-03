@@ -1,6 +1,5 @@
 import type { KeptPublish } from '../../types';
-import { EPIC_ID, isGrant, UNGRANTED } from './consent';
-import type { Consent } from './reading';
+import { EPIC_ID } from './consent';
 import { isStandingGrant } from './standing';
 
 // A SHA-1 or SHA-256 object name.
@@ -8,11 +7,10 @@ const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 // The publish gate's state as keptPublishOf reads it; held to KeptPublish by
 // state.ts's Equal checks.
-export type KeptPublishSource = Omit<KeptPublish, 'grant'> & { answer: Pick<Consent, 'grant'> };
+export type KeptPublishSource = KeptPublish;
 
 export function keptPublishOf(s: KeptPublishSource): KeptPublish {
   return {
-    grant: s.answer.grant,
     messages: s.messages,
     lastAnswer: s.lastAnswer,
     mandate: s.mandate,
@@ -21,18 +19,13 @@ export function keptPublishOf(s: KeptPublishSource): KeptPublish {
   };
 }
 
-// The publish gate's state as a reload takes it back, keptPublishOf's
-// inverse: what only the message's own text explains is not kept, so it
-// starts empty.
-export type RestoredPublish = Omit<KeptPublish, 'grant'> & {
-  answer: Pick<KeptPublish, 'grant'> & { unread: null; said: null };
-};
+// The publish gate's state as a reload takes it back, keptPublishOf's inverse.
+export type RestoredPublish = KeptPublish;
 
 // Named field by field: a record isKeptPublish accepts may carry other keys,
 // which must not reach the gate's state.
 export function restoredPublishOf(k: KeptPublish): RestoredPublish {
   return {
-    answer: { grant: k.grant, unread: null, said: null },
     messages: k.messages,
     lastAnswer: k.lastAnswer,
     mandate: k.mandate,
@@ -44,9 +37,9 @@ export function restoredPublishOf(k: KeptPublish): RestoredPublish {
 const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
 
-// While off, a question is answered unseen.
+// While off, nothing the user said grants once the gate is back on.
 export function offKeptPublish(k: KeptPublish): KeptPublish {
-  return { ...k, ...UNGRANTED, lastAnswer: '', mandate: null, grants: [] };
+  return { ...k, lastAnswer: '', mandate: null, grants: [] };
 }
 
 // Every field the gate reads, element by element, so taking a record back
@@ -55,7 +48,6 @@ export function offKeptPublish(k: KeptPublish): KeptPublish {
 export function isKeptPublish(k: unknown): k is KeptPublish {
   if (!isRecord(k)) return false;
   return (
-    isGrant(k.grant) &&
     Number.isFinite(k.messages) &&
     typeof k.lastAnswer === 'string' &&
     (k.mandate === null ||

@@ -76,11 +76,13 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     case 'pr': {
       return g.pr;
     }
+    // Merging the version pull request is a release, so a release grant is judged for it.
     case 'merge': {
-      return g.merge;
+      return g.merge || g.release;
     }
+    // The gate binds a stack merge to the layers a merge grant names.
     case 'stack-merge': {
-      return g.mergeStack.length > 0;
+      return g.mergeStack.length > 0 || g.merge;
     }
     case 'approve': {
       return g.approve && onTarget(s, a.lookup, where);
@@ -91,13 +93,15 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     case 'release': {
       return g.release;
     }
-    case 'push': {
+    // With the Review gate off, a write past every review is judged as a push.
+    case 'push':
+    case 'unreviewed': {
       return pushFits(s, a.ref);
     }
+    // `gh stack link` opens pull requests too, so a grant of one is judged for it.
     case 'stack': {
-      return STACK_PUSHES.has(s.step);
+      return STACK_PUSHES.has(s.step) || (a.step === 'link' && g.pr);
     }
-    case 'unreviewed':
     case 'unread': {
       return false;
     }
@@ -111,11 +115,13 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
 export function fits(s: StandingGrant, use: Use): boolean {
   if (s.held) return false;
   if ('git' in use) {
-    return (
-      s.grant.push !== 'none' &&
-      use.git.length > 0 &&
-      use.git.every((r) => r.deletes === deleting(s) && s.refs.includes(r.ref))
-    );
+    if (use.git.length === 0) return false;
+    // A pull request needs its branch pushed; the push judge still asks
+    // before a default branch or a tag.
+    if (s.grant.push === 'none') {
+      return s.grant.pr && use.git.every((r) => !r.deletes && r.ref.startsWith('refs/heads/'));
+    }
+    return use.git.every((r) => r.deletes === deleting(s) && s.refs.includes(r.ref));
   }
   return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
 }
@@ -230,8 +236,10 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         left = lessMerged(left, mergedPull(a.lookup, use.here, use.resolved), use.here, judged);
         break;
       }
+      // The judge let it through only on every layer named, so all of them merged.
       case 'stack-merge': {
-        left = { ...left, grant: without(g, { mergeStack: [] }) };
+        const merged = judged && g.mergeStack.length === 0 ? { merge: false, mergeNamed: [] } : {};
+        left = { ...left, grant: without(g, { mergeStack: [], ...merged }) };
         break;
       }
       case 'approve': {
@@ -244,7 +252,8 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         left = lessReleased(left, a.tag);
         break;
       }
-      case 'push': {
+      case 'push':
+      case 'unreviewed': {
         left = { ...left, grant: without(g, NO_PUSH) };
         break;
       }
@@ -256,7 +265,6 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         break;
       }
       case 'comment':
-      case 'unreviewed':
       case 'unread': {
         break;
       }

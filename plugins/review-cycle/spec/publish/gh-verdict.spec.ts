@@ -3,8 +3,9 @@ import { describe, expect, test } from 'vitest';
 import type { Lookup } from '../../hooks/base/engine';
 import type { GhAction } from '../../hooks/base/github';
 import type { StackRead } from '../../hooks/base/shell/stack';
+import { stepAsked } from '../../hooks/fixtures';
+import { grantFor } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import { grantOf } from '../../hooks/publish/exact';
 import {
   askThem,
   judgeGh,
@@ -13,7 +14,16 @@ import {
   type InForce,
 } from '../../hooks/publish/gh-verdict';
 import type { StopBefore } from '../../hooks/publish/ladder';
-import type { Offer } from '../../hooks/publish/offers';
+import { offerOf, type Offer } from '../../hooks/publish/offers';
+
+// What act_on grants for the step a refusal asks about.
+const yesTo = (question: string): Grant => {
+  const c = offerOf(stepAsked(question));
+  if ('error' in c) throw new Error(c.error);
+  return grantFor(c.offer);
+};
+// The act_on input a refusal hands the agent for a reply on #116.
+const ASKS_COMMENT = '{"step":"comment","pulls":["116"]}';
 
 type StackLookup = (n: number) => StackRead | { asks: string; slow?: true };
 
@@ -86,8 +96,6 @@ const grant = (g: Partial<Grant> = {}): Grant => ({ ...NO_GRANT, ...g });
 const pull = (n: number, mergeState: string, repo = 'o/r', state = 'OPEN') => ({
   out: `https://github.com/${repo}/pull/${n} ${state} ${mergeState}\n`,
 });
-const asked = (prompt: string, answer = '') => grantOf(prompt, answer);
-const yesTo = (question: string) => grantOf('yes', `Done.\n\n${question}`);
 const push = (ref: Extract<GhAction, { kind: 'push' }>['ref']): GhAction => ({ kind: 'push', ref });
 const merge = (auto: boolean): GhAction => ({ kind: 'merge', admin: false, auto, lookup: ['1'] });
 const there = (n: number, repo: string): GhAction => ({
@@ -98,7 +106,7 @@ const there = (n: number, repo: string): GhAction => ({
 });
 
 async function judge(actions: GhAction[], w: ReturnType<typeof world>, granted = grant()) {
-  return judgeGh('the call', actions, { grant: granted, unread: null }, w.lookups);
+  return judgeGh('the call', actions, { grant: granted }, w.lookups);
 }
 
 describe('GitHub writes on the ladder', () => {
@@ -114,7 +122,7 @@ describe('GitHub writes on the ladder', () => {
       ran: [{ step: 'pr', ladder: { stopBefore: 'merge', source: 'local' } }],
     });
     const at = await judge([{ kind: 'pr' }], world('open PR'));
-    expect(at).toMatchObject({ deny: expect.stringContaining("doesn't ask for a pull request") });
+    expect(at).toMatchObject({ deny: expect.stringContaining('has not asked for a pull request') });
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
       ran: [],
     });
@@ -139,22 +147,20 @@ describe('GitHub writes on the ladder', () => {
     expect(r).toMatchObject({ deny: expect.stringContaining('could not read the local settings') });
   });
 
-  test('a refused thread reply points at the reply tool, not the offer question', async () => {
+  test('a refused thread reply points at the reply tool, not act_on', async () => {
     const r = await judge([{ kind: 'comment', thread: 'reply' }], world('release'));
     expect(r).toMatchObject({
       deny: expect.stringContaining(
         "with review-cycle's mcp__review-cycle__reply tool instead, taking thread ids from mcp__review-cycle__threads: it runs without asking when the user's prUpdates setting allows the reply",
       ),
     });
-    expect(r).not.toMatchObject({ deny: expect.stringContaining('mcp__review-cycle__offer') });
-    // A top-level comment beside the reply still needs the offer question.
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('mcp__review-cycle__act_on') });
+    // A top-level comment beside the reply still needs the user's grant.
     const mixed = await judge(
       [{ kind: 'comment', thread: 'reply' }, { kind: 'comment' }],
       world('release'),
     );
-    expect(mixed).toMatchObject({
-      deny: expect.stringContaining('the question mcp__review-cycle__offer gives for step comment'),
-    });
+    expect(mixed).toMatchObject({ deny: expect.stringContaining(ASKS_COMMENT) });
     expect(mixed).not.toMatchObject({ deny: expect.stringContaining('push, reply and resolve') });
     expect(
       await judge([{ kind: 'comment', thread: 'reply' }], world('push'), grant({ comment: true })),
@@ -176,25 +182,18 @@ describe('GitHub writes on the ladder', () => {
           "When the user's prUpdates setting is `push, reply and resolve`, review-cycle's mcp__review-cycle__reply tool resolves a thread a bot opened",
         ),
       });
-      expect(r).toMatchObject({
-        deny: expect.stringContaining(
-          'the question mcp__review-cycle__offer gives for step comment',
-        ),
-      });
+      expect(r).toMatchObject({ deny: expect.stringContaining(ASKS_COMMENT) });
     }
   });
 
   test('a comment needs the request whatever the rung', async () => {
     const r = await judge([{ kind: 'comment' }], world('release'));
-    expect(r).toMatchObject({ deny: expect.stringContaining('"Reply to the review on #116?"') });
-    // The agent asks the offer tool's question, not a fuller one the reader refuses.
     expect(r).toMatchObject({
-      deny: expect.stringContaining(
-        'the question mcp__review-cycle__offer gives for step comment and the pull request, word for word',
-      ),
+      deny: expect.stringContaining('whether to reply to the review on #116'),
     });
+    expect(r).toMatchObject({ deny: expect.stringContaining(ASKS_COMMENT) });
     expect(r).toMatchObject({
-      deny: expect.stringContaining('names the threads, how many, or resolving them'),
+      deny: expect.stringContaining('show the user what the replies would say'),
     });
     expect(await judge([{ kind: 'comment' }], world('push'), grant({ comment: true }))).toEqual({
       ran: [],
@@ -236,7 +235,7 @@ describe('a push through GitHub', () => {
     expect(
       await judge([{ kind: 'merge', admin: false, auto: false, lookup: ['62'] }], release),
     ).toMatchObject({
-      deny: expect.stringContaining('"Release `v0.25.0`?"'),
+      deny: expect.stringContaining('{"step":"release","versions":["v0.25.0"]}'),
     });
   });
 
@@ -311,7 +310,7 @@ describe('a push through GitHub', () => {
   test('a requested pull request lets no GitHub push through', async () => {
     const w = world('push');
     const r = await judge([push({ branch: 'fix/x', repo: 'o/r' })], w, grant({ pr: true }));
-    expect(r).toMatchObject({ deny: expect.stringContaining("doesn't ask for a push") });
+    expect(r).toMatchObject({ deny: expect.stringContaining('has not asked for a push') });
     // The default branch is read to pick the question a yes must answer.
     expect(w.calls).toEqual(['ladder', 'defaultBranch o/r']);
   });
@@ -332,7 +331,7 @@ describe('a push through GitHub', () => {
   test('a requested tag write asks unless the request named the tag', async () => {
     const tag = push({ asks: 'it pushes a tag', force: false, tag: 'v1.2.0' });
     expect(await judge([tag], world('push'), grant({ push: 'push' }))).toMatchObject({
-      deny: expect.stringContaining('The question: Push the `v1.2.0` tag? The command:'),
+      deny: expect.stringContaining('{"step":"push-tag","version":"v1.2.0"}'),
     });
     const named = grant({ push: 'push', pushNamed: ['tag:v1.2.0'] });
     expect(await judge([tag], world('push'), named)).toEqual({ ran: [] });
@@ -341,9 +340,7 @@ describe('a push through GitHub', () => {
   test('a forced tag write a bare force covers asks the forced question, whose yes runs it', async () => {
     const forced = push({ asks: 'it force-updates `v1`', force: true, tag: 'v1' });
     expect(await judge([forced], world('push'), grant({ push: 'bare' }))).toMatchObject({
-      deny: expect.stringContaining(
-        'The question: Force-push the `v1` tag without a lease? The command:',
-      ),
+      deny: expect.stringContaining('{"step":"force-push-tag","version":"v1"}'),
     });
     const yes = yesTo('Force-push the `v1` tag without a lease?');
     expect(await judge([forced], world('push'), yes)).toEqual({ ran: [] });
@@ -356,9 +353,7 @@ describe('a push through GitHub', () => {
       branch: { name: 'main', repo: 'o/r', deletes: false },
     });
     expect(await judge([forced], world('push'), grant({ push: 'bare' }))).toMatchObject({
-      deny: expect.stringContaining(
-        'The question: Force-push `main` without a lease? The command:',
-      ),
+      deny: expect.stringContaining('{"step":"force-push-bare","branch":"main"}'),
     });
     const named = grant({ push: 'bare', pushNamed: ['main'] });
     expect(await judge([forced], world('push'), named)).toEqual({ ran: [] });
@@ -435,17 +430,20 @@ describe('a refusal that names a step', () => {
     { step: 'force-push', branch: 'fix/x' },
     { step: 'force-push-bare', branch: 'fix/x' },
     { step: 'delete', branch: 'fix/x' },
-  ])('$step: names it, with an example a yes grants', (sample) => {
+  ])('$step: says to ask, and hands act_on an input that grants it', (sample) => {
     const refusal = askThem(sample, 'git x');
-    expect(refusal).toContain(`gives for step ${sample.step}, word for word`);
-    const example = /such as "(.+?)", then end your turn/.exec(refusal)?.[1] ?? '';
-    expect(grantOf('yes', `Done.\n\n${example}`)).not.toEqual(NO_GRANT);
+    expect(refusal).toContain('ask the user in your own words');
+    expect(refusal).toContain('call mcp__review-cycle__act_on with the words of theirs');
+    expect(refusal).toContain('in place of the example');
+    const input = /as quote and (\{.+?\}), with the real/.exec(refusal)?.[1] ?? '';
+    const c = offerOf(JSON.parse(input));
+    expect('offer' in c && grantFor(c.offer)).not.toEqual(NO_GRANT);
   });
 
   test('an approval names the approve step', async () => {
     const r = await judge([{ kind: 'approve' }], world('push'));
-    expect(r).toMatchObject({ deny: expect.stringContaining('gives for step approve,') });
-    expect(r).toMatchObject({ deny: expect.stringContaining('such as "Approve #116?"') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('"step":"approve"') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('whether to approve #116') });
   });
 
   test('a merge whose pull request cannot be looked up says GitHub could not be read', async () => {
@@ -488,14 +486,16 @@ describe('a merge', () => {
       [{ kind: 'merge', admin: false, auto: false, lookup: ['62', '--repo', 'o/r'] }],
       w,
     );
-    expect(r).toMatchObject({ deny: expect.stringContaining('"Release `v0.25.0`?"') });
+    expect(r).toMatchObject({
+      deny: expect.stringContaining('{"step":"release","versions":["v0.25.0"]}'),
+    });
     expect(w.calls).toEqual(['ladder', 'pullRequest 62 --repo o/r']);
   });
 
   test("asked for, still asks for oakum's version pull request, found by its branch", async () => {
     const w = world('merge', { pullRequest: { out: `false ${PR1} oakum/version-packages` } });
     const r = await judge([merge(false)], w, grant({ merge: true }));
-    expect(r).toMatchObject({ deny: expect.stringContaining("doesn't ask for a release") });
+    expect(r).toMatchObject({ deny: expect.stringContaining('has not asked for a release') });
     const released = grant({ merge: true, release: true });
     expect(await judge([merge(false)], w, released)).toEqual({ ran: [] });
   });
@@ -519,7 +519,7 @@ describe('a merge', () => {
         ),
       });
       expect(r).toMatchObject({
-        deny: expect.stringContaining('The question: Merge #1? The command:'),
+        deny: expect.stringContaining('{"step":"merge","pulls":["1"]}'),
       });
     });
 
@@ -548,7 +548,7 @@ describe('a merge', () => {
       const failed = await judge([merge(false)], headless, grant({ merge: true }));
       expect(failed).toMatchObject({ deny: expect.stringContaining('looking it up failed (x)') });
       expect(failed).toMatchObject({
-        deny: expect.stringContaining('The question: Merge #1? The command:'),
+        deny: expect.stringContaining('{"step":"merge","pulls":["1"]}'),
       });
       const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
       expect(await judge([merge(false)], slow, grant({ merge: true }))).toMatchObject({
@@ -592,7 +592,7 @@ describe('a merge', () => {
       world('release', version),
       grant({ merge: true, mergeNamed: ['1'] }),
     );
-    expect(named).toMatchObject({ deny: expect.stringContaining("doesn't ask for a release") });
+    expect(named).toMatchObject({ deny: expect.stringContaining('has not asked for a release') });
     // Another pull request it did not name is refused, whatever the setting.
     const other131 = grant({ merge: true, mergeNamed: ['131'] });
     expect(await judge([merge(false)], world('release'), other131)).toMatchObject({
@@ -605,8 +605,10 @@ describe('a merge', () => {
       pullRequest: { asks: 'looking up the pull request it merges failed (x)' },
     });
     const r = await judge([{ kind: 'merge', admin: false, auto: false, lookup: ['62'] }], w);
-    expect(r).toMatchObject({ deny: expect.stringContaining('"Merge and release #62?"') });
-    expect(r).toMatchObject({ deny: expect.stringContaining('gives for step merge-release,') });
+    expect(r).toMatchObject({
+      deny: expect.stringContaining('{"step":"merge-release","pulls":["62"]}'),
+    });
+    expect(r).toMatchObject({ deny: expect.stringContaining('"step":"merge-release"') });
   });
 
   test('not allowed, names why the lookup could not tell', async () => {
@@ -712,33 +714,30 @@ describe('a merge', () => {
       const linesmith = (mergeState = 'CLEAN') =>
         world('release', { ...HOME, mergeTarget: pull(53, mergeState, 'oakoss/linesmith') });
 
-      test('a yes to its merge question merges it', async () => {
-        const yes = asked('yes', 'Merge oakoss/linesmith#53?');
+      test('a grant to merge it merges it', async () => {
+        const yes = yesTo('Merge oakoss/linesmith#53?');
         expect(await judge([there(53, 'oakoss/linesmith')], linesmith(), yes)).toEqual({ ran: [] });
       });
 
-      test('a repository `owner/name#n` cannot name is asked for by its URL, and a yes merges it', async () => {
+      test('the refusal names it with its repository, and a grant for it merges it alone', async () => {
         const w = () => world('merge', { ...HOME, mergeTarget: pull(5, 'CLEAN', 'org/.github') });
         const refused = await judge([there(5, 'org/.github')], w(), yesTo('Merge #5?'));
-        const question = 'Merge https://github.com/org/.github/pull/5?';
         expect(refused).toMatchObject({
-          deny: expect.stringContaining(`The question: ${question} The command:`),
+          deny: expect.stringContaining('{"step":"merge","pulls":["org/.github#5"]}'),
         });
-        const yes = asked('yes', `It is in another repository.\n\n${question}`);
+        const yes = yesTo('Merge org/.github#5?');
         expect(await judge([there(5, 'org/.github')], w(), yes)).toEqual({ ran: [] });
         const other = world('merge', { ...HOME, mergeTarget: pull(5, 'CLEAN', 'org/other') });
         expect(await judge([there(5, 'org/other')], other, yes)).toHaveProperty('deny');
       });
 
-      test('on another host than github.com, such a repository gets the command, not a link', async () => {
+      test('on another host than github.com, the refusal still names it by repository', async () => {
         const enterprise = world('merge', {
           repoUrl: { out: 'https://ghe.example.com/oakoss/claude-plugins' },
           mergeTarget: { out: 'https://ghe.example.com/org/.github/pull/5 OPEN CLEAN\n' },
         });
         const r = await judge([there(5, 'org/.github')], enterprise, yesTo('Merge #5?'));
-        expect(r).toMatchObject({
-          deny: expect.stringContaining('give the user the command to run themselves'),
-        });
+        expect(r).toMatchObject({ deny: expect.stringContaining('"pulls":["org/.github#5"]') });
         expect(r).not.toMatchObject({ deny: expect.stringContaining('github.com/org/.github') });
       });
 
@@ -746,7 +745,7 @@ describe('a merge', () => {
         const w = world('release', { mergeTarget: pull(53, 'CLEAN', 'oakoss/linesmith') });
         const r = await judge([there(53, 'oakoss/linesmith')], w, yesTo('Merge #53?'));
         expect(r).toMatchObject({
-          deny: expect.stringContaining('The question: Merge oakoss/linesmith#53? The command:'),
+          deny: expect.stringContaining('{"step":"merge","pulls":["oakoss/linesmith#53"]}'),
         });
       });
 
@@ -812,7 +811,9 @@ describe('a merge', () => {
 
     test('an --auto merge without one asks as any merge does', async () => {
       const r = await judge([merge(true)], world('merge'));
-      expect(r).toMatchObject({ deny: expect.stringContaining('"Merge #116?"') });
+      expect(r).toMatchObject({
+        deny: expect.stringContaining('{"step":"merge","pulls":["116"]}'),
+      });
     });
   });
 
@@ -948,7 +949,7 @@ describe('gh stack', () => {
   test('without a push request the boundary is not read', async () => {
     const w = world('push', {}, undefined, undefined, { ok: true });
     expect(await judge([stack('push')], w, grant())).toMatchObject({
-      deny: expect.stringContaining("doesn't ask for a forced push"),
+      deny: expect.stringContaining('has not asked for a forced push'),
     });
     expect(w.calls.some((c) => c.startsWith('stackLease'))).toBe(false);
   });
@@ -1001,7 +1002,9 @@ describe('gh stack', () => {
   test('submit and link open pull requests too', async () => {
     for (const step of ['submit', 'link'] as const) {
       const r = await judge([stack(step)], world('open PR'), grant({ push: 'lease' }));
-      expect(r).toMatchObject({ deny: expect.stringContaining("doesn't ask for a pull request") });
+      expect(r).toMatchObject({
+        deny: expect.stringContaining('has not asked for a pull request'),
+      });
     }
   });
 
@@ -1022,7 +1025,7 @@ describe('gh stack', () => {
     const r = await judge([link({ remote: null }, 'main', 'feat/a')], world('push'), asked);
     expect(r).toMatchObject({ deny: expect.stringContaining('`main`, the default branch') });
     expect(r).toMatchObject({
-      deny: expect.stringContaining('The question: Push to `main`? The command:'),
+      deny: expect.stringContaining('{"step":"push","branch":"main"}'),
     });
     const ladder = await judge([link({ remote: null }, 'main')], world('release'));
     expect(ladder).toMatchObject({ deny: expect.stringContaining('the default branch') });
@@ -1130,16 +1133,15 @@ describe('gh stack merge', () => {
     },
   );
 
-  test.each([
-    'merge x/y#2 and x/y#3',
-    'merge up to x/y#3',
-    'merge linesmith#53, then merge up to 3',
-  ])("%j names no layer of this repository's stack", async (prompt) => {
-    const w = world('push', {}, undefined, STACKS);
-    expect(await judge([m(3)], w, asked(prompt))).toMatchObject({
-      deny: expect.stringContaining('nothing ran'),
-    });
-  });
+  test.each(['Merge x/y#2 and x/y#3?', 'Merge up to x/y#3?'])(
+    "a grant for %j names no layer of this repository's stack",
+    async (question) => {
+      const w = world('push', {}, undefined, STACKS);
+      expect(await judge([m(3)], w, yesTo(question))).toMatchObject({
+        deny: expect.stringContaining('nothing ran'),
+      });
+    },
+  );
 
   test('a merge of several layers needs every one named', async () => {
     const r = await judge([m(3)], world('push', {}, undefined, STACKS), grant({ merge: true }));

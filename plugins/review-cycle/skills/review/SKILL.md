@@ -394,11 +394,11 @@ Only after Phase 10 committed and the cycle deferred something. Never ask the us
 2. **Fix the fix-now group**, then Phase 6's self-check and fact verification, then a confirmation pass by `review-cycle:code-reviewer` on the follow-up's delta, plus Codex when a fix rests on a claim about tool behavior; call `mcp__review-cycle__scratch` first and `mcp__review-cycle__sweep` after.
 3. **Never patch a follow-up fix.** When the pass faults any of them, discard the whole follow-up (restore what it changed, delete what it created) and move every fix-now finding to *Leave* (`follow-up failed review`). When clean, commit it as one follow-up commit and push per Phase 10.
 4. **Resolve the fixed findings**: read their ids with `mcp__review-cycle__ledger`, pass them to `mcp__review-cycle__ledger_record` as `resolve`, and once the commit is pushed, rewrite an open pull request's Known issues.
-5. **End the reply** with the commit and what it fixed, each left finding with its reason, then one question in its own paragraph: whether to file any of them, above any offer question the reply must end with. Under a job (Phase 1), report them instead of asking.
+5. **End the reply** with the commit and what it fixed, each left finding with its reason, then one question in its own paragraph: whether to file any of them, above any question about a push the reply ends with. Under a job (Phase 1), report them instead of asking.
 
 ## Things to NOT do
 
-- Do NOT push or open a pull request that no yes from the user covers and neither their stop-before nor their prUpdates setting allows. The gate refuses it; ask them in your reply, naming what it pushes and where, and end your turn. Get the question from `mcp__review-cycle__offer` (`push`, `pr` or `push-pr`), and end the reply with it, on a line of its own.
+- Do NOT push or open a pull request that no grant from the user covers and neither their stop-before nor their prUpdates setting allows. The gate refuses it; ask them in your own words in your reply, naming what it pushes and where, and end your turn. When they answer, call `mcp__review-cycle__act_on` with their words, verbatim, and the step the refusal names (`push`, `pr` or `push-pr`).
 - Do NOT pass `name:` to Phase 7's spawns either (Phase 3 says why); Phase 7 has no watchdog to notice.
 - Do NOT auto-create tracker tickets for deferred findings: Phase 11 fixes the cheap ones and asks before filing any.
 - Do NOT try to turn the gate off. Only the user can, in `/config`.

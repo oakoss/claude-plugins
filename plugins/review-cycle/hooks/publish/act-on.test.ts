@@ -39,6 +39,9 @@ const elsewhere = (a: string) =>
   a.startsWith('gh pr view 446 --repo other/x')
     ? { stdout: 'https://github.com/other/x/pull/446 OPEN BLOCKED\n' }
     : null;
+// The remote cannot be asked for its default branch.
+const noRemoteHead = (a: string) =>
+  a.startsWith('git ls-remote') ? { exitCode: 128, stderr: 'fatal: no remote\n' } : null;
 // GitHub resolving a review of fix/x to #446.
 const at446 = (a: string) =>
   a.startsWith('gh pr view fix/x') && a.includes('mergeStateStatus')
@@ -62,7 +65,7 @@ describe('act_on', () => {
     await say($, 'CI is green, merge 446');
     const r = await actOn($, MERGE_446);
     expect(r).toMatch(/^review-cycle: merge #446 granted by "merge 446"/);
-    expect(w.logs).toContain(r);
+    expect(w.grantLogs).toContain(r);
     expect(await mergeRan($)).toBe(true);
   });
   test('a merge of several merges each once', async ($, on) => {
@@ -274,7 +277,7 @@ describe('a granted push', () => {
       'granted',
     );
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
-    expect(denied(await bash($, 'git push origin fix/x'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'has not asked for a push')).toBe(true);
   });
   test('"push it" on a default branch grants nothing', async ($, on) => {
     fakeWorld(on, pushing({ git: (a) => remoteSide()(a) ?? github('main')(a) }));
@@ -327,7 +330,7 @@ describe('a granted push', () => {
     expect(ran(await bash($, 'git push origin :old'))).toBe(false);
   });
   test('"push it" with no default branch known grants nothing', async ($, on) => {
-    fakeWorld(on, pushing({ git: github('fix/x') }));
+    fakeWorld(on, pushing({ git: (a) => noRemoteHead(a) ?? github('fix/x')(a) }));
     await say($, 'push it');
     expect(await actOn($, { step: 'push', branch: 'fix/x', quote: 'push it' })).toContain(
       'nothing granted',

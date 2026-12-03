@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   contextOf,
   denied,
-  endTurn,
   fakeWorld,
   github,
   keptRecord,
@@ -22,16 +23,9 @@ import {
 const tagLine = (v: string) => `*\trefs/tags/${v}:refs/tags/${v}\t[new tag]`;
 
 describe('consent through the session', () => {
-  test("yes to the agent's push question grants the push", async ($, on) => {
+  test('a push the user asked for, granted with act_on, runs without a dialog', async ($, on) => {
     const w = fakeWorld(on);
-    await ($ as any).turn.complete({
-      answer: 'Committed.\n\nPush `fix/x` to `origin`?',
-      durationMs: 1,
-      isAborted: false,
-      turnId: 'main-1',
-      reason: 'answer',
-    });
-    await say($, 'yes');
+    await asked($, ASK.push);
     expect(ran(await bash($, 'git push'))).toBe(true);
     expect(w.asked).toBeUndefined();
   });
@@ -56,7 +50,7 @@ describe('the question dialog', () => {
     async ($, on) => {
       fakeWorld(on, { dialog: { 'Which phrase should the docs quote?': 'Push changes' } });
       await say($, 'raise the dialog');
-      expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+      expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
     },
   );
   test("the agent's own dialog grants nothing", async ($, on) => {
@@ -67,7 +61,7 @@ describe('the question dialog', () => {
       tool: 'AskUserQuestion',
       questions: [{ question: 'Push the branch?', options: [{ label: 'Push' }] }],
     });
-    expect(denied(await bash($, 'git push'), "doesn't ask for a push")).toBe(true);
+    expect(denied(await bash($, 'git push'), 'has not asked for a push')).toBe(true);
     expect(w.asked).toHaveLength(1);
   });
 });
@@ -106,7 +100,7 @@ describe('an epic mandate', () => {
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.mandate).toBeNull();
   });
-  test("the session's end right after a reload ends it, and drops the kept offer", async ($, on) => {
+  test("the session's end right after a reload ends it", async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));
     on('session.end', () => ({ sessionId: 's' }));
     reloadInto(
@@ -177,64 +171,50 @@ describe('an epic mandate', () => {
   });
 });
 
-const END_WITH =
-  "End your answer with this line, word for word, with no line above it ending in ':' or ',': ";
-
-// The question the offer tool returns, as the agent's answer ends on it.
-async function offered($: any, input: Record<string, unknown>): Promise<string> {
-  const r = (await $.tool.call({ tool: 'mcp__review-cycle__offer', ...input })) as {
+// The user asks for a step in `quote`, and act_on grants it.
+async function grant($: any, input: Record<string, unknown>, quote: string): Promise<void> {
+  await say($, quote);
+  const r = (await $.tool.call({ tool: 'mcp__review-cycle__act_on', ...input, quote })) as {
     result: string;
   };
-  expect(r.result.startsWith(END_WITH)).toBe(true);
-  return r.result.slice(END_WITH.length);
+  expect(r.result).toContain('granted by');
 }
 
-describe('the offer tool', () => {
-  test('a yes to its merge question merges that pull request alone', async ($, on) => {
+describe('the steps act_on grants', () => {
+  test('a merge of one pull request merges it alone', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    const question = await offered($, { step: 'merge', pulls: ['3'] });
-    expect(question).toBe('Merge #3?');
-    await endTurn($, 'answer', `CI is green.\n\n${question}`);
-    await say($, 'yes');
+    await grant($, { step: 'merge', pulls: ['3'] }, 'merge #3');
     expect(ran(await bash($, 'gh pr merge 4'))).toBe(false);
     expect(ran(await bash($, 'gh pr merge 3'))).toBe(true);
   });
-  test('a yes to its release question lets the version pull request merge', async ($, on) => {
+  test('a release of a pull request lets the version pull request merge', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', await offered($, { step: 'release', pulls: ['130'] }));
-    await say($, 'yes');
+    await grant($, { step: 'release', pulls: ['130'] }, 'release #130');
     expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
   });
-  test('a yes to its push and pull request question lets both run', async ($, on) => {
+  test('a push and pull request lets both run', async ($, on) => {
     fakeWorld(on, pushing({}));
-    const question = await offered($, { step: 'push-pr', branch: 'fix/x' });
-    await endTurn($, 'answer', `Ready.\n\n${question}`);
-    await say($, 'yes');
+    await grant($, { step: 'push-pr', branch: 'fix/x' }, 'push fix/x and open a pull request');
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
   });
-  test('a refused merge points at its question, and a yes to it merges', async ($, on) => {
+  test('a refused merge hands over its step, and a grant of it merges', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 3');
-    expect(denied(r, 'the question mcp__review-cycle__offer gives for step merge,')).toBe(true);
-    expect(denied(r, "with no line above it ending in ':' or ','")).toBe(true);
-    await endTurn($, 'answer', await offered($, { step: 'merge', pulls: ['3'] }));
-    await say($, 'yes');
+    expect(denied(r, 'ask the user in your own words')).toBe(true);
+    expect(denied(r, 'call mcp__review-cycle__act_on')).toBe(true);
+    await grant($, { step: 'merge', pulls: ['3'] }, 'merge #3');
     expect(ran(await bash($, 'gh pr merge 3'))).toBe(true);
   });
-  test('a yes to its merge and release question merges the version pull request', async ($, on) => {
+  test('a merge and release merges the version pull request', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', await offered($, { step: 'merge-release', pulls: ['130'] }));
-    await say($, 'yes');
+    await grant($, { step: 'merge-release', pulls: ['130'] }, 'merge and release #130');
     expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
   });
-  test('a yes to its release question for a version releases it', async ($, on) => {
+  test('a release of a version releases it', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
-    const question = await offered($, { step: 'release', version: 'v0.25.0' });
-    expect(question).toBe('Release `v0.25.0`?');
-    await endTurn($, 'answer', question);
-    await say($, 'yes');
+    await grant($, { step: 'release', version: 'v0.25.0' }, 'release v0.25.0');
     expect(ran(await bash($, 'gh release create v0.25.0'))).toBe(true);
   });
   // A release by hand, as on 2026-11-14: three tags at one commit, each pushed
@@ -248,141 +228,124 @@ describe('the offer tool', () => {
     const gh = github('main');
     return pushing({ settings: { local: stops('merge') }, git: (a) => pushes(a) ?? gh(a) });
   };
+  const ALL = 'release pr-kit@0.6.1, pr-watch@0.9.0 and review-cycle@0.39.0';
 
-  test('one yes to a question naming the versions pushes each tag and creates each release', async ($, on) => {
+  test('one grant naming the versions pushes each tag and creates each release', async ($, on) => {
     fakeWorld(on, byHand());
     await say($, 'ok, lets create them by hand');
     expect(denied(await bash($, 'git push origin pr-kit@0.6.1'), 'so nothing ran')).toBe(true);
-    const question = await offered($, { step: 'release', versions: VERSIONS });
-    expect(question).toBe('Release `pr-kit@0.6.1`, `pr-watch@0.9.0` and `review-cycle@0.39.0`?');
-    await endTurn($, 'answer', `The tags are ready.\n\n${question}`);
-    await say($, 'yes');
+    await grant($, { step: 'release', versions: VERSIONS }, ALL);
     expect(ran(await bash($, 'git push origin pr-kit@0.6.1'))).toBe(true);
     for (const v of VERSIONS) {
       expect(ran(await bash($, `gh release create ${v} --verify-tag`)), v).toBe(true);
     }
   });
 
-  test('a yes to one version’s question pushes that tag alone, and releases', async ($, on) => {
+  test('a grant of one version pushes that tag alone, and releases', async ($, on) => {
     fakeWorld(on, byHand());
-    await endTurn($, 'answer', await offered($, { step: 'release', version: 'pr-kit@0.6.1' }));
-    await say($, 'yes');
+    await grant($, { step: 'release', version: 'pr-kit@0.6.1' }, 'release pr-kit@0.6.1');
     const all = await bash($, 'git push origin pr-kit@0.6.1');
-    expect(denied(all, 'it pushes the tag `pr-watch@0.9.0`, which the request did not name')).toBe(
-      true,
-    );
-    expect(denied(all, '--no-follow-tags pushes only what the command names')).toBe(true);
+    expect(denied(all, 'run it as one command for each')).toBe(true);
     expect(ran(await bash($, 'git push --no-follow-tags origin pr-kit@0.6.1'))).toBe(true);
     expect(ran(await bash($, 'gh release create pr-kit@0.6.1'))).toBe(true);
   });
 
   test('a release naming versions refuses a release of any other, or of one the gate cannot name', async ($, on) => {
     fakeWorld(on, byHand());
-    await endTurn($, 'answer', await offered($, { step: 'release', version: 'pr-kit@0.6.1' }));
-    await say($, 'yes');
+    await grant($, { step: 'release', version: 'pr-kit@0.6.1' }, 'release pr-kit@0.6.1');
     const other = await bash($, 'gh release create pr-watch@0.9.0 --verify-tag');
     expect(
       denied(other, 'the user asked to release `pr-kit@0.6.1`, and this releases `pr-watch@0.9.0`'),
     ).toBe(true);
-    expect(denied(other, 'The question: Release `pr-watch@0.9.0`?')).toBe(true);
+    expect(denied(other, '{"step":"release","versions":["pr-watch@0.9.0"]}')).toBe(true);
     expect(denied(await bash($, 'gh release create "$TAG"'), 'cannot name')).toBe(true);
     expect(
       denied(await bash($, 'gh api repos/{owner}/{repo}/releases -f tag_name=v9'), '`v9`'),
     ).toBe(true);
-    expect(ran(await bash($, 'gh release edit pr-kit@0.6.1 --notes x'))).toBe(true);
     // A publish names no version, and oakum's releases every pending one.
     expect(denied(await bash($, 'npm publish'), 'cannot name')).toBe(true);
     expect(denied(await bash($, 'pnpm exec oakum release'), 'cannot name')).toBe(true);
+    // Any write to the release it names is that release, which spends the grant.
+    expect(ran(await bash($, 'gh release edit pr-kit@0.6.1 --notes x'))).toBe(true);
+    expect(ran(await bash($, 'gh release edit pr-kit@0.6.1 --notes y'))).toBe(false);
   });
 
   test('a release naming versions does not merge the version pull request', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('oakum/version-packages') });
-    await endTurn($, 'answer', await offered($, { step: 'release', version: 'v0.25.0' }));
-    await say($, 'yes');
+    await grant($, { step: 'release', version: 'v0.25.0' }, 'release v0.25.0');
     const r = await bash($, 'gh pr merge 130');
     expect(denied(r, 'the user asked to release `v0.25.0`, and merging #130')).toBe(true);
     const byUrl = await bash($, 'gh pr merge https://github.com/o/r/pull/130');
     expect(denied(byUrl, 'the user asked to release `v0.25.0`, and merging #130')).toBe(true);
     const bare = await bash($, 'gh pr merge');
     expect(denied(bare, 'merging the version pull request releases')).toBe(true);
-    await endTurn($, 'answer', await offered($, { step: 'release', pulls: ['130'] }));
-    await say($, 'yes');
+    await grant($, { step: 'release', pulls: ['130'] }, 'release #130');
     expect(ran(await bash($, 'gh pr merge 130'))).toBe(true);
   });
 
-  test('a release that names no version still covers any', async ($, on) => {
+  test('a release that names no version covers one of any name, once', async ($, on) => {
     fakeWorld(on, byHand());
-    await endTurn($, 'answer', await offered($, { step: 'release', pulls: ['343'] }));
-    await say($, 'yes');
+    await grant($, { step: 'release', pulls: ['343'] }, 'release #343');
     expect(ran(await bash($, 'gh release create pr-watch@0.9.0'))).toBe(true);
+    expect(ran(await bash($, 'gh release create "$TAG"'))).toBe(false);
+    await grant($, { step: 'release', pulls: ['344'] }, 'release #344');
     expect(ran(await bash($, 'gh release create "$TAG"'))).toBe(true);
   });
 
-  test('a tag push nobody asked for is refused with the tag’s own question, and a yes answers it', async ($, on) => {
+  test('a tag push nobody asked for hands over the tag push, and a grant of it runs it', async ($, on) => {
     fakeWorld(on, byHand());
     await say($, 'fix the parser');
     const command = 'git push --no-follow-tags origin pr-kit@0.6.1';
     const refused = await bash($, command);
-    expect(denied(refused, 'The question: Push the `pr-kit@0.6.1` tag?')).toBe(true);
-    expect(denied(refused, 'gives for step push')).toBe(false);
-    const question = await offered($, { step: 'push-tag', version: 'pr-kit@0.6.1' });
-    expect(question).toBe('Push the `pr-kit@0.6.1` tag?');
-    await endTurn($, 'answer', question);
-    await say($, 'yes');
+    expect(denied(refused, '{"step":"push-tag","version":"pr-kit@0.6.1"}')).toBe(true);
+    expect(denied(refused, 'in place of the example')).toBe(false);
+    await grant($, { step: 'push-tag', version: 'pr-kit@0.6.1' }, 'push the pr-kit@0.6.1 tag');
     expect(ran(await bash($, command))).toBe(true);
     // The tag alone: its release is still to ask.
     expect(denied(await bash($, 'gh release create pr-kit@0.6.1'), 'so nothing ran')).toBe(true);
   });
 
-  test('a push to the default branch nobody asked for is refused with the question that names it', async ($, on) => {
+  test('a push to the default branch nobody asked for hands over the step naming it', async ($, on) => {
     const git = remoteSide({
       'origin main': [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
     });
     fakeWorld(on, pushing({ settings: { local: stops('merge') }, git }));
     await say($, 'fix the parser');
     const refused = await bash($, 'git push origin main');
-    expect(denied(refused, 'The question: Push to `main`?')).toBe(true);
-    expect(denied(refused, 'gives for step push')).toBe(false);
-    await endTurn($, 'answer', 'Done.\n\nPush to `main`?');
-    await say($, 'yes');
+    expect(denied(refused, '{"step":"push","branch":"main"}')).toBe(true);
+    expect(denied(refused, 'in place of the example')).toBe(false);
+    await asked($, 'Push to `main`?');
     expect(ran(await bash($, 'git push origin main'))).toBe(true);
   });
 
-  test('a yes to a release of versions deletes no tag it named', async ($, on) => {
+  test('a release of versions deletes no tag it named', async ($, on) => {
     const pushes = remoteSide({
       'origin --delete pr-kit@0.6.1': ['-\t:refs/tags/pr-kit@0.6.1\t[deleted]'],
     });
     const gh = github('main');
     fakeWorld(on, pushing({ settings: { local: stops('merge') }, git: (a) => pushes(a) ?? gh(a) }));
-    await endTurn($, 'answer', await offered($, { step: 'release', versions: VERSIONS }));
-    await say($, 'yes');
+    await grant($, { step: 'release', versions: VERSIONS }, ALL);
     const tag = await bash($, 'git push origin --delete pr-kit@0.6.1');
     expect(denied(tag, 'it deletes the tag `pr-kit@0.6.1`')).toBe(true);
     const cleanup = await bash($, 'gh release delete pr-kit@0.6.1 --cleanup-tag --yes');
-    expect(denied(cleanup, 'it deletes the tag `pr-kit@0.6.1`')).toBe(true);
+    expect(ran(cleanup)).toBe(false);
     expect(ran(await bash($, 'gh release delete pr-kit@0.6.1 --yes'))).toBe(true);
   });
 
-  test('a yes to its bare force-push question lets that push run', async ($, on) => {
+  test('a bare force-push lets that push run', async ($, on) => {
     fakeWorld(on, pushing({}));
-    await endTurn($, 'answer', await offered($, { step: 'force-push-bare', branch: 'fix/x' }));
-    await say($, 'yes');
+    const quote = 'force-push fix/x without a lease';
+    await grant($, { step: 'force-push-bare', branch: 'fix/x' }, quote);
     expect(ran(await bash($, 'git push --force origin fix/x'))).toBe(true);
   });
-  test('a yes to its stack push question lets the stack push run', async ($, on) => {
+  test('a stack push lets the stack push run', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
-    const question = await offered($, { step: 'stack-push' });
-    expect(question).toBe('Force-push the stack with a lease?');
-    await endTurn($, 'answer', question);
-    await say($, 'yes');
+    await grant($, { step: 'stack-push' }, 'force-push the stack with a lease');
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
   });
-  test('a yes to its delete question deletes that branch', async ($, on) => {
+  test('a delete deletes that branch', async ($, on) => {
     fakeWorld(on, pushing({}));
-    const question = await offered($, { step: 'delete', branch: 'fix/x' });
-    expect(question).toBe('Delete `fix/x` from `origin`?');
-    await endTurn($, 'answer', question);
-    await say($, 'yes');
+    await grant($, { step: 'delete', branch: 'fix/x' }, 'delete fix/x from origin');
     expect(ran(await bash($, 'git push origin --delete fix/x'))).toBe(true);
   });
   test('a refused gh thread reply points at the reply tool', async ($, on) => {
@@ -394,32 +357,27 @@ describe('the offer tool', () => {
       "gh api graphql -f query='mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{url}}}' -f t=PRRT_1 -f b=done",
     );
     expect(denied(r, 'mcp__review-cycle__reply tool instead')).toBe(true);
-    expect(denied(r, 'mcp__review-cycle__offer')).toBe(false);
+    expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
-  test('a refused comment points at its question, and a yes to it posts', async ($, on) => {
+  test('a refused comment hands over its step, and a grant for its pull request posts', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr comment 109 --body done');
-    expect(denied(r, 'the question mcp__review-cycle__offer gives for step comment')).toBe(true);
-    // The fuller question an agent wrote in oakterm (#109) is not read as asked.
-    await endTurn($, 'answer', 'Reply to and resolve the four review threads on #109?');
-    await say($, 'yes');
-    expect(denied(await bash($, 'gh pr comment 109 --body done'), 'a comment on GitHub')).toBe(
-      true,
-    );
-    const question = await offered($, { step: 'comment', pulls: ['109'] });
-    expect(question).toBe('Reply to the review on #109?');
-    await endTurn($, 'answer', `Each reply names its fix commit.\n\n${question}`);
-    await say($, 'yes');
+    expect(denied(r, '"step":"comment"')).toBe(true);
+    await grant($, { step: 'comment', pulls: ['110'] }, 'reply to the review on #110');
+    expect(ran(await bash($, 'gh pr comment 109 --body done'))).toBe(false);
+    await grant($, { step: 'comment', pulls: ['109'] }, 'reply to the review on #109');
     expect(ran(await bash($, 'gh pr comment 109 --body done'))).toBe(true);
   });
-  test('an offer it cannot phrase says why', async ($, on) => {
+  test('a step it cannot read says why', async ($, on) => {
     fakeWorld(on);
+    await say($, 'merge #3');
     const r = (await $.tool.call({
-      tool: 'mcp__review-cycle__offer',
+      tool: 'mcp__review-cycle__act_on',
       step: 'merge',
       pulls: ['#3'],
+      quote: 'merge #3',
     })) as { result: string };
-    expect(r.result).toContain('no question: pulls must be');
+    expect(r.result).toContain('nothing granted: pulls must be');
   });
 });
