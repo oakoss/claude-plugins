@@ -270,6 +270,11 @@ describe('a stop word before the quote', () => {
       'comes before the quote',
     );
   });
+  test('at a later place the quote stands refuses', () => {
+    expect(
+      refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446. no, do not merge 446'),
+    ).toContain('comes before the quote');
+  });
   test('in an earlier sentence does not', () => {
     const text = "wait, don't merge yet. approve 447 though";
     expect(refusal({ step: 'approve', pulls: ['447'] }, 'approve 447', text)).toBeNull();
@@ -281,6 +286,7 @@ describe('a stop word after the quote', () => {
     ['merge 446', 'merge 446, no, hold off'],
     ['merge 446', 'merge 446 but wait for CI first'],
     ['yes', 'yes, but not yet'],
+    ['merge 446', 'merge 446. actually merge 446 but wait for CI'],
   ])('in its sentence refuses: %j in %j', (quote, text) => {
     expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text, 'Merge #446?')).toContain(
       'follows the quote',

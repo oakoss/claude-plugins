@@ -265,23 +265,28 @@ function quotedAll(text: string, quote: string): number[] {
 
 const quotedAt = (text: string, quote: string): number => quotedAll(text, quote)[0] ?? -1;
 
-// A stop word before the quote in its sentence: "don't merge 446" quoted as
-// "merge 446".
+// A stop word before the quote in its sentence, at any place it stands: "don't
+// merge 446" quoted as "merge 446".
 function stopBefore(text: string, quote: string): string | null {
-  const at = quotedAt(text, quote);
-  if (at === -1) return null;
-  const before = text.slice(0, at);
-  const ends = [...before.matchAll(/[.!?;](?=\s)/g)];
-  return stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
+  for (const at of quotedAll(text, quote)) {
+    const before = text.slice(0, at);
+    const ends = [...before.matchAll(/[.!?;](?=\s)/g)];
+    const stop = stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
+    if (stop !== null) return stop;
+  }
+  return null;
 }
 
-// A stop word after the quote in its sentence: "merge 446, no, hold off".
+// A stop word after the quote in its sentence, at any place it stands: "merge
+// 446, no, hold off".
 function stopAfter(text: string, quote: string): string | null {
-  const at = quotedAt(text, quote);
-  if (at === -1) return null;
-  const rest = text.slice(at + quote.length);
-  const end = /[.!?;](?=\s|$)/.exec(rest);
-  return stopWordIn(end === null ? rest : rest.slice(0, end.index));
+  for (const at of quotedAll(text, quote)) {
+    const rest = text.slice(at + quote.length);
+    const end = /[.!?;](?=\s|$)/.exec(rest);
+    const stop = stopWordIn(end === null ? rest : rest.slice(0, end.index));
+    if (stop !== null) return stop;
+  }
+  return null;
 }
 
 const REQUESTING = /^(?:(?:can|could|will|would) you|please)(?![\w'])/i;
