@@ -42,6 +42,11 @@ test('every brief carries the ledger, and changed code reopens an entry', () => 
 test('Phase 9 records what the cycle settled and resolves what it fixed', () => {
   const text = skillText('review-cycle', 'review');
   expect(text).toContain('**Record the cycle in the ledger first**');
+  // The record tool refuses a below-the-bar entry; the summary counts it instead.
+  expect(text).toContain('Pass as `entries` every finding deferred for any reason but the bar,');
+  // The record tool keys on that label at the start of the reason.
+  expect(text).toContain('Defer it with reason `below the bar`, and leave it');
+  expect(text).toContain('4. **Resolve the fixed findings** the ledger holds:');
   expect(text).toContain('`mcp__review-cycle__ledger_record`');
   expect(text).toContain('Pass as `resolve` the ids of carried entries this cycle fixed');
   expect(text).toContain('A fixed finding is never recorded');
