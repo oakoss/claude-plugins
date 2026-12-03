@@ -1,7 +1,7 @@
 {
   "name": "review-cycle",
   "description": "Automated multi-agent code review cycle that spawns reviewers in parallel (plus Codex when available), applies fixes per CLAUDE.md policy, lets a push publish only content a reviewer saw, and asks before a push, pull request, merge or release your stop-before setting does not allow, granting it from your own words.",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "author": {
     "name": "Oak OSS",
     "email": "hello@oakoss.dev",
