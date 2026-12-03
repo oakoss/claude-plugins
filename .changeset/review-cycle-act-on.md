@@ -16,8 +16,8 @@ question it answered names the step.
 
 `act_on` checks your words, not the agent's. The quote must stand in your
 latest message, outside any paste. It is refused when it holds a stop
-word, or follows one in its sentence, so "don't merge 446" never grants
-"merge 446". It is refused too when its sentence is a question ("should we merge
+word, or shares its sentence with one before or after it, so neither
+"don't merge 446" nor "merge 446, no, hold off" grants "merge 446". It is refused too when its sentence is a question ("should we merge
 116?", "any reason not to merge 446?"), unless the question opens with
 "can you", "could you", "will you", "would you" or "please", or is the
 request alone ("merge 446?"). A quote that names a step or a target is read on its own

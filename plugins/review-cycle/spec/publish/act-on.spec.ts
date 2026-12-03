@@ -276,6 +276,24 @@ describe('a stop word before the quote', () => {
   });
 });
 
+describe('a stop word after the quote', () => {
+  test.each([
+    ['merge 446', 'merge 446, no, hold off'],
+    ['merge 446', 'merge 446 but wait for CI first'],
+    ['yes', 'yes, but not yet'],
+  ])('in its sentence refuses: %j in %j', (quote, text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text, 'Merge #446?')).toContain(
+      'follows the quote',
+    );
+  });
+  test.each([
+    ['merge 446', 'merge 446. wait, what about 447?'],
+    ['merge 446', 'merge 446, no rush'],
+  ])('in a later sentence, or "no rush", does not: %j in %j', (quote, text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toBeNull();
+  });
+});
+
 describe('the answered question fills in only what the quote leaves unnamed', () => {
   test('a quote naming another pull request is not the one asked about', () => {
     const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge 447', 'merge 447', 'Merge #446?');

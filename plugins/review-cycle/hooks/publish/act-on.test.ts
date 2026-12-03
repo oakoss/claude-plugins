@@ -194,6 +194,12 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('comes before the quote');
     expect(await mergeRan($)).toBe(false);
   });
+  test('a stop word after the quote in its sentence grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446, no, hold off');
+    expect(await actOn($, MERGE_446)).toContain('follows the quote');
+    expect(await mergeRan($)).toBe(false);
+  });
   test('a quote naming another pull request does not take the question’s', async ($, on) => {
     fakeWorld(on, merging());
     await endTurn($, 'answer', 'CI is green.\n\nMerge #446?');
@@ -549,7 +555,7 @@ describe('act_on failing', () => {
     const w = fakeWorld(on, merging());
     await startSession($);
     const description = w.descriptions?.act_on ?? '';
-    expect(description).toContain('nor follow one in its sentence');
+    expect(description).toContain('nor share its sentence with one, before or after it');
     expect(description).toContain('a "no" not followed by problem, worries, rush or doubt)');
     expect(description).toContain('releases only the held ones of its step whose targets it names');
     expect(description).toContain(
