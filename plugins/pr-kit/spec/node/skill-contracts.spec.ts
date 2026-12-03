@@ -120,12 +120,20 @@ describe('fix-ci: a flake names its cause', () => {
   });
 });
 
-// review-cycle's gate reads a yes only to a question its offer tool writes.
+// review-cycle grants a push only through act_on, and "fix CI" names none.
 describe('fix-ci: the push question', () => {
-  test("asks the offer tool's push question", () => {
-    expect(skillText('pr-kit', 'fix-ci')).toContain(
-      "get the question from review-cycle's `mcp__review-cycle__offer` tool (step `push`, with the branch) and end your answer with it, word for word, on a line of its own after a blank line",
-    );
+  test('asks in its own words and grants the push from the answer', () => {
+    expectAnchors(skillText('pr-kit', 'fix-ci'), 'fix-ci push', [
+      [
+        'before each push ask the user in your own words whether to push the branch, naming it, or, on a layer of a github/gh-stack stack, whether to push the stack',
+        'asks',
+      ],
+      [
+        'call act_on with their words, verbatim, as `quote`, and step `push` with the branch, or step `stack-push` on a stack layer',
+        'grants',
+      ],
+      ["a grant covers one push, so ask again before a later round's", 'per push'],
+    ]);
   });
   test('a job that may push does not stop to ask', () => {
     expect(skillText('pr-kit', 'fix-ci')).toContain(
@@ -378,12 +386,17 @@ describe('ship: what it may do unasked', () => {
       ['a refusal is never retried in another shape: report it and stop.', 'refusals not reshaped'],
     ]);
   });
-  test('the setting or a yes to the gate question publishes, not the request', () => {
+  test("the setting or the user's words, through act_on, publish", () => {
     expectAnchors(text, 'ship consent', [
       [
-        "review-cycle's gate reads no request from the user's words: a push or pull request runs when their stop-before setting allows it, and otherwise the gate refuses and names its question.",
-        'setting or question',
+        "review-cycle's gate grants a step only through its `mcp__review-cycle__act_on` tool: a push or pull request runs when their stop-before setting allows it, and otherwise the gate refuses and names the step.",
+        'setting or act_on',
       ],
+      [
+        'call act_on with the words of the user\'s message that ask for it ("ship it", "push it"), verbatim',
+        'their request quoted',
+      ],
+      ['when act_on says their words do not cover it, ask them in your own words', 'then ask'],
     ]);
   });
 
@@ -401,22 +414,26 @@ describe('ship: what it may do unasked', () => {
         'why',
       ],
       ['End the report by saying you will ask about merging once it is clean.', 'what it says'],
-      ["Otherwise, when review-cycle's `mcp__review-cycle__offer` tool exists", 'the fallback'],
+      ["Otherwise, when review-cycle's `mcp__review-cycle__act_on` tool exists", 'the fallback'],
     ]);
   });
 
   test('the report ends with the merge question, so a yes merges what it opened', () => {
     expectAnchors(section(text, '7. Report', 'ship'), 'ship report', [
       [
-        'end the report with its merge question, word for word on a line of its own',
+        'end the report by asking in your own words whether to merge, on a line of its own',
         'merge question',
       ],
-      ['review-cycle grants a merge only against its question', 'why'],
+      ["review-cycle grants a merge only from the user's answer", 'why'],
       [
         'Ask one question for every pull request the report names as opened or updated that is not a draft',
         'every pull request, no drafts',
       ],
-      ['Pass them as `pulls`, a list, each as `<nameWithOwner>#<n>`', 'the key, qualified pulls'],
+      [
+        "Name each as `<nameWithOwner>#<n>`, in the question and in act_on's `pulls`, a list",
+        'the key, qualified pulls',
+      ],
+      ['call act_on with their words and step `merge`', 'granted from the answer'],
     ]);
   });
 
@@ -447,7 +464,14 @@ describe('ship: what it may do unasked', () => {
         'sync read by output',
       ],
       ['exits 0 even after printing `⚠ failed to create PR for <branch>`', 'submit read by output'],
-      ["pass the gate's question to the user as written", 'gate question passed on'],
+      [
+        'ask the user as the refusal says, and grant it with act_on from their answer',
+        'refusal asked',
+      ],
+      [
+        'then end the reply with "Ship those too?" on a line of its own. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`',
+        'new layers asked',
+      ],
       [
         'run `gh stack submit` as its own Bash call with nothing before it, not even a `cd`',
         'submit runs alone',
@@ -768,17 +792,26 @@ describe('release-check: reads, never releases', () => {
   });
 });
 
-describe('merge: the question comes from the offer tool', () => {
-  test('names the key the pull requests go in', () => {
-    expectAnchors(skillText('pr-kit', 'merge'), 'merge question', [
+describe("merge: the grant comes from the user's words", () => {
+  test('quotes the request with act_on, and asks when it does not cover the merge', () => {
+    expectAnchors(skillText('pr-kit', 'merge'), 'merge grant', [
       [
-        'get the question for the merge, release or stack merge from it, passing the pull requests as `pulls`, a list',
+        "review-cycle's gate grants a merge only through its `mcp__review-cycle__act_on` tool: a merge runs when their stop-before setting is `release`, and otherwise needs a grant.",
+        'setting or act_on',
+      ],
+      [
+        "call act_on with the words of the user's message that ask for the merge, verbatim, as `quote`, and the step (`merge` with the pull requests as `pulls`, a list)",
         'the key',
       ],
       [
-        "review-cycle's gate reads no request from the user's words: a merge runs when their stop-before setting is `release`, and otherwise needs their yes to the gate's merge question. Merging the version pull request is a release, which always asks its own question, whatever the setting.",
-        'setting or question',
+        'when act_on says their words do not cover it, ask them in your own words, end your turn',
+        'then ask',
       ],
+      [
+        'Merging the version pull request is a release, which the user must name, whatever the setting: grant it as step `release` with the pull request in `pulls`.',
+        'release named',
+      ],
+      ['a bare "yes" takes what it grants from that last line', 'question last'],
     ]);
   });
 });
@@ -828,8 +861,10 @@ describe('merge: only what was asked, and a stack as one', () => {
     ]);
   });
 
-  test('the question a refusal names lists pull requests by number, with no notes', () => {
-    expect(text).toContain('Name each pull request in that question by its number alone');
+  test('the question names each pull request by its number, and ends the reply', () => {
+    expect(text).toContain(
+      'Name each pull request in the question by its number ("merge #41 and #42?"), and end your reply on it',
+    );
   });
 
   test('it merges only on an ask, and adds --auto or --admin only when asked', () => {
@@ -909,7 +944,11 @@ describe('merge: only what was asked, and a stack as one', () => {
   test('the set is named, and the number is checked against stack numbers', () => {
     expectAnchors(stack, 'merge stack set', [
       ['an unmerged one has `merged_at: null`', 'unmerged layers'],
-      ['naming every one ("Merge #41 and #42?"), and end the turn', 'set named'],
+      ['naming every one ("merge #41 and #42?"), and end the turn', 'set named'],
+      [
+        'call act_on with their words and step `merge`, every layer of the set in `pulls`',
+        'set granted',
+      ],
       ["reads a bare number as a stack's number first", 'stack number first'],
       ['For "merge the stack", pass the stack\'s own `number`', 'stack number passed'],
       ['must fail with `HTTP 404`', 'number check'],
@@ -922,7 +961,7 @@ describe('merge: only what was asked, and a stack as one', () => {
 
   test('a refusal is reported in its own words, and the report says what landed', () => {
     expectAnchors(text, 'merge report', [
-      ['report its words and stop, or ask the question it names', 'refusal words'],
+      ['report its words and stop, or ask the user as it says', 'refusal words'],
       ['`gh pr view <number> --json mergeCommit,mergedAt`', 'landed check'],
       ["is the top pull request of the set, never the stack's number", 'top pull request'],
       ['say so rather than report it merged', 'no false merged'],
