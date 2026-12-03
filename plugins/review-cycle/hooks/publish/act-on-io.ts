@@ -255,7 +255,7 @@ export async function onActOn(
     const standing = publishState.grants.find((g) => g.id === before);
     return {
       result:
-        standing === undefined
+        standing === undefined || standing.commented === true
           ? `review-cycle: nothing granted: ${before} was granted on this message and has run or been taken back; it takes a new message from the user to grant it again.`
           : `review-cycle: already granted as ${before}; nothing added.`,
     };
@@ -382,6 +382,7 @@ export async function consentStatus($: $): Promise<Record<string, unknown>> {
     quote: g.quote,
     targets: g.targets,
     held: g.held,
+    commented: g.commented === true,
   }));
   let tally: Tally | null = null;
   let unread: string | null = null;
