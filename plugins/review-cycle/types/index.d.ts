@@ -85,8 +85,13 @@ export type KeptStanding = Readonly<{
     | 'force-push-tag';
   grant: KeptGrant;
   refs: readonly string[];
+  targets: readonly string[];
   quote: string;
   at: number;
+  // The message count it was granted at.
+  message: number;
+  // A stop word since: it covers nothing until a grant covering it releases it.
+  held: boolean;
 }>;
 
 // What the publish gate remembers.
@@ -95,8 +100,6 @@ export type KeptPublish = {
   grant: KeptGrant;
   // What act_on granted, until it has run, is taken back, or the session ends.
   grants: KeptStanding[];
-  // A message with a stop word holds every standing grant until act_on quotes it.
-  suspended: boolean;
   messages: number;
   lastAnswer: string;
   // The epic a typed /pr-kit:do-epic started a job on, until the next turn.

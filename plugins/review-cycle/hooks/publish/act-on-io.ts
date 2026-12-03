@@ -2,7 +2,7 @@
 // which one a command is judged by, what is left of it once the command ran,
 // and the record of each.
 
-import type { MatchedHook } from 'claude-code';
+import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
 import {
   currentText,
@@ -25,6 +25,7 @@ import {
   normal,
   quoteRefusal,
   refsFor,
+  targetsFor,
   type Branches,
 } from './act-on';
 import { NO_GRANT } from './consent';
@@ -38,7 +39,7 @@ import {
 import { SUBAGENT } from './judge';
 import { keepPublish } from './keep';
 import { offerOf, OFFER_STEPS, phraseOffer } from './offers';
-import { fits, isSpent, spent, type StandingGrant, type Use } from './standing';
+import { fits, isSpent, releases, spent, type StandingGrant, type Use } from './standing';
 import { publishState } from './state';
 
 type ActOnHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__act_on' }>;
@@ -50,13 +51,23 @@ const STANDING_MAX = 20;
 let granted = 0;
 // This load's newest grant, which consent_misread takes when given no id.
 let latest: StandingGrant | null = null;
+// The grant an act_on call has added and not yet answered for, which its
+// failure handler takes back.
+let adding: string | null = null;
+// What each step and its targets were granted as for the latest message, so
+// the same quote neither adds a second grant nor mints a spent one again.
+let minted: { message: number; ids: Map<string, string> } = { message: -1, ids: new Map() };
+// Why the latest record write failed, until one succeeds; and why the tools
+// could not be registered.
+let recordError: string | null = null;
+let unavailable: string | null = null;
 
 export async function registerActOn($: $): Promise<void> {
   try {
     await $.tool.register({
       name: 'act_on',
       description:
-        "Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request's review. Quote the words of theirs that ask for it, verbatim, and name the step as the offer tool takes it. The quote must stand in their latest message; it, or the question they answered, must name the step's verb (and a force, delete or release by name) and its pull request, branch or version, except a push or pull request of the branch checked out. The grant stands across messages until the step has run, the user takes it back, or the session ends; cancel: true with a quote of their words takes back every standing grant.",
+        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step as the offer tool takes it. The quote must stand in their latest message, and must neither contain a stop word (wait, stop, don\'t, do not, hold, cancel, abort, no) nor follow one in its sentence. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -105,27 +116,32 @@ export async function registerActOn($: $): Promise<void> {
         properties: { id: { type: 'string', description: 'The grant id, as status lists it.' } },
       },
     });
-  } catch {
-    // Without the tools, only a yes to an offered question grants.
+    unavailable = null;
+  } catch (error) {
+    unavailable = messageOf(error);
   }
 }
 
-// The standing grants a command may be judged by, newest first; none while a
-// stop word holds them.
+// The standing grants a command may be judged by, newest first.
 export function standingFor(use: Use): StandingGrant[] {
-  if (publishState.suspended) return [];
   return publishState.grants.filter((g) => fits(g, use)).toReversed();
 }
 
-// After a command a standing grant covered has run: what is left of the grant.
-export function spendGrant($: $, s: StandingGrant, use: Use): void {
-  const left = spent(s.grant, use);
+// After a command ran: what is left of each standing grant that fits it,
+// whichever grant or setting let it through. A step that reported an error
+// spends nothing, except a hard one, which may have run anyway. `by`: the
+// standing grant the command was judged by.
+export function spendAfter($: $, use: Use, ok: boolean, by: StandingGrant | null = null): void {
+  let changed = false;
   publishState.grants = publishState.grants.flatMap((g) => {
-    if (g.id !== s.id) return [g];
-    return isSpent(left) ? [] : [{ ...g, grant: left }];
+    if (!fits(g, use) || !(ok || isHard(g.step))) return [g];
+    const left = spent(g, use, g.id === by?.id);
+    if (JSON.stringify(left) === JSON.stringify(g)) return [g];
+    changed = true;
+    void record($, g, { ran: true });
+    return isSpent(left.grant) ? [] : [left];
   });
-  void keepPublish($);
-  void record($, s, { ran: true });
+  if (changed) void keepPublish($);
 }
 
 let version: Promise<string | null> | null = null;
@@ -138,14 +154,18 @@ function versionOf($: $): Promise<string | null> {
     .catch(() => null));
 }
 
+// Writes the grant's entry; why it could not, or null.
 async function record(
   $: $,
   s: StandingGrant,
   outcome: Pick<ConsentEntry, 'ran' | 'misread'>,
-): Promise<void> {
+): Promise<string | null> {
   try {
     const root = await ensureRoot($);
-    if (root === null) return;
+    if (root === null) {
+      recordError = 'not in a git repository, which the record is kept by';
+      return recordError;
+    }
     const entry: ConsentEntry = {
       id: s.id,
       at: s.at,
@@ -156,35 +176,44 @@ async function record(
       ...outcome,
     };
     await within($, writeConsent(storeOf($), root.common, s.record, entry), 'recording a grant');
+    recordError = null;
+    return null;
   } catch (error) {
-    $.ui.toast(`review-cycle could not record a grant: ${messageOf(error)}`);
+    recordError = messageOf(error);
+    return recordError;
   }
 }
 
-// The branch checked out and the names a default branch goes by here; a
-// branch git cannot read is none, so nothing goes unnamed on it.
-async function branchesOf($: $): Promise<Branches> {
+// The default branch `remote` names: its remote-tracking HEAD, else the
+// remote's own answer, as the push check reads it; null when neither says.
+async function defaultOf($: $, remote: string): Promise<string | null> {
+  const tracked = await run($, ['git', 'symbolic-ref', '--quiet', `refs/remotes/${remote}/HEAD`]);
+  const local = /^refs\/remotes\/[^/]+\/(.+)$/.exec(tracked.stdout.trim())?.[1];
+  if (tracked.exitCode === 0 && local !== undefined) return local;
+  const asked = await run($, ['git', 'ls-remote', '--symref', remote, 'HEAD'], {
+    env: { GIT_TERMINAL_PROMPT: '0' },
+  });
+  const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(asked.stdout)?.[1];
+  return asked.exitCode === 0 && named !== undefined ? named : null;
+}
+
+// The branch checked out and the names a default branch goes by; with no
+// default branch known, or a branch git cannot read, none goes unnamed.
+async function branchesOf($: $, remote: string): Promise<Branches> {
   const defaults = ['main', 'master'];
   try {
-    const heads = await run($, [
-      'git',
-      'for-each-ref',
-      '--format=%(symref)',
-      'refs/remotes/*/HEAD',
-    ]);
-    if (heads.exitCode === 0) {
-      for (const line of heads.stdout.split('\n')) {
-        const name = /^refs\/remotes\/[^/]+\/(.+)$/.exec(line.trim())?.[1];
-        if (name !== undefined) defaults.push(name);
-      }
-    }
+    const head = await defaultOf($, remote);
+    if (head === null) return { current: null, defaults };
     const r = await run($, ['git', 'symbolic-ref', '--quiet', '--short', 'HEAD']);
     const current = r.exitCode === 0 ? r.stdout.trim() || null : null;
-    return { current: heads.exitCode === 0 ? current : null, defaults };
+    return { current, defaults: [...defaults, head] };
   } catch {
     return { current: null, defaults };
   }
 }
+
+const NEWER =
+  'review-cycle: nothing granted: a newer message from the user arrived while this was checked; read it first, and quote that message if it still asks for the step.';
 
 export async function onActOn(
   $: $,
@@ -192,15 +221,15 @@ export async function onActOn(
   _next: NextOf<ActOnHook>,
 ): Promise<Output<ActOnHook>> {
   if (e.agentId) return { result: `review-cycle: ${SUBAGENT}` };
-  const input = e as { quote?: unknown; cancel?: unknown };
+  const input = e as { quote?: unknown; cancel?: unknown; remote?: unknown };
   const quote = typeof input.quote === 'string' ? input.quote : '';
+  const message = publishState.messages;
   const said = publishState.said;
   if (input.cancel === true) {
     const why = quoteRefusal(quote, said);
     if (why !== null) return { result: `review-cycle: nothing taken back: ${why}.` };
     const dropped = publishState.grants.length;
     publishState.grants = [];
-    publishState.suspended = false;
     publishState.answer = { ...publishState.answer, grant: NO_GRANT };
     void keepPublish($);
     const line = `review-cycle: took back ${dropped === 1 ? 'the standing grant' : `${dropped} standing grants`} on "${normal(quote)}"`;
@@ -209,28 +238,72 @@ export async function onActOn(
   }
   const c = offerOf(e);
   if ('error' in c) return { result: `review-cycle: nothing granted: ${c.error}` };
-  const why = actOnRefusal(c.offer, quote, said, await branchesOf($));
+  const remote = typeof input.remote === 'string' ? input.remote : 'origin';
+  const branches = await branchesOf($, remote);
+  if (publishState.messages !== message) return { result: NEWER };
+  const why = actOnRefusal(c.offer, quote, said, branches);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };
-  const id = `${STORE_TAG}.${++granted}`;
+  const targets = targetsFor(c.offer);
+  const key = `${c.offer.step}\t${targets.join('\t')}`;
+  if (minted.message !== message) minted = { message, ids: new Map() };
+  const before = minted.ids.get(key);
+  if (before !== undefined) {
+    const standing = publishState.grants.find((g) => g.id === before);
+    return {
+      result:
+        standing === undefined
+          ? `review-cycle: nothing granted: ${before} was granted on this message and has run or been taken back; it takes a new message from the user to grant it again.`
+          : `review-cycle: already granted as ${before}; nothing added.`,
+    };
+  }
   const at = await $.clock.now();
+  if (publishState.messages !== message) return { result: NEWER };
+  const id = `${STORE_TAG}.${++granted}`;
   const s: StandingGrant = {
     id,
     record: entryName(at, id),
     step: c.offer.step,
     grant: grantFor(c.offer),
     refs: refsFor(c.offer),
+    targets,
     quote: normal(quote),
     at,
+    message,
+    held: false,
   };
-  publishState.grants = [...publishState.grants, s].slice(-STANDING_MAX);
-  publishState.suspended = false;
+  adding = id;
+  publishState.grants = [
+    ...publishState.grants.map((g) => (g.held && releases(s, g) ? { ...g, held: false } : g)),
+    s,
+  ].slice(-STANDING_MAX);
+  minted.ids.set(key, id);
   latest = s;
   void keepPublish($);
-  void record($, s, { ran: false });
+  const unrecorded = await record($, s, { ran: false });
+  adding = null;
   const asked = phraseOffer(c.offer).replace(/\?$/, '');
   const line = `review-cycle: ${asked.charAt(0).toLowerCase()}${asked.slice(1)} granted by "${s.quote}" (${id})`;
   $.ui.log(line);
-  return { result: line };
+  if (unrecorded === null) return { result: line };
+  return {
+    result: `${line}. It stands, but was not recorded (${unrecorded}), so a misread of it cannot be counted.`,
+  };
+}
+
+// A failed act_on grants nothing: a grant it added is taken back.
+export function onActOnError(
+  $: $,
+  e: Input<ActOnHook>,
+  next: NextOf<ActOnHook> & Caught,
+): ReturnType<CatchHandler<ActOnHook>> {
+  if (next.called) return next(e);
+  if (adding !== null) {
+    const id = adding;
+    publishState.grants = publishState.grants.filter((g) => g.id !== id);
+    adding = null;
+    void keepPublish($);
+  }
+  return { result: `review-cycle: nothing granted (${next.error.message ?? next.error.kind})` };
 }
 
 export async function onConsentMisread(
@@ -241,8 +314,9 @@ export async function onConsentMisread(
   if (e.agentId) return { result: `review-cycle: ${SUBAGENT}` };
   const asked = (e as { id?: unknown }).id;
   const id = typeof asked === 'string' ? asked : latest?.id;
-  if (id === undefined)
+  if (id === undefined) {
     return { result: 'review-cycle: no grant to mark; pass its id from status.' };
+  }
   const standing = publishState.grants.find((g) => g.id === id);
   let s: StandingGrant | null = standing ?? (latest?.id === id ? latest : null);
   let ran = false;
@@ -259,26 +333,41 @@ export async function onConsentMisread(
         step: entry.step,
         grant: NO_GRANT,
         refs: entry.refs,
+        targets: [],
         quote: entry.quote,
         at: entry.at,
+        message: -1,
+        held: false,
       };
     }
   } catch (error) {
-    return { result: `review-cycle: could not read the grants it recorded (${messageOf(error)}).` };
+    return {
+      result: `review-cycle: could not read the grants it recorded (${messageOf(error)}).`,
+    };
   }
   if (s === null) return { result: `review-cycle: no grant ${id} is recorded.` };
   publishState.grants = publishState.grants.filter((g) => g.id !== id);
   void keepPublish($);
   const misread = ran ? 'hard' : 'easy';
-  await record($, s, { ran, misread });
+  const unrecorded = await record($, s, { ran, misread });
+  const kept = unrecorded === null ? '' : ` The misread was not recorded (${unrecorded}).`;
   if (!ran) {
     return {
-      result: `review-cycle: recorded ${id} as misread; nothing it granted ran, and it is taken back.`,
+      result: `review-cycle: recorded ${id} as misread; nothing it granted ran, and it is taken back.${kept}`,
     };
   }
   const line = `review-cycle: ${s.step} from "${s.quote}" ran on a misread of the user${isHard(s.step) ? ', and cannot be undone' : ''}.`;
   $.ui.toast(line);
-  return { result: `${line} Tell the user what ran, and what undoing it would take.` };
+  return { result: `${line} Tell the user what ran, and what undoing it would take.${kept}` };
+}
+
+export function onConsentMisreadError(
+  _$: $,
+  e: Input<MisreadHook>,
+  next: NextOf<MisreadHook> & Caught,
+): ReturnType<CatchHandler<MisreadHook>> {
+  if (next.called) return next(e);
+  return { result: `review-cycle: nothing recorded (${next.error.message ?? next.error.kind})` };
 }
 
 // The consent section of the status tool.
@@ -287,7 +376,8 @@ export async function consentStatus($: $): Promise<Record<string, unknown>> {
     id: g.id,
     step: g.step,
     quote: g.quote,
-    refs: g.refs,
+    targets: g.targets,
+    held: g.held,
   }));
   let tally: Tally | null = null;
   let unread: string | null = null;
@@ -302,10 +392,11 @@ export async function consentStatus($: $): Promise<Record<string, unknown>> {
   } catch (error) {
     unread = messageOf(error);
   }
+  const error = recordError ?? unread;
   return {
     standing,
-    suspended: publishState.suspended,
     tally,
-    ...(unread !== null && { error: unread }),
+    ...(error !== null && { error }),
+    ...(unavailable !== null && { unavailable: `act_on is unavailable: ${unavailable}` }),
   };
 }

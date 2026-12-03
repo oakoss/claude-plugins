@@ -32,7 +32,6 @@ export type PublishState = {
   // pushed there, newest last: what gh-stack's leased push may overwrite.
   pushed: [string, string][];
   grants: StandingGrant[];
-  suspended: boolean;
 };
 
 export const publishState: PublishState = {
@@ -47,7 +46,6 @@ export const publishState: PublishState = {
   mandate: null,
   pushed: [],
   grants: [],
-  suspended: false,
 };
 
 // Each kept field matches the gate's own type exactly, so a field added to one

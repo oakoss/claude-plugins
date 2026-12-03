@@ -35,10 +35,10 @@ export function heardPrompt(e: PromptEvent): { e: PromptEvent; typed: string; be
   }
   const stop = publishState.grants.length > 0 ? stopWordIn(typed) : null;
   if (stop !== null) {
-    publishState.suspended = true;
+    publishState.grants = publishState.grants.map((g) => ({ ...g, held: true }));
     const held = publishState.grants.map((g) => `${g.step} on "${g.quote}"`).join('; ');
     notes.push(
-      `review-cycle: the user's message says "${stop}", so the standing grants (${held}) are held until you quote this message with mcp__review-cycle__act_on: with cancel: true if they are stopping, or with the step they ask for.`,
+      `review-cycle: the user's message says "${stop}", so the standing grants (${held}) are held. Call mcp__review-cycle__act_on with cancel: true if they are stopping; a grant you make from this message releases only the held ones of its step whose targets it names.`,
     );
   }
   if (notes.length === 0) return { e, typed, before };

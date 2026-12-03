@@ -4,6 +4,7 @@
 
 import { combine, NO_GRANT, type Grant } from './consent';
 import type { Offer, OfferStep } from './offers';
+import { pullKey } from './standing';
 
 export const normal = (text: string): string =>
   text.replaceAll(/[‘’]/g, "'").replaceAll(/\s+/g, ' ').trim();
@@ -63,12 +64,7 @@ export function stopWordIn(text: string): string | null {
   return STOP.exec(normal(text))?.[0] ?? null;
 }
 
-const pullName = (p: string): string => {
-  const at = p.lastIndexOf('#');
-  return at === -1
-    ? String(Number(p))
-    : `${p.slice(0, at).toLowerCase()}#${Number(p.slice(at + 1))}`;
-};
+const pullName = (p: string): string => pullKey(p, null);
 
 const releasing = (versions: readonly string[]): Partial<Grant> =>
   versions.length === 0
@@ -163,19 +159,34 @@ export function refsFor(o: Offer): string[] {
   }
 }
 
-type Target = { text: string; pattern: RegExp };
+// `key`: the target as a standing grant keeps it (standing.ts pullKey).
+type Target = { text: string; key: string; pattern: RegExp };
 
+const escaped = (s: string): string => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+// A pull request of this repository is named by its number alone, never with
+// a repository before it; one of another repository is named with it.
 const pull = (p: string): Target => {
-  const n = p.slice(p.lastIndexOf('#') + 1);
-  return { text: `#${n}`, pattern: new RegExp(String.raw`(?<![\w.])#?${n}(?!\w)`) };
+  const at = p.lastIndexOf('#');
+  const n = String(Number(p.slice(at + 1)));
+  if (at === -1) {
+    return { text: `#${n}`, key: n, pattern: new RegExp(String.raw`(?<![\w./#-])#?${n}(?!\w)`) };
+  }
+  const repo = p.slice(0, at);
+  const [owner = '', repoName = ''] = repo.split('/');
+  const short = String.raw`(?<![\w./-])(?:${escaped(owner)}\/)?${escaped(repoName)}#${n}(?!\w)`;
+  const url = String.raw`github\.com\/${escaped(repo)}\/pull\/${n}(?!\d)`;
+  return {
+    text: `${repo}#${n}`,
+    key: pullKey(p, null),
+    pattern: new RegExp(`${short}|${url}`, 'i'),
+  };
 };
 
 const name = (s: string): Target => ({
   text: s,
-  pattern: new RegExp(
-    String.raw`(?<![\w./@-])${s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?![\w/@-]|\.\w)`,
-    'i',
-  ),
+  key: s,
+  pattern: new RegExp(String.raw`(?<![\w./@-])${escaped(s)}(?![\w/@-]|\.\w)`, 'i'),
 });
 
 // What the step names that the user must have named too.
@@ -214,6 +225,15 @@ function targetsOf(o: Offer): Target[] {
   }
 }
 
+export const targetsFor = (o: Offer): string[] => targetsOf(o).map((t) => t.key);
+
+const ANY_STEP: readonly RegExp[] = Object.values(STEP_WORDS).flatMap((s) =>
+  s.words.map(([, w]) => w),
+);
+// Something a quote names as what to act on: a number, a path-like or
+// version-like word, or one of the step's own targets.
+const TARGETISH = /(?<![\w.])#?\d+(?!\w)|[\w.-]+\/[\w./-]+|(?<![\w.])v\d[\w.-]*/i;
+
 // Steps whose branch may go unnamed when it is the one checked out and not a
 // default branch: the user's "push it" or "ship it" means that one.
 const IMPLICIT: ReadonlySet<OfferStep> = new Set(['push', 'force-push', 'push-pr']);
@@ -237,6 +257,16 @@ function quotedAt(text: string, quote: string): number {
     if (opens && closes) return i;
   }
   return -1;
+}
+
+// A stop word before the quote in its sentence: "don't merge 446" quoted as
+// "merge 446".
+function stopBefore(text: string, quote: string): string | null {
+  const at = quotedAt(text, quote);
+  if (at === -1) return null;
+  const before = text.slice(0, at);
+  const ends = [...before.matchAll(/[.!?;](?=\s)/g)];
+  return stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
 }
 
 export type Said = { text: string; before: string };
@@ -269,26 +299,34 @@ export function actOnRefusal(
   if (stop !== null) {
     return `the quote holds "${stop}"; if the user is stopping, call act_on with cancel, and otherwise quote only the words that ask for the step`;
   }
+  const negated = stopBefore(normal(said.text), q);
+  if (negated !== null) {
+    return `"${negated}" comes before the quote in the same sentence, so it may be what the user is not asking for; ask them`;
+  }
+  // The question answers only what the quote leaves unnamed.
   const question = questionOf(said.before);
+  const ownStep = ANY_STEP.some((w) => w.test(q));
+  const targets = targetsOf(o);
+  const ownTarget = TARGETISH.test(q) || targets.some((t) => t.pattern.test(q));
   const { words, hard } = STEP_WORDS[o.step];
-  const unsaid = words.filter(([, w]) => !w.test(q) && !w.test(question)).map(([label]) => label);
+  const unsaid = words
+    .filter(([, w]) => !w.test(q) && (ownStep || !w.test(question)))
+    .map(([label]) => label);
   if (unsaid.length > 0) {
-    const where = question === '' ? 'the quote' : 'the quote or the question it answered';
+    const where =
+      ownStep || question === '' ? 'the quote' : 'the quote or the question it answered';
     return hard
       ? `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"`
       : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")`;
   }
-  const targets = targetsOf(o);
-  const inQuote = targets.filter((t) => t.pattern.test(q));
-  if (inQuote.length > 0 && inQuote.length < targets.length) {
-    const missing = targets.filter((t) => !inQuote.includes(t)).map((t) => t.text);
-    return `the quote names some of what the step does and not ${missing.join(', ')}; act on each separately, quoting what names it`;
+  if (ownTarget) {
+    const missing = targets.filter((t) => !t.pattern.test(q)).map((t) => t.text);
+    if (missing.length > 0) {
+      return `the quote does not name ${missing.join(', ')}; act on what it names, quoting the words that name each`;
+    }
+    return null;
   }
-  if (
-    inQuote.length === 0 &&
-    targets.length > 0 &&
-    !targets.every((t) => t.pattern.test(question))
-  ) {
+  if (targets.length > 0 && !targets.every((t) => t.pattern.test(question))) {
     if (!IMPLICIT.has(o.step) || !('branch' in o)) {
       return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one`;
     }

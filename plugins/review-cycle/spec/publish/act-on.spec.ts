@@ -172,6 +172,51 @@ describe('actOnRefusal refuses', () => {
   });
 });
 
+describe('a stop word before the quote', () => {
+  test('in its sentence refuses', () => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', "don't merge 446")).toContain(
+      'comes before the quote',
+    );
+  });
+  test('in an earlier sentence does not', () => {
+    const text = "wait, don't merge yet. approve 447 though";
+    expect(refusal({ step: 'approve', pulls: ['447'] }, 'approve 447', text)).toBeNull();
+  });
+});
+
+describe('the answered question fills in only what the quote leaves unnamed', () => {
+  test('a quote naming another pull request is not the one asked about', () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge 447', 'merge 447', 'Merge #446?');
+    expect(r).toContain('#446');
+  });
+  test("a quote naming another step does not take the question's", () => {
+    const before = 'Push `fix/x` to `origin`?';
+    const r = refusal({ step: 'push', branch: 'fix/x' }, 'merge 446', 'merge 446', before);
+    expect(r).toContain('asks for push');
+  });
+  test('a quote naming its step takes its target from the question', () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge it', 'merge it', 'Merge #446?');
+    expect(r).toBeNull();
+  });
+});
+
+describe("another repository's pull request", () => {
+  const other = { step: 'merge', pulls: ['other/x#446'] };
+  test.each(['merge other/x#446', 'merge x#446', 'merge https://github.com/other/x/pull/446'])(
+    'is named by %j',
+    (quote) => {
+      expect(refusal(other, quote, quote)).toBeNull();
+    },
+  );
+  test('is not named by its number alone', () => {
+    expect(refusal(other, 'merge 446', 'merge 446')).toContain('other/x#446');
+  });
+  test("this repository's is not named by another's", () => {
+    const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge other/x#446', 'merge other/x#446');
+    expect(r).toContain('#446');
+  });
+});
+
 describe('stopWordIn', () => {
   test.each([
     'wait',

@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'vitest';
 
 import type { GhAction } from '../../hooks/base/github';
-import { grantFor, refsFor } from '../../hooks/publish/act-on';
+import { grantFor, refsFor, targetsFor } from '../../hooks/publish/act-on';
 import { NO_GRANT } from '../../hooks/publish/consent';
 import { offerOf } from '../../hooks/publish/offers';
 import {
   fits,
   isSpent,
   isStandingGrant,
+  mergedPull,
+  releases,
   spent,
   type StandingGrant,
 } from '../../hooks/publish/standing';
@@ -21,31 +23,53 @@ const standing = (input: object): StandingGrant => {
     step: c.offer.step,
     grant: grantFor(c.offer),
     refs: refsFor(c.offer),
+    targets: targetsFor(c.offer),
     quote: 'q',
     at: 1,
+    message: 1,
+    held: false,
   };
 };
 
-const merge: GhAction = { kind: 'merge', admin: false, auto: false, lookup: ['446'] };
+const mergeOf = (...lookup: string[]): GhAction => ({
+  kind: 'merge',
+  admin: false,
+  auto: false,
+  lookup,
+});
+const merge = mergeOf('446');
 const pr: GhAction = { kind: 'pr' };
 const pushTo = (branch: string): GhAction => ({ kind: 'push', ref: { branch, repo: null } });
+const updates = (...refs: string[]) => ({ git: refs.map((ref) => ({ ref, deletes: false })) });
+const deletes = (ref: string) => ({ git: [{ ref, deletes: true }] });
 
 describe('fits', () => {
   test('a push only to the refs it names', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });
-    expect(fits(s, { git: ['refs/heads/fix/x'] })).toBe(true);
-    expect(fits(s, { git: ['refs/heads/fix/y'] })).toBe(false);
-    expect(fits(s, { git: ['refs/heads/fix/x', 'refs/tags/v1'] })).toBe(false);
-    expect(fits(s, { git: [] })).toBe(false);
+    expect(fits(s, updates('refs/heads/fix/x'))).toBe(true);
+    expect(fits(s, updates('refs/heads/fix/y'))).toBe(false);
+    expect(fits(s, updates('refs/heads/fix/x', 'refs/tags/v1'))).toBe(false);
+    expect(fits(s, updates())).toBe(false);
+  });
+  test('a delete only by a delete grant, and an update never by one', () => {
+    const push = standing({ step: 'push', branch: 'fix/x' });
+    const del = standing({ step: 'delete', branch: 'fix/x' });
+    expect(fits(push, deletes('refs/heads/fix/x'))).toBe(false);
+    expect(fits(del, deletes('refs/heads/fix/x'))).toBe(true);
+    expect(fits(del, updates('refs/heads/fix/x'))).toBe(false);
+  });
+  test('a held grant fits nothing', () => {
+    const s = { ...standing({ step: 'merge', pulls: ['446'] }), held: true };
+    expect(fits(s, { gh: [merge] })).toBe(false);
   });
   test('a release by version fits the push of its tag', () => {
     const s = standing({ step: 'release', versions: ['v1'] });
-    expect(fits(s, { git: ['refs/tags/v1'] })).toBe(true);
+    expect(fits(s, updates('refs/tags/v1'))).toBe(true);
     expect(fits(s, { gh: [{ kind: 'release', tag: 'v1' }] })).toBe(true);
   });
   test('a gh-stack push fits no git push', () => {
     const s = standing({ step: 'stack-push' });
-    expect(fits(s, { git: ['refs/heads/fix/x'] })).toBe(false);
+    expect(fits(s, updates('refs/heads/fix/x'))).toBe(false);
     const stack: GhAction = { kind: 'stack', step: 'push', where: { remote: null } };
     expect(fits(s, { gh: [stack] })).toBe(true);
   });
@@ -64,32 +88,78 @@ describe('fits', () => {
   });
 });
 
+describe('mergedPull', () => {
+  test.each([
+    [['446'], null, '446'],
+    [['446', '--repo', 'o/r'], 'o/r', '446'],
+    [['446', '--repo', 'Other/X'], 'o/r', 'other/x#446'],
+    [['https://github.com/other/x/pull/446'], 'o/r', 'other/x#446'],
+    [['fix/x'], 'o/r', null],
+  ])('%j in %s is %s', (lookup, here, pull) => {
+    expect(mergedPull(lookup, here)).toBe(pull);
+  });
+  test('a merge it cannot name is none', () => {
+    expect(mergedPull({ cannot: 'unnamed' }, 'o/r')).toBeNull();
+  });
+});
+
 describe('spent', () => {
+  test('a merge of several loses only the one that merged', () => {
+    const s = standing({ step: 'merge', pulls: ['377', '378'] });
+    const one = spent(s, { gh: [mergeOf('377')] });
+    expect(one.grant).toMatchObject({ merge: true, mergeNamed: ['378'] });
+    expect(isSpent(spent(one, { gh: [mergeOf('378')] }).grant)).toBe(true);
+  });
+  test("a merge of another repository's pull request spends no grant for this one's", () => {
+    const s = standing({ step: 'merge', pulls: ['446'] });
+    const other = spent(s, { gh: [mergeOf('446', '--repo', 'other/x')], here: 'o/r' });
+    expect(other.grant).toEqual(s.grant);
+    const here = spent(s, { gh: [mergeOf('446', '--repo', 'o/r')], here: 'o/r' });
+    expect(isSpent(here.grant)).toBe(true);
+  });
+  test('a merge its words do not name spends only the grant it was judged by', () => {
+    const s = standing({ step: 'merge', pulls: ['446'] });
+    expect(spent(s, { gh: [mergeOf('fix/x')] }).grant).toEqual(s.grant);
+    expect(isSpent(spent(s, { gh: [mergeOf('fix/x')] }, true).grant)).toBe(true);
+  });
   test('a push is spent by the push it covered, and a pull request by its own step', () => {
     const s = standing({ step: 'push-pr', branch: 'fix/x' });
-    const pushed = spent(s.grant, { git: ['refs/heads/fix/x'] });
-    expect(pushed).toMatchObject({ push: 'none', pushNamed: [], pr: true });
-    expect(isSpent(pushed)).toBe(false);
-    expect(isSpent(spent(pushed, { gh: [pr] }))).toBe(true);
+    const pushed = spent(s, updates('refs/heads/fix/x'));
+    expect(pushed.grant).toMatchObject({ push: 'none', pushNamed: [], pr: true });
+    expect(isSpent(pushed.grant)).toBe(false);
+    expect(isSpent(spent(pushed, { gh: [pr] }).grant)).toBe(true);
   });
-  test('a release keeps its release once its tag is pushed', () => {
-    const s = standing({ step: 'release', versions: ['v1'] });
-    const tagged = spent(s.grant, { git: ['refs/tags/v1'] });
-    expect(tagged).toMatchObject({ release: true, releaseNamed: ['v1'], push: 'none' });
-    expect(isSpent(spent(tagged, { gh: [{ kind: 'release', tag: 'v1' }] }))).toBe(true);
+  test('a release of several keeps each version until it is released', () => {
+    const s = standing({ step: 'release', versions: ['v1', 'v2'] });
+    const tagged = spent(s, updates('refs/tags/v1'));
+    expect(tagged.grant).toMatchObject({ push: 'push', pushNamed: ['tag:v2'] });
+    expect(tagged.refs).toEqual(['refs/tags/v2']);
+    const released = spent(tagged, { gh: [{ kind: 'release', tag: 'v1' }] });
+    expect(released.grant).toMatchObject({ release: true, releaseNamed: ['v2'] });
   });
   test('the merge that is a release spends both', () => {
     const s = standing({ step: 'merge-release', pulls: ['130'] });
-    expect(isSpent(spent(s.grant, { gh: [merge] }))).toBe(true);
+    expect(isSpent(spent(s, { gh: [mergeOf('130')] }).grant)).toBe(true);
   });
   test('a reply stands through the replies it covers', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });
-    expect(spent(s.grant, { gh: [{ kind: 'comment', thread: 'reply' }] })).toEqual(s.grant);
+    expect(spent(s, { gh: [{ kind: 'comment', thread: 'reply' }] })).toEqual(s);
   });
   test('a gh-stack submit spends its push and its pull requests', () => {
     const s = standing({ step: 'stack-submit' });
     const submit: GhAction = { kind: 'stack', step: 'submit', where: { remote: null } };
-    expect(isSpent(spent(s.grant, { gh: [submit] }))).toBe(true);
+    expect(isSpent(spent(s, { gh: [submit] }).grant)).toBe(true);
+  });
+});
+
+describe('releases', () => {
+  const held = { ...standing({ step: 'merge', pulls: ['446'] }), held: true };
+  test('a grant of the same step naming its targets', () => {
+    expect(releases(standing({ step: 'merge', pulls: ['446', '447'] }), held)).toBe(true);
+  });
+  test('not a grant of another step, or of other targets', () => {
+    expect(releases(standing({ step: 'approve', pulls: ['446'] }), held)).toBe(false);
+    expect(releases(standing({ step: 'merge', pulls: ['447'] }), held)).toBe(false);
   });
 });
 
@@ -109,5 +179,6 @@ describe('isStandingGrant', () => {
     expect(isStandingGrant({ ...s, record: 1 })).toBe(false);
     expect(isStandingGrant({ ...s, quote: null })).toBe(false);
     expect(isStandingGrant({ ...s, id: undefined })).toBe(false);
+    expect(isStandingGrant({ ...s, held: 'no' })).toBe(false);
   });
 });

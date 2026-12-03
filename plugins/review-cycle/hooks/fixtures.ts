@@ -73,12 +73,16 @@ export type World = {
   statuses?: (string | undefined)[];
   // Every tool the plugin registered, by short name.
   registered?: string[];
+  // Each registered tool's description, by short name.
+  descriptions?: Record<string, string>;
   // Makes registering this tool fail.
   registerFails?: string;
   // Each armed clock.after: its wait in ms, and what fires it.
   timers?: { ms: number; fire: () => void }[];
   // What $.clock.now answers; NOW unless a test moves it.
   now?: number;
+  // Makes $.clock.now reject.
+  clockFails?: boolean;
   // Environment variables beyond SHELL and HOME.
   env?: Record<string, string>;
   // What $.settings.read answers, by source; 'throw' makes that read reject.
@@ -326,9 +330,10 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     const path = typeof e === 'string' ? e : (e.path ?? '');
     return { value: w.files?.[path] !== undefined };
   });
-  on('tool.register', ($: unknown, e: { name: string }) => {
+  on('tool.register', ($: unknown, e: { name: string; description?: string }) => {
     if (e.name === w.registerFails) return { deny: 'registry closed' };
     (w.registered ??= []).push(e.name);
+    (w.descriptions ??= {})[e.name] = e.description ?? '';
     return { value: { tool: `mcp__review-cycle__${e.name}` } };
   });
   on('fs.stat', ($: unknown, e: { path?: string } | string) => {
@@ -381,7 +386,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     },
   );
   on('agent.list', () => ({ value: w.agents ?? [] }));
-  on('clock.now', () => ({ value: w.now ?? NOW }));
+  on('clock.now', () => (w.clockFails ? { deny: 'the clock broke' } : { value: w.now ?? NOW }));
   on(
     'clock.after',
     ($: unknown, e: { ms: number }) =>
@@ -593,26 +598,17 @@ export function keptRecord(over: Record<string, unknown>) {
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-2' } as const;
+const KEPT_SHAPES = { gate: 'gate-18', publish: 'publish-3' } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.
 export function keptHalves(record: any): { gate: unknown; publish: unknown } {
   if (typeof record !== 'object' || record === null) return { gate: record, publish: record };
-  const {
-    message,
-    messages,
-    lastAnswer,
-    mandate,
-    pushed,
-    grants = [],
-    suspended = false,
-    ...review
-  } = record;
+  const { message, messages, lastAnswer, mandate, pushed, grants = [], ...review } = record;
   const { grant, ...turn } = message ?? {};
   return {
     gate: { ...review, turn: message === undefined ? undefined : turn },
-    publish: { grant, messages, lastAnswer, mandate, pushed, grants, suspended },
+    publish: { grant, messages, lastAnswer, mandate, pushed, grants },
   };
 }
 

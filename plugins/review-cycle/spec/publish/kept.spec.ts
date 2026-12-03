@@ -29,11 +29,13 @@ function source() {
         step: 'merge' as const,
         grant: { ...NO_GRANT, merge: true, mergeNamed: ['446'] },
         refs: [],
+        targets: ['446'],
         quote: 'merge 446',
         at: 1,
+        message: 2,
+        held: true,
       },
     ],
-    suspended: true,
   };
 }
 
@@ -46,7 +48,7 @@ describe('keptPublishOf', () => {
     const k = keptPublishOf(s);
     expect(k.grant).toBe(s.answer.grant);
     expect(Object.keys(k).toSorted()).toEqual(
-      ['grant', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed', 'suspended'].toSorted(),
+      ['grant', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
     );
   });
 
@@ -58,7 +60,6 @@ describe('keptPublishOf', () => {
       mandate: s.mandate,
       pushed: s.pushed,
       grants: s.grants,
-      suspended: true,
     });
   });
 
@@ -80,7 +81,7 @@ describe('restoredPublishOf', () => {
     const k = { ...keptPublishOf(source()), gateOn: false, stopBefore: 'never stop' };
     expect(isKeptPublish(k)).toBe(true);
     expect(Object.keys(restoredPublishOf(k)).toSorted()).toEqual(
-      ['answer', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed', 'suspended'].toSorted(),
+      ['answer', 'grants', 'lastAnswer', 'mandate', 'messages', 'pushed'].toSorted(),
     );
   });
 
@@ -118,7 +119,9 @@ describe('isKeptPublish', () => {
     ['a standing grant whose grant is missing a field', (k) => delete k.grants[0].grant.pr],
     ['a standing grant without its refs', (k) => delete k.grants[0].refs],
     ['a standing grant with a time that is a string', (k) => (k.grants[0].at = '1')],
-    ['a suspension that is a string', (k) => (k.suspended = 'yes')],
+    ['a standing grant held as a string', (k) => (k.grants[0].held = 'yes')],
+    ['a standing grant without its targets', (k) => delete k.grants[0].targets],
+    ['a standing grant without its message', (k) => delete k.grants[0].message],
   ];
 
   test.each(broken)('refuses %s', (_, mutate) => {
@@ -153,7 +156,6 @@ describe('offKeptPublish', () => {
       mandate: null,
       messages: 3,
       grants: [],
-      suspended: false,
     });
     expect(isKeptPublish(roundTrip(off))).toBe(true);
   });

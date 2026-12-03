@@ -15,10 +15,11 @@ import { publishState, type PublishState } from './state';
 // KeptPublish or what a kept grant allows changes, so a reload into new code
 // starts fresh.
 const publish = atom({ plugin: 'review-cycle', key: 'publish' } as const, null, {
-  shape: 'publish-2',
+  shape: 'publish-3',
 });
 let keptText = '';
 let isKeepFailing = false;
+export const keepFailing = (): boolean => isKeepFailing;
 // Nothing is kept until what a reload left has been taken back, so an early
 // save cannot overwrite it.
 let isRecalled = false;
@@ -60,7 +61,7 @@ async function write($: $): Promise<void> {
   } catch (error) {
     if (!isKeepFailing) {
       $.ui.toast(
-        `review-cycle could not keep the user's latest grant for a reload, so one would bring back an earlier message's grant: ${error instanceof Error ? error.message : String(error)}`,
+        `review-cycle could not keep the user's grants for a reload, so one would bring back an earlier message's grant, or a standing grant whose step already ran: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     isKeepFailing = true;
