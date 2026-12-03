@@ -191,6 +191,13 @@ describe('the reply tools', () => {
     expect(ran(await bash($, 'gh pr comment 109 --body "@pullfrog review"'))).toBe(true);
     const again = await bash($, 'gh pr comment 109 --body more');
     expect(denied(again, 'the user has not asked for a comment on GitHub')).toBe(true);
+    const regrant = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'comment',
+      pulls: ['109'],
+      quote,
+    });
+    expect(JSON.stringify(regrant)).toContain('it covers only replies on review threads');
     expect(await replied($, { replies: [FIXED] })).toContain('"outcome":"replied"');
     expect(posts(w)).toBe(1);
   });
