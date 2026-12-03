@@ -667,7 +667,10 @@ const QUESTION_STEPS: [RegExp, (m: RegExpExecArray) => Record<string, unknown>][
   [/^Release (`.+)\?$/, (m) => ({ step: 'release', versions: ticks(m[1] ?? '') })],
   [/^Release (.+)\?$/, (m) => ({ step: 'release', pulls: pullsIn(m[1] ?? '') })],
   [/^Approve (.+)\?$/, (m) => ({ step: 'approve', pulls: pullsIn(m[1] ?? '') })],
-  [/^Reply to the review on (.+)\?$/, (m) => ({ step: 'comment', pulls: pullsIn(m[1] ?? '') })],
+  [
+    /^(?:Reply to the review on|Comment on) (.+)\?$/,
+    (m) => ({ step: 'comment', pulls: pullsIn(m[1] ?? '') }),
+  ],
   [
     /^Push `([^`]+)` to `([^`]+)` and open a pull request\?$/,
     (m) => ({ step: 'push-pr', branch: m[1], remote: m[2] }),

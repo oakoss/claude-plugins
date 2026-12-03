@@ -102,6 +102,7 @@ export function permitted(granted: Grant, ladder: Ladder): Allowed {
   return {
     push: covers(granted, 'push') || free('push'),
     pr: granted.pr || free('pr'),
+    comment: granted.comment || free('comment'),
     merge: granted.merge || free('merge'),
     approve: granted.approve || free('approve'),
     release: granted.release || free('release'),
@@ -456,13 +457,30 @@ function askComment(shown: string): string {
   return `show the user what the replies would say, then ${askThem({ step: 'comment', pull: '116' }, shown)}`;
 }
 
+// The pull request or issue a comment lands on, as act_on names it: by its
+// number here, with its repository elsewhere; null when the gate cannot tell.
+async function commentedOn(
+  lookups: GhLookups,
+  lookup: readonly string[] | Unlookable | undefined,
+): Promise<string | null> {
+  if (lookup === undefined || 'cannot' in lookup) return null;
+  const named = mergedPull(lookup, null);
+  if (named !== null && !named.includes('#')) return named;
+  if (named !== null) {
+    const home = await homeOf(lookups);
+    return pullKey(named, home?.repo);
+  }
+  const t = await targetOf(lookups, lookup);
+  if ('asks' in t) return null;
+  return t.home ? t.number : `${t.repo}#${t.number}`;
+}
+
 // `notes` tell the agent what ran unchecked.
 export type GhVerdict = { deny: string } | { ran: Unasked[]; notes?: readonly string[] };
 
 // What the GitHub writes in a call may run, or the refusal of the first one
-// that may not. A comment is off the ladder: it needs the user's request. A
-// requested pull request lets no push through GitHub's API, which no review
-// covers.
+// that may not. A requested pull request lets no push through GitHub's API,
+// which no review covers.
 export async function judgeGh(
   shown: string,
   actions: readonly GhAction[],
@@ -510,8 +528,22 @@ export async function judgeGh(
         };
       }
       case 'comment': {
-        // A top-level comment beside a thread action still needs its own comment grant.
-        if (!granted.comment && !isCore(ladder)) return refuse('comment', null, threadsOf(actions));
+        // A reply on a review thread follows prUpdates, which only the reply tool reads.
+        if (action.thread !== undefined) {
+          if (!granted.comment && !isCore(ladder)) {
+            return refuse('comment', null, threadsOf(actions));
+          }
+          break;
+        }
+        if (!may.comment) {
+          const pull = await commentedOn(lookups, action.lookup);
+          const ask =
+            pull === null
+              ? askThem({ step: 'comment', pull: '116' }, shown)
+              : askFor({ step: 'comment', pull }, shown);
+          return { deny: `${notAsked('comment', ladder)}, so nothing ran. To go ahead, ${ask}` };
+        }
+        if (!granted.comment) ran.push({ step: 'comment', ladder });
         break;
       }
       case 'approve': {

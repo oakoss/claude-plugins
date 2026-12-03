@@ -186,17 +186,37 @@ describe('GitHub writes on the ladder', () => {
     }
   });
 
-  test('a comment needs the request whatever the rung', async () => {
-    const r = await judge([{ kind: 'comment' }], world('release'));
-    expect(r).toMatchObject({
-      deny: expect.stringContaining('whether to reply to the review on #116'),
+  test('a comment runs below the rung a pull request does, and asks at it', async () => {
+    const comment: GhAction = { kind: 'comment', lookup: ['446'] };
+    expect(await judge([comment], world('merge'))).toMatchObject({
+      ran: [{ step: 'comment' }],
     });
+    const r = await judge([comment], world('open PR'));
+    expect(r).toMatchObject({ deny: expect.stringContaining('whether to comment on #446') });
+    expect(r).toMatchObject({
+      deny: expect.stringContaining('{"step":"comment","pulls":["446"]}'),
+    });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('116') });
+    expect(await judge([comment], world('push'), grant({ comment: true }))).toEqual({
+      ran: [],
+    });
+  });
+  test("a comment elsewhere is named with its repository, and an unnamed one by GitHub's answer", async () => {
+    const elsewhere = await judge(
+      [{ kind: 'comment', lookup: ['446', '--repo', 'other/x'] }],
+      world('push'),
+    );
+    expect(elsewhere).toMatchObject({
+      deny: expect.stringContaining('{"step":"comment","pulls":["other/x#446"]}'),
+    });
+    const unnamed = await judge([{ kind: 'comment', lookup: [] }], world('push'));
+    expect(unnamed).toMatchObject({ deny: expect.stringContaining('"pulls":["1"]') });
+  });
+  test('a reply on a review thread still needs the request whatever the rung', async () => {
+    const r = await judge([{ kind: 'comment', thread: 'resolve' }], world('release'));
     expect(r).toMatchObject({ deny: expect.stringContaining(ASKS_COMMENT) });
     expect(r).toMatchObject({
       deny: expect.stringContaining('show the user what the replies would say'),
-    });
-    expect(await judge([{ kind: 'comment' }], world('push'), grant({ comment: true }))).toEqual({
-      ran: [],
     });
   });
 });
@@ -828,8 +848,10 @@ describe('a merge', () => {
 });
 
 test('one write that may not run refuses the whole call', async () => {
-  const r = await judge([{ kind: 'pr' }, { kind: 'comment' }], world('release'));
-  expect(r).toMatchObject({ deny: expect.stringContaining('a comment on GitHub') });
+  const r = await judge([{ kind: 'pr' }, { kind: 'comment' }], world('open PR'));
+  expect(r).toMatchObject({ deny: expect.stringContaining('a pull request') });
+  const late = await judge([{ kind: 'pr' }, { kind: 'release', tag: 'v1' }], world('release'));
+  expect(late).toMatchObject({ deny: expect.stringContaining('a release') });
 });
 
 const stack = (step: 'push' | 'sync' | 'submit' | 'link'): GhAction => ({

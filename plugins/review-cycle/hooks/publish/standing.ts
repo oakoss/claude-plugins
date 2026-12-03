@@ -215,8 +215,8 @@ function lessReleased(s: StandingGrant, tag: string | null): StandingGrant {
 }
 
 // What is left of a standing grant once a command it fits has run: each
-// target that ran goes, and a step with none left goes. A reply is several
-// calls, so a grant to reply stands until it is taken back. `judged`: this
+// target that ran goes, and a step with none left goes. A reply on a review
+// thread is several calls, so a grant stands through them. `judged`: this
 // grant is the one that let the command through.
 export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant {
   if ('git' in use)
@@ -264,7 +264,13 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         };
         break;
       }
-      case 'comment':
+      // A top-level comment posts once; replies on threads keep their grant.
+      case 'comment': {
+        if (a.thread === undefined && onTarget(left, a.lookup, use)) {
+          left = { ...left, grant: without(g, { comment: false }) };
+        }
+        break;
+      }
       case 'unread': {
         break;
       }

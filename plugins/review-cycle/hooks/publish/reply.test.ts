@@ -160,6 +160,11 @@ describe('the reply tools', () => {
     expect([posts(w), resolves(w)]).toEqual([1, 0]);
     // Asked for, it is no unasked reply.
     expect(w.logs?.join('\n') ?? '').not.toContain('without asking');
+    // A reply grant stands through the replies after it, unlike a top-level comment.
+    for (const body of ['Also fixed in a5f6f70.', 'And the docs, in a5f6f70.']) {
+      expect(await replied($, { replies: [{ ...FIXED, body }] })).toContain('"outcome":"replied"');
+    }
+    expect(posts(w)).toBe(3);
   });
 
   test('push and reply posts unasked on a bot thread of your own pull request, without resolving, and says so', async ($, on) => {

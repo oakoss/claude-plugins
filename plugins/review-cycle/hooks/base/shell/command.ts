@@ -1496,7 +1496,10 @@ function ghAt(
         : { kind: 'push', ref: { head: lookup } };
     }
   }
-  if (group === 'issue' && verb === 'comment') return { kind: 'comment' };
+  // An issue shares its number space with pull requests, so a grant names either alike.
+  if (group === 'issue' && verb === 'comment') {
+    return { kind: 'comment', lookup: lookupOf(rest, seen.repo, context, REVIEW_VALUE) };
+  }
   if (group === 'release' && RELEASE_WRITES.has(verb)) {
     const tag = fed ? null : releaseTagOf(before, rest);
     const cleans = rest.some((w) => /^--cleanup-tag(=|$)/.test(w.text));

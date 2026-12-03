@@ -1,0 +1,27 @@
+---
+review-cycle: minor
+---
+
+A comment on GitHub now follows your Stop before setting instead of
+always asking. That covers `gh pr comment`, `gh issue comment`, a
+`gh pr review` that does not approve, and the REST, GraphQL and GitHub
+MCP paths that comment. A comment sits on the same rung as opening a
+pull request: with Stop before at `merge` or `release` it runs without
+asking, and the agent is told it ran unasked as for a push. At `push` or
+`open PR` it still needs your request. Asking for Pullfrog's review in a
+comment, for example, no longer stops when your setting lets pull
+requests open.
+
+When a comment is refused, the step the agent is handed now names the
+pull request or issue it lands on ("comment on #446", or
+`other/x#446` for another repository) instead of the sample `#116`, and
+reads as a comment rather than a reply to a review. `gh issue comment`
+names its issue the same way, so a grant to comment there covers it.
+
+A grant to comment is now spent once its comment posts, as other steps
+are, so a second comment on that pull request asks again. A grant to
+reply on review threads still stands through its replies.
+
+Replies and resolves on review threads still follow `prUpdates` through
+the reply tool. A release, a force push, a remote delete, a push to the
+default branch, a tag push and `--admin` still ask whatever the setting.

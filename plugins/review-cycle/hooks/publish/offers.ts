@@ -68,7 +68,7 @@ export function phraseOffer(o: Offer): string {
       return `approve ${ref(o.pull)}`;
     }
     case 'comment': {
-      return `reply to the review on ${ref(o.pull)}`;
+      return `comment on ${ref(o.pull)}`;
     }
     case 'stack': {
       return o.upTo === undefined ? 'merge the stack' : `merge up to ${ref(o.upTo)}`;

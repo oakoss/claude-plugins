@@ -191,6 +191,11 @@ describe('spent', () => {
     const s = standing({ step: 'comment', pulls: ['5'] });
     expect(spent(s, { gh: [{ kind: 'comment', thread: 'reply' }] })).toEqual(s);
   });
+  test('a top-level comment spends the grant for the pull request it lands on', () => {
+    const s = standing({ step: 'comment', pulls: ['5'] });
+    expect(spent(s, { gh: [{ kind: 'comment', lookup: ['6'] }] })).toEqual(s);
+    expect(isSpent(spent(s, { gh: [{ kind: 'comment', lookup: ['5'] }] }).grant)).toBe(true);
+  });
   test('a gh-stack submit spends its push and its pull requests', () => {
     const s = standing({ step: 'stack-submit' });
     const submit: GhAction = { kind: 'stack', step: 'submit', where: { remote: null } };

@@ -16,10 +16,12 @@ export const STRICTEST: StopBefore = 'push';
 const RETIRED: Readonly<Record<string, StopBefore>> = { commit: 'push', 'never stop': 'release' };
 
 // The steps the gate judges, in rung order.
-export type Step = 'push' | 'pr' | 'merge' | 'approve' | 'release';
+export type Step = 'push' | 'pr' | 'comment' | 'merge' | 'approve' | 'release';
 const STEP_RUNG: Record<Step, StopBefore> = {
   push: 'push',
   pr: 'open PR',
+  // A comment is as public as the pull request it lands on, and as easy to take back.
+  comment: 'open PR',
   merge: 'merge',
   // An approval can be all a merge waits for.
   approve: 'merge',

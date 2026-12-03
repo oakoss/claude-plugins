@@ -2018,16 +2018,39 @@ describe('the stop-before setting', () => {
     expect(ran(r)).toBe(true);
     expect(has(contextOf(r), 'ran an approval without asking')).toBe(true);
   });
-  test('a comment always asks unless the review is addressed', async ($, on) => {
-    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+  test('a comment runs unasked below the rung a pull request does, with a note', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    for (const command of [
+      'gh pr comment 116 --body done',
+      'gh pr review 116 -c -b ok',
+      'gh issue comment 9 --body ok',
+    ]) {
+      const r = await bash($, command);
+      expect(ran(r)).toBe(true);
+      expect(has(contextOf(r), 'ran a comment on GitHub without asking')).toBe(true);
+    }
+  });
+  test('a comment at the rung is refused, naming the pull request it lands on', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const comment = await bash($, 'gh pr comment 116 --body done');
-    expect(denied(comment, 'a comment on GitHub')).toBe(true);
-    expect(denied(comment, 'call mcp__review-cycle__act_on')).toBe(true);
-    expect(denied(await bash($, 'gh pr review 116 -c -b ok'), 'a comment on GitHub')).toBe(true);
-    expect(denied(await bash($, 'gh issue comment 9 --body ok'), 'a comment on GitHub')).toBe(true);
-    await asked($, 'Reply to the review on #116?');
+    expect(denied(comment, 'the user has not asked for a comment on GitHub')).toBe(true);
+    expect(denied(comment, 'whether to comment on #116')).toBe(true);
+    expect(denied(comment, '{"step":"comment","pulls":["116"]}, then run')).toBe(true);
+    const issue = await bash($, 'gh issue comment 9 --body ok');
+    expect(denied(issue, '{"step":"comment","pulls":["9"]}, then run')).toBe(true);
+    await asked($, 'Comment on #116?');
     expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
+  });
+  test('the hard steps still ask past every rung', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
+    expect(denied(await bash($, 'gh release create v1 --notes x'), 'a release')).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 116 --admin'), '--admin')).toBe(true);
+    expect(denied(await bash($, 'git push --force origin fix/x'), 'force')).toBe(true);
+    expect(denied(await bash($, 'git push origin --delete old'), 'deletes')).toBe(true);
   });
   test('a gh alias is refused, asked for or not, and gh is never asked for its aliases', async ($, on) => {
     const w = fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
@@ -2427,12 +2450,10 @@ describe('the stop-before setting', () => {
     });
     expect(has(contextOf(r), 'ran an approval without asking')).toBe(true);
     const comment = { ...review, event: 'COMMENT' };
-    expect(
-      denied(await mcp($, 'mcp__github__pull_request_review_write', comment), 'a comment'),
-    ).toBe(true);
-    expect(
-      denied(await mcp($, 'mcp__github__add_issue_comment', { issue_number: 9 }), 'a comment'),
-    ).toBe(true);
+    const reviewed = await mcp($, 'mcp__github__pull_request_review_write', comment);
+    expect(has(contextOf(reviewed), 'ran a comment on GitHub without asking')).toBe(true);
+    const issue = await mcp($, 'mcp__github__add_issue_comment', { issue_number: 9 });
+    expect(has(contextOf(issue), 'ran a comment on GitHub without asking')).toBe(true);
   });
   test("updating a pull request's branch asks when its head is the default branch", async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('main') });
