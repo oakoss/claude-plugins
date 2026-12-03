@@ -21,7 +21,7 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
   );
   expect(six).toContain('Record `iteration N: <ownWork.counted>`.');
   expect(six).toContain(
-    'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches.',
+    'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 makes the structural fix instead of more patches.',
   );
   // Without the tool, the rule still holds by hand.
   expect(six).toContain(

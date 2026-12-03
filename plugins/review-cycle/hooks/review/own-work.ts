@@ -60,7 +60,7 @@ export function ownWorkOf(cited: readonly Cited[], ranges: Ranges, confirmation:
     counted,
     hold,
     next: hold
-      ? "apply none of this round's fixes: hold every finding, one showing a fix is wrong included, as at the ceiling, and offer the structural fix or a cut (Phase 10)"
+      ? "apply none of this round's fixes: hold every finding, one showing a fix is wrong included, as at the ceiling, and make the structural fix in this branch (Phase 10)"
       : 'apply the fixes Phase 6’s bar admits',
   };
 }
