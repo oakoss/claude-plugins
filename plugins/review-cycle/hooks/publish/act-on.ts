@@ -279,23 +279,28 @@ const REQUESTING = /^(?:(?:can|could|will|would) you|please)(?![\w'])/i;
 // A sentence ends at a newline or at its closing marks, quotes and brackets after them included.
 const BOUNDARY = String.raw`\n|[.!?;]+["'”)\]]*(?=\s|$)`;
 
-// Whether the quote stands in a question at every place it stands. A question
-// requests only as "can you …?" or "please …?", or when it is the quote alone
-// opening on its step ("merge 446?").
+// Whether a sentence the quote reaches is a question that does not request. A
+// question requests only as "can you …?" or "please …?", or when it is the
+// quote's own words opening on a step ("merge 446?"). A newline inside the
+// quote does not end a sentence; a mark inside it does.
 function inQuestion(text: string, quote: string, at: number): boolean {
-  const before = [...text.slice(0, at).matchAll(new RegExp(BOUNDARY, 'g'))].at(-1);
-  const start = before === undefined ? 0 : before.index + before[0].length;
   const words = quote.replace(/[.!?;]+["'”)\]]*$/, '');
+  const ends = at + words.length;
+  const before = [...text.slice(0, at).matchAll(new RegExp(BOUNDARY, 'g'))].at(-1);
+  let start = before === undefined ? 0 : before.index + before[0].length;
   const after = new RegExp(BOUNDARY, 'g');
   after.lastIndex = at;
-  // A newline inside the quote does not end its sentence; a mark inside it does.
-  let end = after.exec(text);
-  while (end?.[0] === '\n' && end.index < at + words.length) end = after.exec(text);
-  if (end === null || !end[0].includes('?')) return false;
-  const sentence = text.slice(start, end.index).replaceAll('\n', ' ').trim();
-  if (REQUESTING.test(sentence)) return false;
-  const alone = sentence === words;
-  return !(alone && ANY_STEP.some((w) => w.exec(quote)?.index === 0));
+  for (let end = after.exec(text); end !== null; end = after.exec(text)) {
+    if (end[0] === '\n' && end.index < ends) continue;
+    const sentence = text.slice(start, end.index).replaceAll('\n', ' ').trim();
+    const requests =
+      REQUESTING.test(sentence) ||
+      (words.includes(sentence) && ANY_STEP.some((w) => w.exec(sentence)?.index === 0));
+    if (end[0].includes('?') && !requests) return true;
+    if (end.index >= ends) return false;
+    start = end.index + end[0].length;
+  }
+  return false;
 }
 
 // The quote is found with newlines read as spaces, so one that spans a line

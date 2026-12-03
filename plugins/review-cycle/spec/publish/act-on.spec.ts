@@ -213,6 +213,8 @@ describe('actOnRefusal refuses', () => {
     [MERGE, 'merge 446', 'should we merge\n446?'],
     [MERGE, 'merge 446', 'should we merge \n 446?'],
     [MERGE, 'should we merge 446? yes', 'should we merge 446? yes'],
+    [MERGE, 'ok. should we merge 446?', 'ok. should we merge 446?'],
+    [MERGE, 'thanks! should we merge 446', 'thanks! should we merge 446?'],
   ])('a question that asks, not requests: %j from %j', (input, quote, text) => {
     expect(refusal(input, quote, text)).toBe(
       'that is a question, not a request: answer it, then ask',
@@ -228,6 +230,9 @@ describe('actOnRefusal refuses', () => {
     [MERGE, 'merge 446', 'ok merge 446. right?'],
     [MERGE, 'merge 446', 'what a week. merge 446'],
     [MERGE, 'merge 446', 'Should we merge 446? Actually yes, merge 446.'],
+    [MERGE, 'ok. merge 446?', 'ok. merge 446?'],
+    [MERGE, 'merge 446', 'could you\nmerge 446?'],
+    [MERGE, 'merge 446', 'merge 446\nwhat about the logs?'],
   ])('a request, though put as a question, grants: %j from %j', (input, quote, text) => {
     expect(refusal(input, quote, text)).toBeNull();
   });
