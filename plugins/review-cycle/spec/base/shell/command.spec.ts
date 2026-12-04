@@ -117,6 +117,17 @@ describe('passes commands that do not commit or push', () => {
     'cp a.json a.bak && git stash push -q -- a.json && git merge -q --ff-only main && git stash pop -q',
     'git -C $DIR config --get user.email',
     'H=plugins/review-cycle && ls $H',
+    'git branch fix/git-fast-import',
+    'git switch -c docs/git-send-pack',
+    'git restore docs/git-filter-branch.md',
+    'git tag -a v1 -m "replace git fast-import"',
+    "eval 'git -c alias.st=status st'",
+    "eval 'git -c alias.mb=merge-base mb a b'",
+    "grep -rl 'git filter-branch' docs | xargs sed -i s/a/b/",
+    "git log --grep='git fast-import' --format=%H | xargs -n1 git show --stat",
+    'echo alias.x=send-pack && xargs true </dev/null',
+    'git fetch origin',
+    'git submodule update --init',
   ];
   for (const c of none) {
     test(JSON.stringify(c), () => {
@@ -871,12 +882,36 @@ describe('refuses every other shape that commits or pushes', () => {
     'git merge --ff-only main && git commit -m x',
     'git merge --ff-only --squash main && git commit -m x',
     'x=$(git push) && git commit -m y',
+    "eval 'git send-pack ../r main'",
+    "eval 'git http-push https://x/ main'",
+    "eval 'git fast-import < s'",
+    "eval 'git filter-branch -f HEAD'",
+    "eval 'git subtree push --prefix d origin p'",
+    "eval 'git-send-pack ../r main'",
+    "echo 'git subtree push --prefix d origin p' | sh",
+    "eval 'git -c alias.ci=commit ci -m x'",
+    "bash -c 'git -c alias.p=push p origin main'",
+    "eval 'git -c alias.x=send-pack x ../r main'",
+    "echo 'git -c alias.ci=commit ci -m x' | bash",
+    "env -S 'git send-pack ../r main'",
+    `awk 'BEGIN { system("git send-pack ../r main") }'`,
+    "sed 's/x/git filter-branch -f HEAD/e' f",
+    'GIT_DIR=.git git send-pack ../r main',
+    'GIT_INDEX_FILE=i git filter-branch -f HEAD',
+    "git submodule foreach 'git send-pack ../r main'",
+    'git bisect run git send-pack ../r main',
+    "git difftool -x 'git send-pack origin'",
+    String.raw`printf '%s\n' 'git send-pack ../r main' | xargs -I {} sh -c '{}'`,
+    "git fetch --upload-pack='git send-pack ../r main; git upload-pack' ../r",
   ];
   for (const c of refuse) {
     test(JSON.stringify(c), () => {
       expect(classify(c).kind).toBe('refuse');
     });
   }
+  test("a pull's heredoc naming a refused command is data, not code it runs", () => {
+    expect(classify("git pull origin main <<'EOF'\nalias.x=send-pack\nEOF").kind).toBe('gated');
+  });
   test('a step refused for sharing a command names the git step it shared it with', () => {
     expect(classify('cp a b && git merge topic')).toEqual(
       expect.objectContaining({
