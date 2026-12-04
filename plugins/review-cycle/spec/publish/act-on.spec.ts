@@ -283,6 +283,59 @@ describe('a stop word', () => {
     const pull = /\d+/.exec(quote)?.[0] ?? '';
     expect(refusal({ step: 'merge', pulls: [pull] }, quote, text)).toBeNull();
   });
+  test.each([
+    ["don't merge 446", 'merge 446'],
+    ['no need to merge 446 anymore', 'merge 446'],
+    ['merge 446. no, do not merge 446', 'merge 446'],
+    ['please never merge 446', 'merge 446'],
+    ["I wouldn't merge 446 yet", 'merge 446'],
+    ["we can't just merge 446", 'merge 446'],
+    ["let's not\nmerge 446", 'merge 446'],
+    ['we cannot merge 446 yet', 'merge 446'],
+    ['we cant merge 446 yet', 'merge 446'],
+    ["don't actually merge 446", 'merge 446'],
+    ["I wouldn't merge 446 yet", "I wouldn't merge 446 yet"],
+    ["we can't merge 446", "we can't merge 446"],
+    ['never merge 446', 'never merge 446'],
+    ["let's not merge 446", "let's not merge 446"],
+    ['we cannot merge 446', 'we cannot merge 446'],
+    ['merge 447 but never merge 446', 'merge 447 but never merge 446'],
+    ['better not to merge 446', 'merge 446'],
+    ["we're not going to merge 446", 'merge 446'],
+    ["we won't be merging 446", 'merging 446'],
+  ])('a negation directly before the step refuses: %j quoted as %j', (text, quote) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toContain(
+      'comes just before the step',
+    );
+  });
+  test.each([
+    "it's not urgent, but merge 446",
+    'if CI is not red merge 446',
+    'not sure about 447 but merge 446',
+    "don't merge 447 yet but merge 446",
+    "- don't merge 447\n- merge 446",
+    "can't wait to merge 446",
+  ])('a negation further back does not: %j', (text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', text)).toBeNull();
+  });
+  test.each([
+    "we can't remove the flag yet, but merge 446",
+    "I won't answer that comment now; merge 446",
+  ])("a negation before another step's word does not: %j quoted whole", (text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, text, text)).toBeNull();
+  });
+  test.each([
+    "reply that we won't resolve it in 446",
+    'reply on 446 that we are not going to respond further',
+  ])("a negation in a reply's own text does not: %j", (text) => {
+    expect(refusal({ step: 'comment', pulls: ['446'] }, text, text)).toBeNull();
+  });
+  test("a negation before a reply's first word refuses", () => {
+    const text = "don't reply on 446";
+    expect(refusal({ step: 'comment', pulls: ['446'] }, 'reply on 446', text)).toContain(
+      'comes just before the step',
+    );
+  });
 });
 
 describe('the answered question fills in only what the quote leaves unnamed', () => {

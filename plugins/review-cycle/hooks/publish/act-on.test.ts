@@ -199,6 +199,12 @@ describe('act_on', () => {
     await say($, 'actually no need to merge 446');
     expect(await mergeRan($)).toBe(false);
   });
+  test('a negation just before the quote grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, "don't merge 446");
+    expect(await actOn($, MERGE_446)).toContain('comes just before the step');
+    expect(await mergeRan($)).toBe(false);
+  });
   test('a stop word outside the quote does not refuse it', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'lets merge 446 while we wait');

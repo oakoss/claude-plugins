@@ -62,6 +62,30 @@ const STOP = word(
   String.raw`wait|stop|don't|dont|do not|not yet|hold|cancel|abort|no(?! (?:problems?|worries|rush|doubt)(?![\w']))`,
 );
 
+// "don't merge 446", whether quoted whole or as "merge 446": a negation
+// directly before the step's word ("not going to merge"). A "wait" there, a
+// negation further back ("if CI is not red merge 446") or before another
+// step's word may be about something else.
+const NEGATED = new RegExp(
+  String.raw`(?<![\w'])(\w+n't|cannot|(?:do|ca|wo|should|would|could|must|does|did|is|are)nt|do not|not|never|no need to)(?:\s+(?:ever|even|just|really|please|yet|actually|to|be|going to))*\s*$`,
+  'i',
+);
+function negatedBefore(text: string, quote: string, step: OfferStep): string | null {
+  for (const at of quotedAll(text, quote)) {
+    const found = NEGATED.exec(text.slice(0, at))?.[1];
+    if (found !== undefined) return found;
+  }
+  for (const [, w] of STEP_WORDS[step].words) {
+    const matches = [...quote.matchAll(new RegExp(w.source, 'gi'))];
+    // A reply's own text follows its first word and may say anything.
+    for (const m of step === 'comment' ? matches.slice(0, 1) : matches) {
+      const found = NEGATED.exec(quote.slice(0, m.index))?.[1];
+      if (found !== undefined) return found;
+    }
+  }
+  return null;
+}
+
 // The stop word a message holds, which suspends the standing grants.
 export function stopWordIn(text: string): string | null {
   return STOP.exec(normal(text))?.[0] ?? null;
@@ -337,6 +361,10 @@ export function actOnRefusal(
     .replaceAll(/[^\S\n]+/g, ' ');
   if (asksAbout(lines, q)) {
     return 'that is a question, not a request: answer it, then ask';
+  }
+  const negated = negatedBefore(normal(said.text), q, o.step);
+  if (negated !== null) {
+    return `"${negated}" comes just before the step, so the user may be asking not to; ask them`;
   }
   // The question answers only what the quote leaves unnamed.
   const question = questionOf(said.before);
