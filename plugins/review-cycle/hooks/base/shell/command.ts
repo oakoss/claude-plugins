@@ -341,6 +341,8 @@ const PROGRAM_OPTIONS = new Map([
 ]);
 // `-c` keys whose value git runs as a program.
 const PROGRAM_CONFIG = /^(core\.sshcommand|remote\..+\.uploadpack)=/i;
+// Variables whose value git runs as a program with no terminal attached.
+const PROGRAM_ENV = /^GIT_(SSH_COMMAND|EXTERNAL_DIFF)$/;
 
 // The text a git call runs as a command: a program option's or key's value,
 // and the arguments of `submodule foreach`, `bisect run` and `difftool -x`.
@@ -405,11 +407,36 @@ function gitCallsIn(words: Word[]): (GitCall | { refuse: string })[] {
   return calls;
 }
 
+// A PROGRAM_ENV assignment `env` passes to the git it runs, whose value runs a
+// commit, push or refused command.
+function envProgram(words: Word[]): string | null {
+  const at = words.findIndex((w) => !w.dynamic && basename(w.text) === 'env');
+  if (at === -1) return null;
+  const found: string[] = [];
+  for (let i = at + 1, w = words[i]; w !== undefined; w = words[++i]) {
+    const t = w.text;
+    if (/^(-u|--unset|-C|--chdir)$/.test(t)) {
+      i++;
+      continue;
+    }
+    if (t.startsWith('-')) continue;
+    const name = assignmentName(w);
+    if (!name) {
+      if (basename(t) !== 'git') return null;
+      break;
+    }
+    if (PROGRAM_ENV.test(name) && runsWrite(` ${t.slice(name.length + 1)}`)) found.push(name);
+  }
+  return found[0] ? `${found[0]} running a git commit or push` : null;
+}
+
 // Whether any word after the first starts a git command that commits or
 // pushes or runs one (gitRuns), or a variable stands in for git before a
 // committing subcommand.
 function runsGit(words: Word[], own: string): string | null {
   if (DATA.has(basename(words[0]?.text ?? ''))) return null;
+  const program = envProgram(words);
+  if (program) return program;
   for (const [i, w] of words.entries()) {
     if (i === 0 || !w.dynamic) continue;
     const next = words.slice(i + 1).find((x) => !x.text.startsWith('-'));
