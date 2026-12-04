@@ -4,6 +4,110 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.47.0 (2026-12-03)
+
+### Added
+
+You grant a step in your own words now; the exact yes is gone. When the
+gate refuses a push, pull request, merge, release, approval or reply past
+your stop-before setting, it hands the agent the step. When your latest
+message already asks for it ("merge 446"), the agent calls the new
+`act_on` tool at once with your words, verbatim, and runs the step.
+Otherwise it asks you in its own words and ends its turn, and you answer
+however you like ("push it", "merge 446 once CI is green", "ship it"),
+which the agent quotes the same way. The `offer` tool and its fixed
+questions are removed, and a bare "yes" no longer grants anything by
+itself. It grants only when the agent quotes it with `act_on` and the
+question it answered names the step.
+
+`act_on` checks your words, not the agent's. The quote must stand in your
+latest message, outside any paste. It is refused when it holds a stop
+word, or shares its sentence with one before or after it, so neither
+"don't merge 446" nor "merge 446, no, hold off" grants "merge 446". It is refused too when its sentence is a question ("should we merge
+116?", "any reason not to merge 446?"), unless the question opens with
+"can you", "could you", "will you", "would you" or "please", or is the
+request alone ("merge 446?"). A quote that names a step or a target is read on its own
+words. Only a bare "yes" or "do it" takes them from the question it
+answered. A release, force push or branch delete must be named outright.
+Another repository's pull request must be named with its repository.
+Only a push or pull request of the branch checked out may go unnamed
+("push it", "ship it"), and only when that branch is known not to be a
+default branch. Subagents cannot grant. The same quote and step grant
+once per message.
+
+A grant stands across messages, so "merge 446 once CI is green" holds
+while CI runs. A merge of several pull requests ("merge 377 and 378")
+spends each one as it merges, including a merge named by its branch,
+which spends the pull request GitHub resolves it to. An approval or a
+reply covers only the pull request it names. Every other step is spent
+once it has run, whichever grant or setting let it through. A push grant
+covers only the refs it names, and never deletes them, so a push that
+lands a branch and a tag runs as one push for each. A step that reports
+an error keeps its grant, except a release, force push or delete, which
+may have run anyway. Each grant shows one line on screen ("merge #446
+granted by "merge 446"").
+
+To take grants back, tell the agent; it calls `act_on` with
+`cancel: true` and a quote of your words. A message with "wait", "stop",
+"don't", "do not", "hold", "cancel", "abort" or "no" holds every standing
+grant; "no problem", "no worries", "no rush" and "no doubt" do not. A
+grant made later releases only the held grants of its own step whose
+targets it names, so "wait, don't merge yet. approve 447 though" leaves
+the merge held. Ending the session (or `/clear`) drops them.
+
+Each grant is recorded per repository, keeping the newest 200. When you
+say the agent misread you, it calls the new `consent_misread` tool,
+which takes the grant back. A misread whose step already ran is shown on
+screen at once. The status tool's new `consent` section lists the
+standing grants and whether each is held, and counts this version's
+grants and misreads. It also says when a grant could not be recorded or
+the tools could not be registered. Its `pushRequested`, `prRequested`
+and `commentRequested` fields are gone.
+
+The findings ledger no longer records findings a review deferred as below the bar. They were four of every five deferrals and came back into every later review's brief, where they read as open work. The review summary still lists each one with its reviewer, and the summary tool counts them by reviewer, so nothing is lost from the record of what a cycle found. The review now always gives such a deferral the reason `below the bar`, and `mcp__review-cycle__ledger_record` refuses a deferral whose reason opens with that label, however it is quoted, naming every one in the batch; it says to list them in the summary and pass a carried entry's id in `resolve`. Any other reason is recorded as before, including one that only mentions the bar, such as "held at the ceiling, not below the bar". Below-the-bar entries already in the ledger stay readable until a cycle resolves them.
+
+A comment on GitHub now follows your Stop before setting instead of
+always asking. That covers `gh pr comment`, `gh issue comment`, a
+`gh pr review` that does not approve, and the REST, GraphQL and GitHub
+MCP paths that comment. A comment sits on the same rung as opening a
+pull request: with Stop before at `merge` or `release` it runs without
+asking, and the agent is told it ran unasked as for a push. At `push` or
+`open PR` it still needs your request. Asking for Pullfrog's review in a
+comment, for example, no longer stops when your setting lets pull
+requests open.
+
+When a comment is refused, the step the agent is handed now names the
+pull request or issue it lands on ("comment on #446", or
+`other/x#446` for another repository) instead of the sample `#116`, and
+reads as a comment rather than a reply to a review. `gh issue comment`
+and the GitHub MCP server's `add_issue_comment` name their issue the
+same way, so a grant to comment there covers them. A comment the gate
+cannot place, such as GraphQL's `addComment`, which names its subject by
+a node id, is refused at the rung saying so, with no sample number, and the agent
+is told to comment by number instead.
+
+Taking back what someone wrote never runs for the agent, whatever the
+setting, and a grant to comment does not cover it: dismissing or
+deleting a review, deleting a comment (`gh pr comment --delete-last`
+and `gh issue comment --delete-last` included), hiding or showing one
+again, and reopening a resolved thread. The refusal hands you the
+command to run, and with the Publish gate off they run as before.
+
+A top-level comment now spends only itself once it posts, so a second
+comment on that pull request asks again. A grant to reply on review
+threads still stands through its replies, whether the comment posted
+before them or after.
+
+Replies and resolves on review threads still follow `prUpdates` through
+the reply tool. A release, a force push, a remote delete, a push to the
+default branch, a tag push and `--admin` still ask whatever the setting.
+
+When a review's fixes start generating their own findings (the cycle's own-work hold, or findings held at the round limit in code an earlier round already fixed), the review skill now makes the structural fix in the same branch, as its own refactor commit, instead of asking you whether to restructure or cut. It replaces the special cases it kept patching with a table of every case of the class, or one rule, and re-reviews that outside the round limit, with one more pass at most before it stops and lists what is left. You are asked first only when the restructure would change behaviour you decided. Other held findings still come to you as before, and under a job such holds are still shelved rather than restructured.
+
+### Fixed
+
+The plugin's description in the marketplace no longer says it takes "only a yes to its own question". It grants a step from your own words through `act_on`, so the description now says so.
+
 ## 0.46.0 (2026-12-03)
 
 ### Added
