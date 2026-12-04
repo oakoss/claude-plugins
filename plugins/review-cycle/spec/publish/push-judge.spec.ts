@@ -77,7 +77,7 @@ describe('a push the user did not ask for', () => {
     });
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'To push, when the user\'s latest message already asks to push `fix/x` to `origin`, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
+        'To push, when the user\'s latest message already asks to push `fix/x` to `origin`, and no stop word in it (wait, not yet, hold, don\'t) is about this step, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"push","branch":"fix/x"}',
       ),
     });
   });

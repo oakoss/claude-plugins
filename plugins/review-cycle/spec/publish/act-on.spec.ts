@@ -264,39 +264,77 @@ describe('actOnRefusal refuses', () => {
   });
 });
 
-describe('a stop word before the quote', () => {
-  test('in its sentence refuses', () => {
-    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', "don't merge 446")).toContain(
-      'comes before the quote',
-    );
-  });
-  test('at a later place the quote stands refuses', () => {
-    expect(
-      refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446. no, do not merge 446'),
-    ).toContain('comes before the quote');
-  });
-  test('in an earlier sentence does not', () => {
-    const text = "wait, don't merge yet. approve 447 though";
-    expect(refusal({ step: 'approve', pulls: ['447'] }, 'approve 447', text)).toBeNull();
-  });
-});
-
-describe('a stop word after the quote', () => {
+describe('a stop word', () => {
   test.each([
-    ['merge 446', 'merge 446, no, hold off'],
-    ['merge 446', 'merge 446 but wait for CI first'],
-    ['yes', 'yes, but not yet'],
-    ['merge 446', 'merge 446. actually merge 446 but wait for CI'],
-  ])('in its sentence refuses: %j in %j', (quote, text) => {
+    ["don't merge 446", "don't merge 446"],
+    ['merge 446 but wait', 'merge 446 but wait for CI first'],
+    ['yes, but not yet', 'yes, but not yet'],
+  ])('inside the quote refuses: %j', (quote, text) => {
     expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text, 'Merge #446?')).toContain(
-      'follows the quote',
+      'the quote holds',
     );
   });
   test.each([
+    ['merge 450', 'Lets merge 450 while we wait'],
+    ['merge 450', 'while we wait, merge 450'],
     ['merge 446', 'merge 446. wait, what about 447?'],
     ['merge 446', 'merge 446, no rush'],
-  ])('in a later sentence, or "no rush", does not: %j in %j', (quote, text) => {
-    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toBeNull();
+  ])('outside the quote does not: %j in %j', (quote, text) => {
+    const pull = /\d+/.exec(quote)?.[0] ?? '';
+    expect(refusal({ step: 'merge', pulls: [pull] }, quote, text)).toBeNull();
+  });
+  test.each([
+    ["don't merge 446", 'merge 446'],
+    ['no need to merge 446 anymore', 'merge 446'],
+    ['merge 446. no, do not merge 446', 'merge 446'],
+    ['please never merge 446', 'merge 446'],
+    ["I wouldn't merge 446 yet", 'merge 446'],
+    ["we can't just merge 446", 'merge 446'],
+    ["let's not\nmerge 446", 'merge 446'],
+    ['we cannot merge 446 yet', 'merge 446'],
+    ['we cant merge 446 yet', 'merge 446'],
+    ["don't actually merge 446", 'merge 446'],
+    ["I wouldn't merge 446 yet", "I wouldn't merge 446 yet"],
+    ["we can't merge 446", "we can't merge 446"],
+    ['never merge 446', 'never merge 446'],
+    ["let's not merge 446", "let's not merge 446"],
+    ['we cannot merge 446', 'we cannot merge 446'],
+    ['merge 447 but never merge 446', 'merge 447 but never merge 446'],
+    ['better not to merge 446', 'merge 446'],
+    ["we're not going to merge 446", 'merge 446'],
+    ["we won't be merging 446", 'merging 446'],
+  ])('a negation directly before the step refuses: %j quoted as %j', (text, quote) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toContain(
+      'comes just before the step',
+    );
+  });
+  test.each([
+    "it's not urgent, but merge 446",
+    'if CI is not red merge 446',
+    'not sure about 447 but merge 446',
+    "don't merge 447 yet but merge 446",
+    "- don't merge 447\n- merge 446",
+    "can't wait to merge 446",
+  ])('a negation further back does not: %j', (text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', text)).toBeNull();
+  });
+  test.each([
+    "we can't remove the flag yet, but merge 446",
+    "I won't answer that comment now; merge 446",
+  ])("a negation before another step's word does not: %j quoted whole", (text) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, text, text)).toBeNull();
+  });
+  test.each([
+    "reply that we won't resolve it in 446",
+    'reply on 446 that we are not going to respond further',
+  ])("a negation in a reply's own text does not: %j", (text) => {
+    expect(refusal({ step: 'comment', pulls: ['446'] }, text, text)).toBeNull();
+  });
+  test("a negation before a reply's first word refuses", () => {
+    const text = "don't reply on 446";
+    expect(refusal({ step: 'comment', pulls: ['446'] }, 'reply on 446', text)).toContain(
+      'comes just before the step',
+    );
   });
 });
 

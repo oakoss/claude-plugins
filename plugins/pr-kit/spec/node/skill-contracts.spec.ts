@@ -800,7 +800,7 @@ describe("merge: the grant comes from the user's words", () => {
         'setting or act_on',
       ],
       [
-        "call act_on with the words of the user's message that ask for the merge, verbatim, as `quote`, and the step (`merge` with the pull requests as `pulls`, a list)",
+        "call act_on with the words of the user's message that ask for the merge, verbatim, as `quote`, when no stop word in it (wait, not yet, hold, don't) is about the merge, and the step (`merge` with the pull requests as `pulls`, a list)",
         'the key',
       ],
       [

@@ -257,6 +257,9 @@ describe('what a push that still needs something says, on either path', () => {
       },
     };
     expect(coveredRefusal(two, 'cmd')).toContain('run it as one command for each of these');
+    expect(coveredRefusal(two, 'cmd')).toContain(
+      "no stop word in it (wait, not yet, hold, don't) is about that step",
+    );
   });
   test('refused, it asks what a grant must name, or says no answer covers it', () => {
     expect(refusedTail(tag, 'cmd', null)).toContain('{"step":"push-tag","version":"v1"}');

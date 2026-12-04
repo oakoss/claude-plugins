@@ -62,6 +62,30 @@ const STOP = word(
   String.raw`wait|stop|don't|dont|do not|not yet|hold|cancel|abort|no(?! (?:problems?|worries|rush|doubt)(?![\w']))`,
 );
 
+// "don't merge 446", whether quoted whole or as "merge 446": a negation
+// directly before the step's word ("not going to merge"). A "wait" there, a
+// negation further back ("if CI is not red merge 446") or before another
+// step's word may be about something else.
+const NEGATED = new RegExp(
+  String.raw`(?<![\w'])(\w+n't|cannot|(?:do|ca|wo|should|would|could|must|does|did|is|are)nt|do not|not|never|no need to)(?:\s+(?:ever|even|just|really|please|yet|actually|to|be|going to))*\s*$`,
+  'i',
+);
+function negatedBefore(text: string, quote: string, step: OfferStep): string | null {
+  for (const at of quotedAll(text, quote)) {
+    const found = NEGATED.exec(text.slice(0, at))?.[1];
+    if (found !== undefined) return found;
+  }
+  for (const [, w] of STEP_WORDS[step].words) {
+    const matches = [...quote.matchAll(new RegExp(w.source, 'gi'))];
+    // A reply's own text follows its first word and may say anything.
+    for (const m of step === 'comment' ? matches.slice(0, 1) : matches) {
+      const found = NEGATED.exec(quote.slice(0, m.index))?.[1];
+      if (found !== undefined) return found;
+    }
+  }
+  return null;
+}
+
 // The stop word a message holds, which suspends the standing grants.
 export function stopWordIn(text: string): string | null {
   return STOP.exec(normal(text))?.[0] ?? null;
@@ -265,30 +289,6 @@ function quotedAll(text: string, quote: string): number[] {
 
 const quotedAt = (text: string, quote: string): number => quotedAll(text, quote)[0] ?? -1;
 
-// A stop word before the quote in its sentence, at any place it stands: "don't
-// merge 446" quoted as "merge 446".
-function stopBefore(text: string, quote: string): string | null {
-  for (const at of quotedAll(text, quote)) {
-    const before = text.slice(0, at);
-    const ends = [...before.matchAll(/[.!?;](?=\s)/g)];
-    const stop = stopWordIn(before.slice((ends.at(-1)?.index ?? -1) + 1));
-    if (stop !== null) return stop;
-  }
-  return null;
-}
-
-// A stop word after the quote in its sentence, at any place it stands: "merge
-// 446, no, hold off".
-function stopAfter(text: string, quote: string): string | null {
-  for (const at of quotedAll(text, quote)) {
-    const rest = text.slice(at + quote.length);
-    const end = /[.!?;](?=\s|$)/.exec(rest);
-    const stop = stopWordIn(end === null ? rest : rest.slice(0, end.index));
-    if (stop !== null) return stop;
-  }
-  return null;
-}
-
 const REQUESTING = /^(?:(?:can|could|will|would) you|please)(?![\w'])/i;
 // A sentence ends at a newline or at its closing marks, quotes and brackets after them included.
 const BOUNDARY = String.raw`\n|[.!?;]+["'”)\]]*(?=\s|$)`;
@@ -354,14 +354,6 @@ export function actOnRefusal(
   if (stop !== null) {
     return `the quote holds "${stop}"; if the user is stopping, call act_on with cancel, and otherwise quote only the words that ask for the step`;
   }
-  const negated = stopBefore(normal(said.text), q);
-  if (negated !== null) {
-    return `"${negated}" comes before the quote in the same sentence, so it may be what the user is not asking for; ask them`;
-  }
-  const heldOff = stopAfter(normal(said.text), q);
-  if (heldOff !== null) {
-    return `"${heldOff}" follows the quote in the same sentence, so the user may be holding it off; ask them`;
-  }
   // Lines kept, since a newline ends a sentence too.
   const lines = said.text
     .replaceAll(/[‘’]/g, "'")
@@ -369,6 +361,10 @@ export function actOnRefusal(
     .replaceAll(/[^\S\n]+/g, ' ');
   if (asksAbout(lines, q)) {
     return 'that is a question, not a request: answer it, then ask';
+  }
+  const negated = negatedBefore(normal(said.text), q, o.step);
+  if (negated !== null) {
+    return `"${negated}" comes just before the step, so the user may be asking not to; ask them`;
   }
   // The question answers only what the quote leaves unnamed.
   const question = questionOf(said.before);

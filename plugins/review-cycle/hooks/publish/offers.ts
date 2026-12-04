@@ -153,10 +153,10 @@ export function askUser(offers: readonly Offer[], shown: string, sample = false)
     `call mcp__review-cycle__act_on ${when}with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real}`;
   if (offers.length === 1) {
     const what = phraseOffer(first);
-    return `when the user's latest message already asks to ${what}, ${call(first, 'now ')}, then run the command again; otherwise stop, ask the user in your own words whether to ${what}, and end your turn, and when they answer, call act_on so. act_on says what their words do not cover. The command: ${shown}`;
+    return `when the user's latest message already asks to ${what}, and no stop word in it (wait, not yet, hold, don't) is about this step, ${call(first, 'now ')}, then run the command again; otherwise stop, ask the user in your own words whether to ${what}, and end your turn, and when they answer, call act_on so. act_on says what their words do not cover. The command: ${shown}`;
   }
   const each = offers.map((o) => `${phraseOffer(o)} (${call(o)})`).join('; ');
-  return `run it as one command for each of these, and grant each with act_on, now when the user's latest message already asks for it, otherwise once they answer, after you stop, ask them in your own words, and end your turn: ${each}. The command: ${shown}`;
+  return `run it as one command for each of these, and grant each with act_on, now when the user's latest message already asks for it and no stop word in it (wait, not yet, hold, don't) is about that step, otherwise once they answer, after you stop, ask them in your own words, and end your turn: ${each}. The command: ${shown}`;
 }
 
 type Checked = { offer: Offer } | { error: string };
