@@ -26,3 +26,5 @@ overrides:
 # @oakoss and install here with no delay.
 minimumReleaseAgeExclude:
   - '@oakoss/*'
+  # Temporary: 0.0.1 was published 2026-12-03 19:02 UTC; drop this entry once it is a day old.
+  - '@tanstack/oracles@0.0.1'
