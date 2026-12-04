@@ -89,6 +89,11 @@ const HISTORY: ReadonlySet<string> = new Set([...FINISHES, 'pull']);
 // `fix/merge-conflicts` and helpers like `git merge-base` do not count.
 const MENTION =
   /(^|[\s;&|('"`=/])git(\s+-\S+(\s+[^\s-]\S*)?)*\s+(commit|push|merge(?!-(base|tree|file)\b)|cherry-pick|revert|am|pull|rebase)\b|(^|[\s;&|('"`=/])git-(commit|push|merge(?!-(base|tree|file)\b)|cherry-pick|revert|am|pull|rebase)\b/;
+const INTERPRETED_MENTION =
+  /(^|[\s;&|('"`=/])git(\s+-\S+(\s+[^\s-]\S*)?)*\s+(send-pack|http-push|fast-import|filter-branch|subtree\s+(push|add|merge|pull))\b|(^|[\s;&|('"`=/])git-(send-pack|http-push|fast-import|filter-branch)\b|(^|[\s'"])alias\.[^\s=]+=['"]?(commit|push|merge(?!-(base|tree|file)\b)|cherry-pick|revert|am|pull|rebase|send-pack|http-push|fast-import|filter-branch|subtree)\b/;
+// Code a program runs reaches neither the REFUSED check nor the alias check;
+// text git or xargs only reads stays MENTION's, so `git-fast-import` there is data.
+const runsWrite = (code: string): boolean => MENTION.test(code) || INTERPRETED_MENTION.test(code);
 // sed's `e` command and s///e, and awk's system() and pipes, run shell code.
 const RUNS_SHELL: Record<string, RegExp> = {
   sed: /\/[gipIwmM0-9]*e[gipIwmM0-9]*(['"\s;}]|$)|(^|[\s;'"{])e(\s|$)/,
@@ -325,6 +330,18 @@ function fastForwardOnly(g: GitCall): boolean {
   return g.args.findLast((w) => /^--(no-)?ff(-only)?$/.test(w.text))?.text === '--ff-only';
 }
 
+// The text a git subcommand runs as a command: a pull's or fetch's
+// `--upload-pack`, and the arguments of `submodule foreach`, `bisect run` and
+// `difftool -x`.
+function gitRuns(sub: string, args: Word[], own: string): string {
+  if (sub === 'pull' || sub === 'fetch') return uploadPacks(args);
+  const words = args.map((w) => w.text);
+  if (sub === 'submodule' && words.includes('foreach')) return own;
+  if (sub === 'bisect' && words.includes('run')) return own;
+  if (sub === 'difftool' && words.some((w) => /^(-x|--extcmd)(=|$)/.test(w))) return own;
+  return '';
+}
+
 function uploadPacks(args: Word[]): string {
   return args
     .flatMap((w, i) =>
@@ -404,6 +421,7 @@ function runsCode(
   words: Word[],
   own: string,
   mentions: boolean,
+  piped: boolean,
   aliases: ShellAliases,
 ): string | null {
   if (DATA.has(basename(words[0]?.text ?? ''))) return null;
@@ -411,14 +429,16 @@ function runsCode(
     if (w.dynamic) continue;
     const name = basename(w.text);
     const runs = Object.hasOwn(RUNS_SHELL, name) ? RUNS_SHELL[name] : undefined;
-    if (runs && runs.test(own) && MENTION.test(own)) {
+    if (runs && runs.test(own) && runsWrite(own)) {
       return `\`${name}\` running a git commit or push`;
     }
     // xargs builds its command from its input, which anything in the command
     // may feed it; one running a data command runs nothing else.
     if (name === 'xargs') {
       const target = words.slice(i + 1).find((x) => !x.text.startsWith('-'));
-      if (mentions && !DATA.has(basename(target?.text ?? ''))) {
+      // An interpreter after it runs its input as code.
+      const code = words.slice(i + 1).some((x) => !x.dynamic && interprets(basename(x.text)));
+      if ((code ? piped : mentions) && !DATA.has(basename(target?.text ?? ''))) {
         return '`xargs` given a git commit or push to run';
       }
       continue;
@@ -442,7 +462,7 @@ function runsCode(
     ) {
       return `\`${name} -c\` running a git commit or push`;
     }
-    if (MENTION.test(own) || (scriptless && mentions)) {
+    if (runsWrite(own) || (scriptless && piped)) {
       return `\`${name}\` given a git commit or push to run`;
     }
   }
@@ -455,7 +475,7 @@ function runsCode(
 function aliasMentionsGit(name: string, aliases: ShellAliases, rest = ''): boolean {
   const value = aliases.get(name);
   if (value === undefined) return false;
-  return MENTION.test(` ${parse(value, aliases).text} ${rest}`);
+  return runsWrite(` ${parse(value, aliases).text} ${rest}`);
 }
 
 // A reason to refuse found anywhere in the command, or null; the shape of the
@@ -482,11 +502,11 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
     }
     const own = ` ${textOf(st)}`;
     const splits = st.words.some((w) => /^(-S|--split-string)/.test(w.text));
-    if (splits && st.words.some((w) => basename(w.text) === 'env') && MENTION.test(own)) {
+    if (splits && st.words.some((w) => basename(w.text) === 'env') && runsWrite(own)) {
       return 'env -S running a git commit or push';
     }
     if (k.kind === 'refuse') {
-      return k.always || mentions || WORD_VERB.test(text) ? k.reason : null;
+      return k.always || runsWrite(text) || WORD_VERB.test(text) ? k.reason : null;
     }
     if (k.kind === 'git') {
       const sub = k.git.sub;
@@ -502,20 +522,20 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
       if (sub === 'subtree' && k.git.args.some((w) => /^(push|add|merge|pull)$/.test(w.text))) {
         return 'git subtree, which commits or pushes where the gate cannot judge it';
       }
-      // Of a pull's words, only `--upload-pack` runs a program; a merge's run
-      // none, so a branch or message naming `git push` is data.
-      const pulled =
-        sub === 'pull'
-          ? ` ${uploadPacks(k.git.args)} ${st.heredocs.map((h) => h.body).join(' ')}`
-          : '';
+      // Of a pull's words, only `--upload-pack` runs a program and its heredoc
+      // is data; a merge's run none, so a branch or message naming `git push` is data.
+      const ran = ` ${gitRuns(sub, k.git.args, own)}`;
+      const heredoc = sub === 'pull' ? ` ${st.heredocs.map((h) => h.body).join(' ')}` : '';
       if (records(k.git) || sub === 'add') {
         if (nested) return `git ${sub} inside a substitution, group or heredoc`;
         if (k.via) return `git ${sub} run through ${k.via}`;
-        if (MENTION.test(pulled)) return `git ${sub} running a git command that commits or pushes`;
+        if (runsWrite(ran) || MENTION.test(heredoc)) {
+          return `git ${sub} running a git command that commits or pushes`;
+        }
         return null;
       }
-      const judged = sub === 'pull' ? pulled : sub === 'merge' ? '' : own;
-      if (!READ_ONLY.has(sub) && MENTION.test(judged)) {
+      const judged = sub === 'pull' ? heredoc : sub === 'merge' ? '' : own;
+      if (!READ_ONLY.has(sub) && (MENTION.test(judged) || runsWrite(ran))) {
         return `git ${sub} running a git command that commits or pushes`;
       }
       return null;
@@ -547,7 +567,7 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
               ).text
             }`
           : own;
-      const code = runsCode(k.words, run, mentions, aliases);
+      const code = runsCode(k.words, run, mentions, runsWrite(text), aliases);
       if (code) return code;
     }
     return null;
