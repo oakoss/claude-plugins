@@ -330,28 +330,38 @@ function fastForwardOnly(g: GitCall): boolean {
   return g.args.findLast((w) => /^--(no-)?ff(-only)?$/.test(w.text))?.text === '--ff-only';
 }
 
-// The text a git subcommand runs as a command: a pull's or fetch's
-// `--upload-pack`, and the arguments of `submodule foreach`, `bisect run` and
-// `difftool -x`.
-function gitRuns(sub: string, args: Word[], own: string): string {
-  if (sub === 'pull' || sub === 'fetch') return uploadPacks(args);
-  const words = args.map((w) => w.text);
-  if (sub === 'submodule' && words.includes('foreach')) return own;
-  if (sub === 'bisect' && words.includes('run')) return own;
-  if (sub === 'difftool' && words.some((w) => /^(-x|--extcmd)(=|$)/.test(w))) return own;
-  return '';
+// Options whose value git runs as a program, by subcommand.
+const PROGRAM_OPTIONS = new Map([
+  ['pull', ['--upload-pack']],
+  ['fetch', ['--upload-pack']],
+  ['fetch-pack', ['--upload-pack', '--exec']],
+  ['clone', ['--upload-pack', '-u']],
+  ['ls-remote', ['--upload-pack', '--exec']],
+  ['archive', ['--exec']],
+]);
+// `-c` keys whose value git runs as a program.
+const PROGRAM_CONFIG = /^(core\.sshcommand|remote\..+\.uploadpack)=/i;
+
+// The text a git call runs as a command: a program option's or key's value,
+// and the arguments of `submodule foreach`, `bisect run` and `difftool -x`.
+function gitRuns(g: GitCall, own: string): string {
+  const config = g.config.filter((c) => PROGRAM_CONFIG.test(c));
+  const ran = [...config, ...optionValues(g.args, PROGRAM_OPTIONS.get(g.sub) ?? [])].join(' ');
+  const words = g.args.map((w) => w.text);
+  if (g.sub === 'submodule' && words.includes('foreach')) return own;
+  if (g.sub === 'bisect' && words.includes('run')) return own;
+  if (g.sub === 'difftool' && words.some((w) => /^(-x|--extcmd)(=|$)/.test(w))) return own;
+  return ran;
 }
 
-function uploadPacks(args: Word[]): string {
-  return args
-    .flatMap((w, i) =>
-      w.text === '--upload-pack'
-        ? [args[i + 1]?.text ?? '']
-        : w.text.startsWith('--upload-pack=')
-          ? [w.text.slice('--upload-pack='.length)]
-          : [],
-    )
-    .join(' ');
+function optionValues(args: Word[], options: string[]): string[] {
+  return args.flatMap((w, i) => {
+    if (options.includes(w.text)) return [args[i + 1]?.text ?? ''];
+    const long = options.find((o) => o.startsWith('--') && w.text.startsWith(`${o}=`));
+    if (long) return [w.text.slice(long.length + 1)];
+    const short = options.find((o) => !o.startsWith('--') && w.text.startsWith(o));
+    return short ? [w.text.slice(short.length)] : [];
+  });
 }
 
 function records(g: GitCall): boolean {
@@ -396,8 +406,9 @@ function gitCallsIn(words: Word[]): (GitCall | { refuse: string })[] {
 }
 
 // Whether any word after the first starts a git command that commits or
-// pushes, or a variable stands in for git before a committing subcommand.
-function runsGit(words: Word[]): string | null {
+// pushes or runs one (gitRuns), or a variable stands in for git before a
+// committing subcommand.
+function runsGit(words: Word[], own: string): string | null {
   if (DATA.has(basename(words[0]?.text ?? ''))) return null;
   for (const [i, w] of words.entries()) {
     if (i === 0 || !w.dynamic) continue;
@@ -410,6 +421,7 @@ function runsGit(words: Word[]): string | null {
     if ('refuse' in g) return 'git with options the gate cannot read';
     // Run through another program, a fast-forward's arguments go unread.
     if (commits(g.sub) || REFUSED.has(g.sub)) return `git ${g.sub}`;
+    if (runsWrite(` ${gitRuns(g, own)}`)) return `git ${g.sub} running a git commit or push`;
   }
   return null;
 }
@@ -524,7 +536,7 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
       }
       // Of a pull's words, only `--upload-pack` runs a program and its heredoc
       // is data; a merge's run none, so a branch or message naming `git push` is data.
-      const ran = ` ${gitRuns(sub, k.git.args, own)}`;
+      const ran = ` ${gitRuns(k.git, own)}`;
       const heredoc = sub === 'pull' ? ` ${st.heredocs.map((h) => h.body).join(' ')}` : '';
       if (records(k.git) || sub === 'add') {
         if (nested) return `git ${sub} inside a substitution, group or heredoc`;
@@ -541,7 +553,7 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
       return null;
     }
     if (k.kind === 'other') {
-      const found = runsGit(k.words);
+      const found = runsGit(k.words, own);
       if (found) return `${found} run through \`${k.head}\``;
       // `echo push | xargs git`: git's subcommand arrives at run time.
       const bare = k.words.some(
