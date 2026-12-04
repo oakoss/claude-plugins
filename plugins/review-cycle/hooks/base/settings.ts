@@ -81,7 +81,8 @@ export function applyEdit(
 // `.claude` itself: a plugin's `.claude-plugin/` holds no settings.
 const CLAUDE_DIR = /\.claude(?![-\w])|CLAUDE_CONFIG_DIR/i;
 const WRITES =
-  /(^|[^<&0-9])>|\b(rm|mv|cp|ln|tee|truncate|sponge|install|dd|rsync|python3?|node|bun|deno|tsx|ts-node|lua|osascript)\b|\b(g?sed|perl|ruby)\b[^|;&]*\s(-[a-zA-Z0-9]*i|--in-place)/;
+  /(^|[^<&0-9])>|\b(rm|mv|cp|ln|tee|truncate|sponge|install|dd|rsync|python3?|node|bun|deno|tsx|ts-node|lua|perl|ruby|php|osascript)\b|\bg?sed\b[^|;&]*\s(-[a-zA-Z0-9]*i|--in-place)|\bsort\b[^|;&]*\s(-[a-zA-Z]*o|--output)/;
+const SORT_OUTPUT = /^(-[a-zA-Z]*o|--output)/;
 // Removing a marketplace uninstalls the plugins installed from it.
 const PLUGIN_CLI =
   /\bclaude\b[^|;&]*\bplugins?\s+(market(place)?\s+)?(disable|uninstall|remove|rm)\b/;
@@ -99,6 +100,29 @@ const WRITERS = new Set([
   'dd',
   'rsync',
 ]);
+// Programs that write no file and run none of their arguments, so a writer's
+// name among them is a pattern or text (`grep -c install settings.json`).
+const READERS = new Set([
+  'grep',
+  'egrep',
+  'fgrep',
+  'rg',
+  'cat',
+  'head',
+  'tail',
+  'less',
+  'more',
+  'wc',
+  'jq',
+  'echo',
+  'printf',
+  'ls',
+  'diff',
+  'cmp',
+  'stat',
+]);
+// Wrappers that run the command after them unchanged.
+const PASS_THROUGH = new Set(['env', 'time', 'nice', 'nohup', 'command', 'exec']);
 // `claude` as installed, or run through npx and the like as its package.
 const CLAUDE = /^claude(-code)?(@[^/]*)?$/;
 // Discarding output writes nothing anyone reads.
@@ -228,10 +252,16 @@ function writes(st: Statement): boolean {
   // install` is a subcommand, not the program that writes files.
   const command = st.words.find((w) => assignmentName(w) === null);
   if (command !== undefined && CLAUDE.test(programName(command.text))) return false;
+  const run = st.words.find(
+    (w) => assignmentName(w) === null && !w.text.startsWith('-') && !PASS_THROUGH.has(w.text),
+  );
+  if (run !== undefined && READERS.has(programName(run.text))) return false;
   const n = names(st);
   // A language's writes are in code this reader does not follow.
   if (n.some((name) => WRITERS.has(name) || runsLanguage(name))) return true;
   // sed, or GNU sed as `gsed`, edits a file in place given `-i` or `--in-place`.
   const inPlace = st.words.some((w) => /^(-[a-zA-Z0-9]*i|--in-place)/.test(w.text));
-  return inPlace && n.some((name) => name === 'sed' || name === 'gsed');
+  if (inPlace && n.some((name) => name === 'sed' || name === 'gsed')) return true;
+  // sort writes its output to the file `-o` or `--output` names.
+  return n.includes('sort') && st.words.some((w) => SORT_OUTPUT.test(w.text));
 }

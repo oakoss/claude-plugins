@@ -16,7 +16,9 @@ import {
   type Word,
 } from '../shell/shell';
 
-// Writers and runners the gate does not treat as running code.
+// Writers and runners the gate does not treat as running code. The note asks
+// for the change again through Edit or Write, so removals and links, which
+// neither makes, are left out (`rm`, `unlink`, `shred`, `ln`).
 const WRITERS = new Set([
   'tee',
   'sed',
@@ -31,6 +33,7 @@ const WRITERS = new Set([
   'sponge',
   'patch',
   'xargs',
+  'touch',
 ]);
 // Wrappers that run the command after them, besides the reserved words.
 const WRAPPERS = new Set(['time', 'env', 'exec', 'command', 'nohup', 'nice']);
@@ -82,6 +85,11 @@ function runsScript(st: Statement): boolean {
   return command.text.includes('/') || COMMAND_ONLY.has(nameOf(command));
 }
 
+// sort writes its output to the file `-o` or `--output` names.
+const sortsTo = (st: Statement): boolean =>
+  st.words.some((w) => nameOf(w) === 'sort') &&
+  st.words.some((w) => /^(-[a-zA-Z]*o|--output)/.test(w.text));
+
 // Formatters, each with the subcommand that formats when it needs one. A
 // fixer (`biome check --write`, `eslint --fix`) is not one: it can rewrite code.
 const FORMATTERS = new Map<string, string | null>([
@@ -126,7 +134,7 @@ export function mayWrite(command: string, aliases: ShellAliases = new Map()): bo
   if (formatsOnly(parsed.statements, parsed.bareWrites)) return false;
   if (parsed.bareWrites.some(writesFile)) return true;
   const writes = (st: Statement): boolean =>
-    st.writes.some(writesFile) || st.words.some(names) || runsScript(st);
+    st.writes.some(writesFile) || st.words.some(names) || runsScript(st) || sortsTo(st);
   return every(parsed.statements, (st) => (writes(st) ? 'writes' : null)) !== null;
 }
 
