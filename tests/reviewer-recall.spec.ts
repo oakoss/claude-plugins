@@ -96,6 +96,7 @@ describe('case repositories', () => {
           }
         }
         expect(git(repo.dir, 'log', '--all', '--format=%s').trim().split('\n')).toHaveLength(2);
+        expect(git(repo.dir, 'status', '--porcelain'), c.case).toBe('');
       }
     },
   );

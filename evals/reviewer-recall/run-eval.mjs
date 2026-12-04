@@ -288,6 +288,7 @@ async function caseRepo(c) {
         file(c.base_patch),
         file(c.head_patch),
         file(c.message_file),
+        Boolean(process.env.REVIEWER_RECALL_SKIP_DEPS),
       ]),
     )
     .digest('hex')
@@ -314,7 +315,9 @@ async function extract(rev, dir) {
 }
 
 async function buildRepo(c, dir) {
-  if (existsSync(join(dir, '.ready'))) return JSON.parse(readFileSync(join(dir, '.ready'), 'utf8'));
+  // Beside the repository, not in it: it holds the commit message, which names the fix.
+  const ready = `${dir}.ready`;
+  if (existsSync(ready)) return JSON.parse(readFileSync(ready, 'utf8'));
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   await sh('git', ['-c', 'init.defaultBranch=main', 'init', '-q'], { cwd: dir });
@@ -363,13 +366,7 @@ async function buildRepo(c, dir) {
   }
   const info = { dir, base, files, message: message.trim(), deps };
   // A failed install is retried by the next run rather than reused.
-  if (deps !== 'install-failed') {
-    writeFileSync(join(dir, '.ready'), JSON.stringify(info));
-    await sh('git', ['update-index', '--assume-unchanged', '.ready'], {
-      cwd: dir,
-      allowFail: true,
-    });
-  }
+  if (deps !== 'install-failed') writeFileSync(ready, JSON.stringify(info));
   return info;
 }
 
@@ -1163,6 +1160,7 @@ async function main() {
           status: run.status ?? (run.stop_reason === 'max_tokens' ? 'truncated' : 'ok'),
           judge_model: g.judge_model ?? run.judge_model,
           judge_usage: g.judge_usage ?? run.judge_usage,
+          judge_cost_usd: g.judge_cost_usd,
           latency_s,
           ...perfFrom(run),
           grade: g.grade,
