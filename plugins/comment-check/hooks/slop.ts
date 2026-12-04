@@ -11,6 +11,10 @@ export type Written = {
   // An Edit's old_string; null for a Write, whose text is the whole file and
   // may open with a header. An Edit that creates a file is judged as an edit.
   replaced: string | null;
+  // An Edit's file before it ran, which places what it wrote; without it every
+  // line of the file is judged.
+  before?: string | null;
+  replaceAll?: boolean;
 };
 
 const BINARY = /\.(lock|lockb|png|jpe?g|gif|webp|pdf|zip|tar|gz|bin|exe|so|dylib|dll|wasm)$/i;
@@ -96,6 +100,52 @@ function density(w: Written): string | null {
   return `${comments} of ${total} written lines are comments. Per the comment policy most WHAT-comments must be removed; keep only those stating a non-obvious WHY.`;
 }
 
+// Where an Edit's new_string landed, as offsets in the file it left: the
+// before-file's matches of old_string, shifted by each earlier replacement.
+// null when they cannot be placed, such as a file rewritten in between.
+function editOffsets(w: Written): number[] | null {
+  if (!w.before || !w.replaced) return null;
+  const shift = w.text.length - w.replaced.length;
+  const offsets: number[] = [];
+  for (let at = w.before.indexOf(w.replaced); at !== -1;) {
+    const placed = at + offsets.length * shift;
+    if (!w.file.startsWith(w.text, placed)) return null;
+    offsets.push(placed);
+    if (!w.replaceAll) break;
+    at = w.before.indexOf(w.replaced, at + w.replaced.length);
+  }
+  return offsets.length > 0 ? offsets : null;
+}
+
+// The lines a call wrote, numbered as in the file: each line holding a
+// character it wrote other than a line break. A comment already there is not
+// the edit's; one the edit changed part of is.
+function writtenLines(w: Written): { n: number; l: string }[] {
+  const all = lines(w.file).map((l, i) => ({ n: i + 1, l }));
+  if (w.replaced === null) return all;
+  const offsets = editOffsets(w);
+  if (offsets === null) return all;
+  const first = w.text.search(/[^\r\n]/);
+  if (first === -1) return [];
+  const last = w.text.replace(/[\r\n]+$/, '').length - 1;
+  const starts = [0];
+  for (let i = w.file.indexOf('\n'); i !== -1; i = w.file.indexOf('\n', i + 1)) starts.push(i + 1);
+  const lineOf = (offset: number) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((starts[mid] ?? Infinity) <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+  const touched = new Set<number>();
+  for (const at of offsets)
+    for (let n = lineOf(at + first); n <= lineOf(at + last); n++) touched.add(n);
+  return all.filter(({ n }) => touched.has(n));
+}
+
 // Each finding as its label and up to three `line:text` matches.
 export function slopFindings(w: Written): string[] {
   if (skipsPath(w.path)) return [];
@@ -104,11 +154,11 @@ export function slopFindings(w: Written): string[] {
     const dense = density(w);
     if (dense) findings.push(`High comment density in this edit:\n${dense}`);
   }
-  const file = lines(w.file);
+  const written = writtenLines(w);
   for (const p of PATTERNS) {
-    const hits = file
-      .map((l, i) => `${i + 1}:${l}`)
-      .filter((_, i) => p.line.test(file[i] ?? '') && !p.unless?.test(file[i] ?? ''))
+    const hits = written
+      .filter(({ l }) => p.line.test(l) && !p.unless?.test(l))
+      .map(({ n, l }) => `${n}:${l}`)
       .slice(0, 3);
     if (hits.length > 0) findings.push(`${p.label}:\n${hits.join('\n')}`);
   }

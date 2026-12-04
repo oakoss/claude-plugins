@@ -13,6 +13,14 @@ function edit(text: string, old = 'const a = 1;'): string[] {
 
 const joined = (findings: string[]) => findings.join('\n\n');
 
+// An Edit as the tool applies it, from the before-file, old_string and new_string.
+function applied(before: string, replaced: string, text: string, replaceAll = false): string {
+  const file = replaceAll
+    ? before.replaceAll(replaced, () => text)
+    : before.replace(replaced, () => text);
+  return joined(slopFindings({ path: '/r/f.ts', file, text, replaced, before, replaceAll }));
+}
+
 describe('paths that are never scanned', () => {
   test('silent on a clean code file', () => {
     expect(write('/r/f.ts', 'const a = 1;', 'export function f() {', '  return a;', '}')).toEqual(
@@ -83,6 +91,74 @@ describe('pattern checks', () => {
     expect(
       joined(write('/r/i.ts', '// This map is used to store open handles', 'const a = 1;')),
     ).not.toContain('History-flavored');
+  });
+  describe('an Edit is judged on the whole lines it wrote, numbered as in the file', () => {
+    const OLD = '// Note: kept from before\nconst a = 1;\nconst b = 2;\n';
+    test.each([
+      ['a clean edit beside an old comment', OLD, 'const b = 2;', 'const b = 3;', [], ['Note']],
+      [
+        'slop it wrote, not the old comment',
+        OLD,
+        'const b = 2;',
+        '// TODO fix this\nconst b = 2;',
+        ['3:// TODO fix this'],
+        ['Note'],
+      ],
+      [
+        'slop on a later line of what it wrote',
+        OLD,
+        'const b = 2;',
+        'const b = 2;\n// TODO fix this',
+        ['4:// TODO fix this'],
+        ['Note'],
+      ],
+      [
+        'part of a comment line',
+        'const a = 1;\n// keep this\n',
+        'keep',
+        'Note: keep',
+        ['2:// Note: keep this'],
+        [],
+      ],
+      [
+        'text the file already held above it',
+        '// TODO fix this\nconst a = 1;\nconst b = 2;\n',
+        'const b = 2;',
+        '// TODO fix this',
+        ['3:// TODO fix this'],
+        ['1:'],
+      ],
+    ])('%s', (_, before, replaced, text, has, hasNot) => {
+      const out = applied(before, replaced, text);
+      for (const s of has) expect(out).toContain(s);
+      for (const s of hasNot) expect(out).not.toContain(s);
+    });
+    test('every site a replace_all wrote, and no line between', () => {
+      const out = applied('x;\n// Note: keep\nx;\n', 'x;', '// FIXME later', true);
+      expect(out).toContain('1:// FIXME later');
+      expect(out).toContain('3:// FIXME later');
+      expect(out).not.toContain('2:');
+    });
+    test.each([
+      ['at the end', OLD, 'const b = 2;\n'],
+      ['at the start of the file', 'zap();\n// Note: old\nx();\n', 'zap();\n'],
+      ['inside a line', 'zap();// Note: old\n', 'zap();'],
+    ])('a deletion %s judges no line', (_, before, replaced) => {
+      expect(applied(before, replaced, '')).toBe('');
+    });
+    test('a line break it wrote does not take in the line above', () => {
+      expect(applied('// Note: old\nx();\n', '\nx();', '\nx2();')).toBe('');
+    });
+    test('a replace_all across a large file stays linear', { timeout: 2000 }, () => {
+      const before = 'x;\n'.repeat(20_000);
+      expect(applied(before, 'x;', 'y;', true)).toBe('');
+    });
+    test('without the file as it was, the whole file', () => {
+      const file = '// Note: kept from before\nconst a = 1;\n';
+      expect(
+        joined(slopFindings({ path: '/r/f.ts', file, text: 'const a = 1;', replaced: 'x' })),
+      ).toContain('1:// Note: kept from before');
+    });
   });
   test('a finding lists at most three line-numbered matches', () => {
     const findings = joined(

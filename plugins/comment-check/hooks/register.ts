@@ -7,14 +7,33 @@ type $ = EngineInterface;
 // Runs after the tool, so it sees the file the call left.
 export const register: Register = (on) => {
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    const before = await readBefore($, e.file_path);
     const r = await next(e);
-    return withSlop($, r, { path: e.file_path, text: e.new_string, replaced: e.old_string });
+    return withSlop($, r, {
+      path: e.file_path,
+      text: e.new_string,
+      replaced: e.old_string,
+      before,
+      replaceAll: e.replace_all === true,
+    });
   });
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const r = await next(e);
     return withSlop($, r, { path: e.file_path, text: e.content, replaced: null });
   });
 };
+
+// The file an Edit starts from; null leaves the whole file to be judged.
+async function readBefore($: $, path: string): Promise<string | null> {
+  if (skipsPath(path)) return null;
+  try {
+    if (!(await $.fs.exists(path))) return null;
+    const { kind, size } = await $.fs.stat(path);
+    return kind === 'file' && size <= MAX_BYTES ? await $.fs.read(path) : null;
+  } catch {
+    return null;
+  }
+}
 
 // A refused or failed call wrote nothing, so it is not scanned.
 async function withSlop<N extends string>(

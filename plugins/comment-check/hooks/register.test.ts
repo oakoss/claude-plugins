@@ -94,6 +94,18 @@ describe('comment slop', () => {
     });
     expect(contextOf(r).join('\n')).toContain('4 of 8');
   });
+  test('an Edit is placed by the file before it, not by its first match after', async ($, on) => {
+    fakeWorld(on, { files: { [FILE]: '// TODO fix this\nconst a = 1;\nconst b = 2;\n' } });
+    const r = await $.tool.call({
+      tool: 'Edit' as const,
+      file_path: FILE,
+      old_string: 'const b = 2;',
+      new_string: '// TODO fix this',
+    });
+    const note = contextOf(r).join('\n');
+    expect(note).toContain('3:// TODO fix this');
+    expect(note).not.toContain('1:// TODO fix this');
+  });
   test('a clean file adds nothing', async ($, on) => {
     fakeWorld(on);
     expect(contextOf(await write($, 'const a = 1;\n'))).toEqual([]);
