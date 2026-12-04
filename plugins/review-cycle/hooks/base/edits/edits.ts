@@ -16,7 +16,9 @@ import {
   type Word,
 } from '../shell/shell';
 
-// Writers and runners the gate does not treat as running code.
+// Writers and runners the gate does not treat as running code. The note asks
+// for the change again through Edit or Write, so removals and links, which
+// neither makes, are left out (`rm`, `unlink`, `shred`, `ln`).
 const WRITERS = new Set([
   'tee',
   'sed',
@@ -31,12 +33,7 @@ const WRITERS = new Set([
   'sponge',
   'patch',
   'xargs',
-  'rm',
-  'ln',
   'touch',
-  'unlink',
-  'shred',
-  'gshred',
 ]);
 // Wrappers that run the command after them, besides the reserved words.
 const WRAPPERS = new Set(['time', 'env', 'exec', 'command', 'nohup', 'nice']);

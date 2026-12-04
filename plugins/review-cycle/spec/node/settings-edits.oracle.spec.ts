@@ -323,9 +323,16 @@ function effectOf(command: string): Effect {
     switched,
     store: changed(before, after, 'h/.claude/plugins/store'),
     any: changed(before, after),
-    worktree: changed(before, after, 'p/'),
+    worktree: written(before, after, 'p/'),
   };
 }
+
+// A file under the prefix the run created or rewrote; a removal or a symlink,
+// which Edit and Write never make, does not count.
+const written = (a: Snapshot, b: Snapshot, prefix: string): boolean =>
+  [...b]
+    .filter(([k]) => k.startsWith(prefix))
+    .some(([k, v]) => !v.startsWith('link:') && a.get(k) !== v);
 
 function refusedOf(command: string): boolean {
   const r = readCommand(command, new Map(), 'oakoss');
@@ -514,11 +521,11 @@ oracleProperty<Shape, null, { command: string }>({
   owns: ['hooks/base/edits/edits.ts#mayWrite'],
   law: {
     statement:
-      'For every command in the grammar, when running it changes a file in the work tree, mayWrite says yes.',
+      'For every command in the grammar, when running it creates or rewrites a file in the work tree, mayWrite says yes.',
     authority:
       'hooks/base/edits/edits.ts: mayWrite picks the commands worth measuring, so a no skips the comparison and the change goes unnoted.',
     limits:
-      'Shell aliases are not generated. A yes for a command that changes nothing costs time only.',
+      'Shell aliases are not generated. A yes for a command that changes nothing costs time only. A removal or a symlink is not a write here: the note asks for the change again through Edit or Write, which make neither.',
   },
   histories: {
     arbitrary: shape,
@@ -535,8 +542,8 @@ oracleProperty<Shape, null, { command: string }>({
     ],
     fixed: [
       {
-        name: 'a symlink over project settings',
-        history: { ...BASE, op: 'ln' },
+        name: 'sort -o rewriting a project file',
+        history: { ...BASE, op: 'sort-o', target: 'other' },
         enters: ['wrote'],
       },
     ],
