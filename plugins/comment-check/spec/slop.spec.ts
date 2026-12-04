@@ -84,6 +84,19 @@ describe('pattern checks', () => {
       joined(write('/r/i.ts', '// This map is used to store open handles', 'const a = 1;')),
     ).not.toContain('History-flavored');
   });
+  test('an Edit is judged on its own lines, numbered as in the file', () => {
+    const file = [
+      '// Note: kept from before',
+      'const a = 1;',
+      '// TODO fix this',
+      'const b = 2;',
+      '',
+    ].join('\n');
+    const findings = (text: string) => slopFindings({ path: '/r/f.ts', file, text, replaced: 'x' });
+    expect(findings('const b = 2;')).toEqual([]);
+    expect(joined(findings('// TODO fix this\nconst b = 2;'))).toContain('3:// TODO fix this');
+    expect(joined(findings('// TODO fix this\nconst b = 2;'))).not.toContain('Note');
+  });
   test('a finding lists at most three line-numbered matches', () => {
     const findings = joined(
       write('/r/f.ts', ...Array.from({ length: 5 }, (_, i) => `// ===== ${i} =====`)),

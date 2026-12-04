@@ -96,6 +96,15 @@ function density(w: Written): string | null {
   return `${comments} of ${total} written lines are comments. Per the comment policy most WHAT-comments must be removed; keep only those stating a non-obvious WHY.`;
 }
 
+// The lines this call wrote, numbered as in the file: a comment already there
+// is not this edit's. Text the file does not hold verbatim falls back to it.
+function writtenLines(w: Written): { n: number; l: string }[] {
+  const at = w.file.indexOf(w.text);
+  if (w.text === '' || at === -1) return lines(w.file).map((l, i) => ({ n: i + 1, l }));
+  const start = w.file.slice(0, at).split('\n').length - 1;
+  return lines(w.text).map((l, i) => ({ n: start + i + 1, l }));
+}
+
 // Each finding as its label and up to three `line:text` matches.
 export function slopFindings(w: Written): string[] {
   if (skipsPath(w.path)) return [];
@@ -104,11 +113,11 @@ export function slopFindings(w: Written): string[] {
     const dense = density(w);
     if (dense) findings.push(`High comment density in this edit:\n${dense}`);
   }
-  const file = lines(w.file);
+  const written = writtenLines(w);
   for (const p of PATTERNS) {
-    const hits = file
-      .map((l, i) => `${i + 1}:${l}`)
-      .filter((_, i) => p.line.test(file[i] ?? '') && !p.unless?.test(file[i] ?? ''))
+    const hits = written
+      .filter(({ l }) => p.line.test(l) && !p.unless?.test(l))
+      .map(({ n, l }) => `${n}:${l}`)
       .slice(0, 3);
     if (hits.length > 0) findings.push(`${p.label}:\n${hits.join('\n')}`);
   }
