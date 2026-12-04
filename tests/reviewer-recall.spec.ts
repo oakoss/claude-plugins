@@ -29,7 +29,8 @@ type Repo = { dir: string; base: string; files: string[] };
 type Eval = {
   loadCases: (ctx: { state: { legs: string[] } }) => Promise<Case[]>;
   caseRepo: (c: Case) => Promise<Repo>;
-  brief: (repo: Repo, runDir: string, scratch: string, skill: string) => string;
+  brief: (repo: Repo, runDir: string, scratch: string, skill?: string) => string;
+  codexBrief: (text: string) => string;
   gradeCase: (
     c: Case,
     run: { output: string },
@@ -102,7 +103,36 @@ describe('case repositories', () => {
   );
 });
 
+test('a case built from a tree holding the eval leaves out its cases and results', async () => {
+  const repo = await run.caseRepo({
+    ...cases[0],
+    base: 'HEAD~1',
+    head: 'HEAD',
+    base_patch: undefined,
+    head_patch: undefined,
+  });
+  expect(git(ROOT, 'ls-tree', '--name-only', 'HEAD', 'evals/reviewer-recall')).not.toBe('');
+  for (const rev of ['HEAD~1', 'HEAD']) {
+    const files = git(repo.dir, 'ls-tree', '-r', '--name-only', rev).split('\n');
+    for (const leak of ['.config/tm.toml', 'evals/reviewer-recall', '.claude/hillclimb'])
+      expect(files.filter((f) => f === leak || f.startsWith(`${leak}/`))).toEqual([]);
+  }
+});
+
 describe('the brief', () => {
+  test('for Codex drops only the receipt ask', async () => {
+    const repo = await run.caseRepo(cases[0]);
+    const skill = readFileSync(
+      path.join(ROOT, 'plugins/review-cycle/skills/review/SKILL.md'),
+      'utf8',
+    );
+    const text = run.brief(repo, '/run', '/scratch', skill);
+    const codex = run.codexBrief(text);
+    expect(codex).not.toContain('Open your report');
+    expect(text.length - codex.length).toBeLessThan(260);
+    expect(codex).toContain('When findings share a cause');
+  });
+
   test("is the skill's spawn prompt without the falsifiable question", async () => {
     const skill = readFileSync(
       path.join(ROOT, 'plugins/review-cycle/skills/review/SKILL.md'),

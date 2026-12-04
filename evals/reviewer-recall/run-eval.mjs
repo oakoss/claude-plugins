@@ -314,6 +314,8 @@ async function extract(rev, dir) {
   rmSync(tar);
 }
 
+const LEAKS = ['.config/tm.toml', 'evals/reviewer-recall', '.claude/hillclimb'];
+
 async function buildRepo(c, dir) {
   // Beside the repository, not in it: it holds the commit message, which names the fix.
   const ready = `${dir}.ready`;
@@ -323,8 +325,11 @@ async function buildRepo(c, dir) {
   await sh('git', ['-c', 'init.defaultBranch=main', 'init', '-q'], { cwd: dir });
   await extract(c.base, dir);
   if (c.base_patch) await sh('git', ['apply', '--binary', join(HERE, c.base_patch)], { cwd: dir });
-  // tm maps the repository to its live tracker, whose comments describe these bugs.
-  const untrack = () => rmSync(join(dir, '.config', 'tm.toml'), { force: true });
+  // Each names the bugs: tm maps the repository to its live tracker, and the
+  // eval's own cases and results are in any tree from after it landed.
+  const untrack = () => {
+    for (const p of LEAKS) rmSync(join(dir, p), { recursive: true, force: true });
+  };
   untrack();
   // -f keeps tracked files the tree's own .gitignore matches.
   await sh('git', [...GIT_ID, 'add', '-A', '-f'], { cwd: dir });
@@ -516,11 +521,11 @@ function outsideCalls(lines, runDir, scratch) {
     .filter((s) => fenced.some((p) => s.includes(p))).length;
 }
 
+// codex review prints its own verdict, so its brief drops only the receipt ask.
+const codexBrief = (text) => text.replace(/ Open your report with two lines:[^.]*\./, '');
+
 async function runCodexLeg(repo, runDir, scratch) {
-  const instructions = brief(repo, runDir, scratch).replace(
-    / Open your report with two lines:[^.]*\.[^.]*\./,
-    '',
-  );
+  const instructions = codexBrief(brief(repo, runDir, scratch));
   const args = [
     'review',
     '--base',
@@ -1251,7 +1256,7 @@ async function main() {
 // gets here; rows may already be on disk, so say that and exit 1.
 let workersStarted = false;
 // judge-check.mjs imports the grader without starting a run.
-export { brief, caseRepo, gradeCase, loadCases, runCase, spendOf };
+export { brief, caseRepo, codexBrief, gradeCase, loadCases, runCase, spendOf };
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
   main().catch((e) => {
     const m = String(e?.message || e);
