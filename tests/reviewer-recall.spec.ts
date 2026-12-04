@@ -119,6 +119,31 @@ test('a case built from a tree holding the eval leaves out its cases and results
   }
 });
 
+test('a change only to the left-out paths still builds', async () => {
+  const patch = path.join(WORK, 'eval-only.patch');
+  writeFileSync(
+    patch,
+    'diff --git a/.claude/hillclimb/x b/.claude/hillclimb/x\nnew file mode 100644\n--- /dev/null\n+++ b/.claude/hillclimb/x\n@@ -0,0 +1 @@\n+x\n',
+  );
+  const here = path.join(ROOT, 'evals/reviewer-recall');
+  const eval_only = {
+    ...cases[0],
+    base: 'HEAD',
+    head: undefined,
+    base_patch: undefined,
+    head_patch: path.relative(here, patch),
+    message_file: path.relative(here, patch),
+  };
+  const repo = await run.caseRepo(eval_only);
+  expect(git(repo.dir, 'diff', '--name-only', 'HEAD~1', 'HEAD')).toBe('');
+  await expect(
+    withStub('', () => run.runCase(eval_only, { variant: 'baseline' })),
+  ).rejects.toMatchObject({
+    failure_class: 'harness',
+    message: expect.stringContaining('left-out paths'),
+  });
+});
+
 describe('the brief', () => {
   test('for Codex drops only the receipt ask', async () => {
     const repo = await run.caseRepo(cases[0]);

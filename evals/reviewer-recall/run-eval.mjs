@@ -346,7 +346,8 @@ async function buildRepo(c, dir) {
   }
   untrack();
   await sh('git', [...GIT_ID, 'add', '-A', '-f'], { cwd: dir });
-  await sh('git', [...GIT_ID, 'commit', '-q', '--no-verify', '-F', '-'], {
+  // A change to the left-out paths alone leaves nothing to commit.
+  await sh('git', [...GIT_ID, 'commit', '-q', '--no-verify', '--allow-empty', '-F', '-'], {
     cwd: dir,
     input: message,
   });
@@ -583,6 +584,8 @@ async function loadCases(ctx) {
 async function runCase(input, ctx) {
   await preparePlugin();
   const repo = await caseRepo(input);
+  // A reviewer shown no change finds nothing, which would score as a miss.
+  if (repo.files.length === 0) throw failed('the case changes only left-out paths', 'harness');
   const runId = `${input.id}.${ctx.variant}.${randomUUID().slice(0, 8)}`;
   const runDir = join(WORK, 'runs', runId);
   const scratch = join(WORK, 'scratch', runId);
