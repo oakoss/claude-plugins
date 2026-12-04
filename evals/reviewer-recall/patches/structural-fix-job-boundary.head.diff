@@ -1,0 +1,95 @@
+diff --git a/.changeset/review-cycle-restructure-on-hold.md b/.changeset/review-cycle-restructure-on-hold.md
+new file mode 100644
+index 0000000..4c74190
+--- /dev/null
++++ b/.changeset/review-cycle-restructure-on-hold.md
+@@ -0,0 +1,5 @@
++---
++review-cycle: patch
++---
++
++When a review's fixes start generating their own findings (the cycle's own-work hold, or findings held at the round limit in code an earlier round already fixed), the review skill now makes the structural fix in the same branch, as its own refactor commit, instead of asking you whether to restructure or cut. It replaces the special cases it kept patching with one rule or a table of every case, and re-reviews that. You are asked first only when the restructure would change behaviour you decided, and if its re-review draws findings in the same place again, the review stops with one recommendation. Other findings held at the round limit still come to you as before.
+diff --git a/plugins/review-cycle/hooks/review/own-work.ts b/plugins/review-cycle/hooks/review/own-work.ts
+index c93f72a..94a07a3 100644
+--- a/plugins/review-cycle/hooks/review/own-work.ts
++++ b/plugins/review-cycle/hooks/review/own-work.ts
+@@ -60,7 +60,7 @@ export function ownWorkOf(cited: readonly Cited[], ranges: Ranges, confirmation:
+     counted,
+     hold,
+     next: hold
+-      ? "apply none of this round's fixes: hold every finding, one showing a fix is wrong included, as at the ceiling, and offer the structural fix or a cut (Phase 10)"
++      ? "apply none of this round's fixes: hold every finding, one showing a fix is wrong included, as at the ceiling, and make the structural fix in this branch (Phase 10)"
+       : 'apply the fixes Phase 6’s bar admits',
+   };
+ }
+diff --git a/plugins/review-cycle/skills/review/SKILL.md b/plugins/review-cycle/skills/review/SKILL.md
+index 9d6e4bd..932e596 100644
+--- a/plugins/review-cycle/skills/review/SKILL.md
++++ b/plugins/review-cycle/skills/review/SKILL.md
+@@ -267,7 +267,7 @@ ### Phase 6: Verify fixes (self-check), then loop check
+ 
+ **Track where the fixes land.** Before deciding, record `git diff --name-only <spawnTree> <worktreeTree>` in the summary draft, from this iteration's spawn tree to the status tool's tree now. From the second iteration that applied fixes, a file in every fixing iteration's set means the fixes are not converging there: name it with its latest hunks (`git diff -U0 <spawnTree> <worktreeTree> -- <file> | grep '^@@'`) and say that repeated patching at one site argues for the structural fix, or cutting or deferring the piece that keeps drawing findings. A flagged file stays on the summary's `Churn:` line even when the loop later converges. Churn covers loop iterations only, not Phase 8's pass. Record too what the fixes added in all: `git diff --shortstat <iteration 1's spawnTree> <worktreeTree>`.
+ 
+-**Count the findings this cycle's fixes caused, before Phase 5 applies any.** From iteration 2, pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings`, each with the path relative to `<PROJECT_ROOT>` and the line it cites and `fixWrong: true` when it says one of this cycle's fixes is wrong, with iteration 1's spawnTree as `since`, and `confirmation: true` for a confirmation pass. Its `ownWork` attributes a finding to this cycle's fixes when it cites a line those fixes changed since that tree or says one is wrong, otherwise to the original work. Record `iteration N: <ownWork.counted>`. When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches. When the tool is missing or `ownWork` holds an error, count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`, and treat a non-confirmation iteration where most came from the fixes as `ownWork.hold`.
++**Count the findings this cycle's fixes caused, before Phase 5 applies any.** From iteration 2, pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings`, each with the path relative to `<PROJECT_ROOT>` and the line it cites and `fixWrong: true` when it says one of this cycle's fixes is wrong, with iteration 1's spawnTree as `since`, and `confirmation: true` for a confirmation pass. Its `ownWork` attributes a finding to this cycle's fixes when it cites a line those fixes changed since that tree or says one is wrong, otherwise to the original work. Record `iteration N: <ownWork.counted>`. When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 makes the structural fix instead of more patches. When the tool is missing or `ownWork` holds an error, count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`, and treat a non-confirmation iteration where most came from the fixes as `ownWork.hold`.
+ 
+ **Record each iteration's cost as its legs report.** Take the time again (`date +%s`); the difference from Phase 3's is the iteration's wall-clock. A subagent can notify more than once with its running usage (`subagent_tokens`, `duration_ms`), so keep only its latest; `subagent_tokens` is the size of its final context, not what it spent. What the legs spent the summary tool counts itself, from the gate's record of each finished reviewer leg and of each finished Codex log `mcp__review-cycle__codex_log` read, so read every Codex leg's log with that tool once it finishes. Capped legs report no notification usage; name them as not reported. The minutes and legs cover loop iterations only, not Phases 7 and 8.
+ 
+@@ -382,7 +382,7 @@ ### Phase 9: Final summary
+ 
+ ### Phase 10: Finish
+ 
+-When the final state is clean, nothing is still held at the ceiling, and every path is covered, commit the reviewed work now, as its own Bash call. Commit each fix as a fixup of the commit that last touched its lines, which `git blame -L<n>,<n> --porcelain HEAD -- <file>` names: `git add <files> && git commit --fixup=<commit>` (the gate refuses a `git add` followed by `;` or a newline). A fix whose lines blame to several commits, to a pushed one (`git branch -r --contains <commit>` lists a branch), or to a new file is a plain commit. Fold fixups before pushing with `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <onto> </dev/null`, which keeps the reviewed tree and rewrites nothing pushed: `<onto>` is `@{u}` once the branch is pushed, else `reviewBase`, else `--root` when that is the empty tree. Skip the commit and stop after the summary when the user's message held off a commit ("don't commit", "not yet"), or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none. When findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. When the held findings fall in a function or area an earlier iteration also fixed, offer first to reconsider the approach, naming the smaller design or the cut that would remove that area's findings rather than patch them. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above. A gate refusal names the uncovered paths; rephrasing the command gains nothing.
++When the final state is clean, nothing is still held at the ceiling, and every path is covered, commit the reviewed work now, as its own Bash call. Commit each fix as a fixup of the commit that last touched its lines, which `git blame -L<n>,<n> --porcelain HEAD -- <file>` names: `git add <files> && git commit --fixup=<commit>` (the gate refuses a `git add` followed by `;` or a newline). A fix whose lines blame to several commits, to a pushed one (`git branch -r --contains <commit>` lists a branch), or to a new file is a plain commit. Fold fixups before pushing with `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <onto> </dev/null`, which keeps the reviewed tree and rewrites nothing pushed: `<onto>` is `@{u}` once the branch is pushed, else `reviewBase`, else `--root` when that is the empty tree. Skip the commit and stop after the summary when the user's message held off a commit ("don't commit", "not yet"), or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none. When findings were held by `ownWork.hold`, or at the ceiling where an earlier iteration also fixed, the fixes are generating their own work: neither patch them nor ask. Make the structural fix in this branch, as its own refactor commit (one rule or a case table), give it Phase 6's re-review, and commit as above. Ask the user first only when the structural fix changes behaviour they decided. When that re-review draws findings in the same area again, stop and end your reply with one recommendation and its reason. When other findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above. A gate refusal names the uncovered paths; review them.
+ 
+ Push only when `mcp__review-cycle__status` reports `mayPush`: the user's stop-before setting lets a push run, or a grant from `mcp__review-cycle__act_on` quoting them covers one. When its `prUpdates` is not `ask`, also push a fix to the user's own open, unapproved pull request without asking: the gate runs it, or says why not. Open a pull request only when the status reports `mayOpenPr`.
+ 
+diff --git a/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts b/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
+index 105b980..c28d78f 100644
+--- a/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
+@@ -27,7 +27,7 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
+     'or when findings other than held ones remain that need their decision; a finding deferred with its reason in the ledger needs none.',
+   );
+   expect(ten).toContain(
+-    "When findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. When the held findings fall in a function or area an earlier iteration also fixed, offer first to reconsider the approach, naming the smaller design or the cut that would remove that area's findings rather than patch them. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above.",
++    "When other findings are held at the ceiling outside a job (Phase 1), skip the commit and end your reply by listing them and asking in plain prose, not a dialog, whether to apply them or commit with them deferred; the user may answer with something else entirely. Applied, they get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list. A clean re-review with every path covered commits as above. Deferred, they leave nothing held: record them as Phase 9 does, kind `deferred`, then commit as above.",
+   );
+   expect(text).toContain('ceiling of <max> reached, N findings held');
+   expect(text).toContain(
+diff --git a/plugins/review-cycle/spec/node/convergence-anchors.spec.ts b/plugins/review-cycle/spec/node/convergence-anchors.spec.ts
+index 75fad41..86b1a15 100644
+--- a/plugins/review-cycle/spec/node/convergence-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/convergence-anchors.spec.ts
+@@ -49,8 +49,16 @@ test('a pre-existing finding is deferred to the ledger, not fixed', () => {
+   );
+ });
+ 
+-test('findings held in an area fixed before offer to reconsider the approach first', () => {
++test('fixes generating their own work get the structural fix in this branch, unasked', () => {
+   const text = skillText('review-cycle', 'review');
+   const ten = text.slice(text.indexOf('### Phase 10'));
+-  expect(ten).toContain('offer first to reconsider the approach, naming the smaller design');
++  expect(ten).toContain(
++    'the fixes are generating their own work: neither patch them nor ask. Make the structural fix in this branch, as its own refactor commit',
++  );
++  expect(ten).toContain(
++    'Ask the user first only when the structural fix changes behaviour they decided',
++  );
++  expect(ten).toContain(
++    'When that re-review draws findings in the same area again, stop and end your reply with one recommendation and its reason.',
++  );
+ });
+diff --git a/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts b/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
+index f4b4761..1b038b2 100644
+--- a/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
+@@ -21,7 +21,7 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
+   );
+   expect(six).toContain('Record `iteration N: <ownWork.counted>`.');
+   expect(six).toContain(
+-    'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches.',
++    'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 makes the structural fix instead of more patches.',
+   );
+   // Without the tool, the rule still holds by hand.
+   expect(six).toContain(

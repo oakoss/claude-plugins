@@ -1,0 +1,50 @@
+{
+  "metrics": [
+    {
+      "id": "caught",
+      "label": "Caught",
+      "kind": "binary"
+    },
+    {
+      "id": "caught_above_bar",
+      "label": "Caught ≥ bar",
+      "kind": "binary"
+    },
+    {
+      "id": "other_above_bar",
+      "label": "Other ≥ bar",
+      "kind": "float",
+      "scale": 20,
+      "better": "lower"
+    }
+  ],
+  "perf_fields": [
+    {
+      "id": "reported_cost_usd",
+      "label": "Cost",
+      "unit": "$"
+    },
+    {
+      "id": "latency_s",
+      "label": "Time",
+      "unit": "s"
+    },
+    {
+      "id": "num_turns",
+      "label": "Turns"
+    },
+    {
+      "id": "tool_calls",
+      "label": "Tool calls"
+    }
+  ],
+  "legs": [
+    "code-reviewer",
+    "pr-test-analyzer",
+    "silent-failure-hunter",
+    "type-design-analyzer",
+    "codex"
+  ],
+  "harness_paths": ["evals/reviewer-recall/cases.json"],
+  "harness_sha": "ea0dd169d6bbbc89a042b69d677dae9200738bacc57cf26142315e5dde04299c"
+}

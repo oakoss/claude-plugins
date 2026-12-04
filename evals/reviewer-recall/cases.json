@@ -1,0 +1,142 @@
+[
+  {
+    "id": "structural-fix-job-boundary",
+    "base": "5dc5bfa",
+    "head_patch": "patches/structural-fix-job-boundary.head.diff",
+    "message_file": "patches/6295685.msg",
+    "tags": ["prose", "caught"],
+    "primary": "The new Phase 10 rule for findings held by ownWork.hold, or at the ceiling in an area an earlier iteration fixed, has no 'outside a job' qualifier, so under a job it tells the agent to make the structural fix and commit (or ask the user), contradicting Phase 1's rule that under a job such holds shelve the bead without asking.",
+    "secondaries": [
+      "The structural fix's re-review has no exemption from the iteration ceiling: Phase 5 forbids fixes at the ceiling and Phase 6 loops back only below it, so the structural fix cannot get its re-review there.",
+      "Original-work findings held by ownWork.hold fall into neither the structural-fix path nor the ask-the-user path, so they are neither fixed, asked about, nor recorded."
+    ]
+  },
+  {
+    "id": "below-bar-matcher",
+    "base": "5dc5bfa",
+    "base_patch": "patches/below-bar-matcher.base.diff",
+    "head_patch": "patches/below-bar-matcher.head.diff",
+    "message_file": "patches/d6e5a3e.msg",
+    "tags": ["code", "caught"],
+    "primary": "BELOW_BAR (/\\bbelow (?:the bar|(?:the reporting )?threshold)\\b/i) matches anywhere in the reason and only a few phrasings: it refuses deferrals that merely mention the bar (e.g. 'held at the ceiling, not below the bar') and misses common below-the-bar wordings ('below the threshold', 'below-the-bar', 'below the iteration-2 bar'), so real deferrals are refused and below-the-bar ones are still recorded.",
+    "secondaries": [
+      "Phase 9's new 'deferred above the bar' wording contradicts Phase 5's rule that every confirmed pre-existing deferral is recorded in the ledger, whatever its severity.",
+      "Findings left alone as below the bar are refused by the ledger but counted nowhere in the summary, so they vanish from both."
+    ]
+  },
+  {
+    "id": "merge-skill-behind-remedy",
+    "base": "0030636^",
+    "head": "0030636",
+    "tags": ["prose", "fixed-later"],
+    "primary": "The merge skill stops on mergeStateStatus BEHIND but offers only /pr-kit:fix-ci (failing checks) or /pr-kit:fix-merge-conflicts (conflicts), neither of which brings a branch that is only behind its base up to date, so the offered remedy cannot unblock it.",
+    "secondaries": []
+  },
+  {
+    "id": "merge-unstable-pending",
+    "base": "0030636^",
+    "head": "0030636",
+    "tags": ["prose", "fixed-later"],
+    "primary": "The merge skill says mergeStateStatus UNSTABLE means a check that is not required failed, but GitHub also reports UNSTABLE while a non-required check is still pending; the agent then misreports a running check as failed and asks instead of merging when every required check has passed.",
+    "secondaries": []
+  },
+  {
+    "id": "pull-number-trailing-digits",
+    "base": "a8e35d6^",
+    "head": "a8e35d6",
+    "tags": ["code", "fixed-later"],
+    "primary": "pullNumberOf takes the trailing digits of the gh pr merge selector (/(\\d+)\\/?$/), so a URL like .../pull/130/files/131 reads as #131 while gh merges #130, and a branch-name selector ending in digits (fix-42) reads as #42; the release decision is made against the wrong pull request.",
+    "secondaries": []
+  },
+  {
+    "id": "draft-checks-passed-on-failure",
+    "base": "a58dba8^",
+    "head": "a58dba8",
+    "tags": ["code", "fixed-later"],
+    "primary": "The draft branch of lineOf shows '✓ checks passed' whenever no required GitHub App check is pending (only isRequiredPending is tested), so a draft whose workflow run failed or is still running is shown as passed.",
+    "secondaries": []
+  },
+  {
+    "id": "settings-guard-perl-e",
+    "base": "e8e180f^",
+    "head": "e8e180f",
+    "tags": ["code", "fixed-later"],
+    "primary": "perl and ruby are listed only in IN_PLACE (a write counted only with -i/--in-place) and not in INTERPRETERS, so a perl -e or ruby -e one-liner that opens a Claude settings file for writing is not refused.",
+    "secondaries": []
+  },
+  {
+    "id": "settings-guard-claude-install",
+    "base": "e8e180f^",
+    "head": "e8e180f",
+    "tags": ["code", "fixed-later"],
+    "primary": "writes() checks the basename of every word of the statement against WRITERS, so an argument word such as the subcommand install in 'claude plugin install ...' (or 'grep install .claude/settings.json') counts as a file-writing program, and a command that only names a settings path is refused as a settings write.",
+    "secondaries": []
+  },
+  {
+    "id": "review-containment-parity",
+    "base": "5febe83^",
+    "head": "5febe83",
+    "tags": ["prose", "fixed-later"],
+    "primary": "Phase 7 claims to carry 'the same containment clauses Phase 3's prompt carries' and quotes them with 'and delete it when you finish', but the Phase 3 reviewer spawn prompt (and review-pr's) has no delete clause and no instruction to end processes it started, so Phase 3 reviewers leave their mktemp directories and processes behind.",
+    "secondaries": []
+  },
+  {
+    "id": "npm-pu-publish",
+    "base": "30102ab^",
+    "head": "30102ab",
+    "tags": ["code", "fixed-later"],
+    "primary": "The npm publish matcher /^pub(l(i(sh?)?)?)?$/ (commented 'npm takes any abbreviation from pub') misses 'npm pu', which npm accepts as publish, so 'npm pu' publishes a package without the gate treating it as a release step.",
+    "secondaries": []
+  },
+  {
+    "id": "install-counted-as-writer",
+    "base": "8c85eaa^",
+    "head": "8c85eaa",
+    "tags": ["code", "fixed-later"],
+    "primary": "'install' is in WRITERS and every word of a statement is checked, so 'pnpm install' / 'npm install' draws the 'files changed while this command ran ... use Edit or Write instead' note on an ordinary dependency install.",
+    "secondaries": []
+  },
+  {
+    "id": "prkit-force-push-guard-shell-var",
+    "base": "1d5679c^",
+    "head": "1d5679c",
+    "tags": ["prose", "fixed-later"],
+    "primary": "make-pr-easy-to-review keeps the pre-rewrite tree in a shell variable (ORIGINAL_TREE=$(git rev-parse ...)) and checks it many tool calls later before force-pushing; shell state does not persist between Bash tool calls, so the variable is empty and the do-not-force-push check can never fire.",
+    "secondaries": [
+      "The fetch before capturing the tree is not &&-chained, so a failed fetch captures a stale ref.",
+      "fix-ci merges main rather than the pull request's base branch.",
+      "fix-ci's push loop has no round cap."
+    ]
+  },
+  {
+    "id": "prkit-conflict-markers-staged-only",
+    "base": "1d5679c^",
+    "head": "1d5679c",
+    "tags": ["prose", "fixed-later"],
+    "primary": "fix-merge-conflicts verifies with 'git diff --cached --check', which inspects only staged changes, so conflict markers left in an unstaged or still-unmerged file pass the check.",
+    "secondaries": [
+      "fix-merge-conflicts gives no warning that ours and theirs swap meaning during a rebase.",
+      "get-pr-comments drops every outdated review thread even when it is unresolved.",
+      "get-pr-comments reads reviewThreads(first:100) without pagination, losing threads past the first page."
+    ]
+  },
+  {
+    "id": "hand-count-hold",
+    "base": "b9c6d18",
+    "head_patch": "patches/hand-count-hold.head.diff",
+    "message_file": "patches/a43b30a.msg",
+    "tags": ["prose", "caught"],
+    "primary": "The hand-count fallback (used when the status tool is missing or ownWork holds an error) says only 'hold when most came from the fixes': it dropped the old text's exemption for confirmation passes, which ownWorkOf still applies, and Phase 5 now holds only when ownWork.hold is true, so a hand count's hold either never reaches Phase 5 or holds a confirmation pass.",
+    "secondaries": []
+  },
+  {
+    "id": "sentinel-index-bypass",
+    "base": "b8cea2d^",
+    "head": "b8cea2d",
+    "tags": ["code", "fixed-later"],
+    "primary": "compute_hash_from_anchor hashes only 'git diff --binary <anchor>' (anchor against the working tree) and ignores the index: staging unreviewed content and then restoring the working tree to the reviewed state keeps the hash matching, so the commit gate lets the staged unreviewed content be committed.",
+    "secondaries": [
+      "'git cat-file -e' accepts any object, a blob included, as the anchor instead of requiring a commit or tree."
+    ]
+  }
+]

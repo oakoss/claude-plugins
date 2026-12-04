@@ -7,8 +7,9 @@ export default defineConfig({
   categories: {
     correctness: 'error',
   },
-  // types/ holds the generated claude-code.d.ts.
-  ignorePatterns: ['node_modules', 'types'],
+  // types/ holds the generated claude-code.d.ts; the eval runner is the claude-api
+  // skill's runner scaffold, kept close to upstream.
+  ignorePatterns: ['node_modules', 'types', 'evals/*/run-eval.mjs'],
   rules: {
     eqeqeq: 'error',
     'no-console': 'warn',
