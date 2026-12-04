@@ -8,6 +8,7 @@
     "url": "https://github.com/oakoss"
   },
   "license": "MIT",
+  "icon": "assets/icon.png",
   "repository": "https://github.com/oakoss/claude-plugins",
   "homepage": "https://github.com/oakoss/claude-plugins/tree/main/plugins/review-cycle",
   "keywords": ["code-review", "review-loop", "codex", "automation", "hooks", "pr-review"],

@@ -38,6 +38,19 @@ describe.each(plugins)('the %s plugin', (name) => {
     expect(existsSync(path.join(ROOT, 'plugins', name, file))).toBe(true);
   });
 
+  // `claude plugin validate` reports ICON_MISSING without one, and the
+  // developer portal keeps the first icon it sees as the listing's.
+  test('ships a square PNG icon of 512 to 2048 px under 2 MB', () => {
+    expect(manifest.icon).toBe('assets/icon.png');
+    const png = readFileSync(path.join(ROOT, 'plugins', name, manifest.icon));
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const width = png.readUInt32BE(16);
+    expect(png.readUInt32BE(20)).toBe(width);
+    expect(width).toBeGreaterThanOrEqual(512);
+    expect(width).toBeLessThanOrEqual(2048);
+    expect(png.length).toBeLessThan(2 * 1024 * 1024);
+  });
+
   // Tracked files only: an untracked leftover on one machine is not the plugin.
   test('keeps only plugin.json inside .claude-plugin', () => {
     const tracked = execFileSync('git', ['ls-files', `plugins/${name}/.claude-plugin`], {
