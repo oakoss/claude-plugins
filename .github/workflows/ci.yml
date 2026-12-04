@@ -243,8 +243,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # tests/reviewer-recall.spec.ts rebuilds its cases from past commits.
       - name: Harden and checkout
         uses: $/.github/actions/harden-checkout
+        with:
+          fetch-depth: 0
 
       # Installs pnpm (version from `packageManager`) and Node, restoring the
       # pnpm store; the next step installs the workspace's dependencies,

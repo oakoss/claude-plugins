@@ -1,0 +1,160 @@
+diff --git a/.changeset/review-cycle-below-bar-not-recorded.md b/.changeset/review-cycle-below-bar-not-recorded.md
+new file mode 100644
+index 0000000..f2086e9
+--- /dev/null
++++ b/.changeset/review-cycle-below-bar-not-recorded.md
+@@ -0,0 +1,5 @@
++---
++review-cycle: minor
++---
++
++The findings ledger no longer records findings a review deferred or left alone as below the bar. They were four of every five deferrals and came back into every later review's brief, where they read as open work. The review summary still lists each one with its reviewer, and the summary tool counts them by reviewer, so nothing is lost from the record of what a cycle found. `mcp__review-cycle__ledger_record` refuses such an entry, naming every one in the batch, and says to pass a carried entry's id in `resolve` instead. Below-the-bar entries already in the ledger stay readable until a cycle resolves them.
+diff --git a/plugins/review-cycle/README.md b/plugins/review-cycle/README.md
+index d3a2787..212d2dc 100644
+--- a/plugins/review-cycle/README.md
++++ b/plugins/review-cycle/README.md
+@@ -166,7 +166,7 @@ ### Compaction during a review
+ 
+ ### Findings ledger
+ 
+-The review skill keeps a per-repository ledger of the findings a cycle settled without fixing: deferred, rebutted, examined and left alone on purpose, or raised as a question. At the start of a cycle it reads the entries for the changed paths that bear on the change into every reviewer's brief, so a reviewer in a later session or a follow-up PR does not re-raise what an earlier cycle decided. A read returns at most about 8,000 characters, the entries holding the most of the cycle's query words first, and pages for more; an entry settled more than 90 days ago comes back whatever the query, ahead of every other entry. Each entry records the file as the last cycle to carry it reviewed it; when the file has changed since and the change touches the code the entry cites, the entry is open again. An entry settled more than 90 days ago is open again too, so a deferral nobody revisits does not stay settled for good. At the end the cycle records what it settled, carries forward what it settled again unchanged, and removes the entries it fixed. Fixed findings are never recorded.
++The review skill keeps a per-repository ledger of the findings a cycle settled without fixing: deferred, rebutted, examined and left alone on purpose, or raised as a question. At the start of a cycle it reads the entries for the changed paths that bear on the change into every reviewer's brief, so a reviewer in a later session or a follow-up PR does not re-raise what an earlier cycle decided. A read returns at most about 8,000 characters, the entries holding the most of the cycle's query words first, and pages for more; an entry settled more than 90 days ago comes back whatever the query, ahead of every other entry. Each entry records the file as the last cycle to carry it reviewed it; when the file has changed since and the change touches the code the entry cites, the entry is open again. An entry settled more than 90 days ago is open again too, so a deferral nobody revisits does not stay settled for good. At the end the cycle records what it settled, carries forward what it settled again unchanged, and removes the entries it fixed. Fixed findings are never recorded, and neither are findings deferred or left alone as below the bar: the summary lists and counts those by reviewer, and the ledger keeps the ones it already holds until a cycle resolves them.
+ 
+ The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp__review-cycle__ledger_record` tools, also while the gate is switched off. It lives in the plugin's own store under your Claude Code configuration directory, not in the repository, so it needs no gitignore entry and never shows up as a change. Worktrees of one repository share it. It keeps the newest entries that fit in 384 KiB per repository (several hundred at a typical 470 bytes each), and ledgers for the 10 repositories recorded to most recently; to drop an entry sooner, ask the agent to resolve it by id. A carried entry whose file is gone is dropped. When the code an entry cites moved to another file, ask the agent to move the entry to that path: it keeps its date and comes back on reviews of the new file instead of the old one. Stored entries this version cannot read, such as ones a newer version wrote, are dropped by the next record, which says how many.
+ 
+diff --git a/plugins/review-cycle/hooks/review/ledger/ledger.ts b/plugins/review-cycle/hooks/review/ledger/ledger.ts
+index 3f79985..2c794dd 100644
+--- a/plugins/review-cycle/hooks/review/ledger/ledger.ts
++++ b/plugins/review-cycle/hooks/review/ledger/ledger.ts
+@@ -258,6 +258,15 @@ export type Recording = { add: NewEntry[]; resolve: string[]; keep: string[]; mo
+ 
+ const isId = (r: unknown): r is string => typeof r === 'string' && /^[0-9a-f]{8}$/.test(r);
+ 
++// A deferral or leave-alone whose reason is the review's bar. The summary
++// counts these per leg; recorded, they were four of every five deferrals and
++// came back to every brief. Stored ones stay readable: only a record refuses.
++const BELOW_BAR = /\bbelow (?:the bar|(?:the reporting )?threshold)\b/i;
++
++export function isBelowBar(e: Pick<NewEntry, 'kind' | 'reason'>): boolean {
++  return (e.kind === 'deferred' || e.kind === 'left-alone') && BELOW_BAR.test(e.reason);
++}
++
+ function ids(v: unknown): v is string[] {
+   return Array.isArray(v) && v.every((r) => isId(r));
+ }
+@@ -297,6 +306,12 @@ export function parseRecord(input: unknown): Recording | { error: string } {
+     if ('error' in e) return { error: `entries[${n}]: ${e.error}` };
+     add.push(e);
+   }
++  const below = add.flatMap((e, n) => (isBelowBar(e) ? [n] : []));
++  if (below.length > 0) {
++    return {
++      error: `entries[${below.join(', ')}]: a finding below the bar is not recorded, since the summary's deferred list counts it by leg; leave it out, and pass a carried entry's id in \`resolve\``,
++    };
++  }
+   const move: Move[] = [];
+   for (const [n, raw] of rawMove.entries()) {
+     const m = moveOf(raw);
+diff --git a/plugins/review-cycle/hooks/review/ledger/tools.ts b/plugins/review-cycle/hooks/review/ledger/tools.ts
+index 108facb..553ec52 100644
+--- a/plugins/review-cycle/hooks/review/ledger/tools.ts
++++ b/plugins/review-cycle/hooks/review/ledger/tools.ts
+@@ -50,7 +50,7 @@ export async function registerLedger($: $): Promise<void> {
+     });
+     await $.tool.register({
+       name: 'ledger_record',
+-      description: `Records what a review cycle settled without fixing into this repository's findings ledger. \`entries\` adds findings, each stamped with its file's blob in the working tree and today's date, so every path must be a file there; text is collapsed to one line and clipped at ${MAX_TEXT} characters, and the same finding at the same path replaces its entry. \`keep\` carries entries by id: each gets its file's current blob and keeps its date, and one whose file is gone is dropped. \`move\` does the same for an entry whose code moved to another file, giving it that path and a new id; it needs no \`keep\`. \`resolve\` removes entries by id. When a \`class\` reaches entries settled on ${RECUR_DATES} different dates by this record, the answer's \`propose\` lists it with its newest instances: a finding that keeps recurring, which the project could encode as code, a check, or a line in its \`AGENTS.md\` or \`CLAUDE.md\`. A class already there is not proposed again unless its entries fall below ${RECUR_DATES} dates, as when they are resolved, and reach it again. The ledger keeps the newest entries that fit in ${MAX_LEDGER_BYTES / 1024} KiB per repository, and ledgers for the ${MAX_REPOS} most recently recorded repositories.`,
++      description: `Records what a review cycle settled without fixing into this repository's findings ledger. \`entries\` adds findings, each stamped with its file's blob in the working tree and today's date, so every path must be a file there; text is collapsed to one line and clipped at ${MAX_TEXT} characters, and the same finding at the same path replaces its entry. \`keep\` carries entries by id: each gets its file's current blob and keeps its date, and one whose file is gone is dropped. \`move\` does the same for an entry whose code moved to another file, giving it that path and a new id; it needs no \`keep\`. \`resolve\` removes entries by id. A \`deferred\` or \`left-alone\` finding whose reason is below the bar or threshold is refused: the review summary counts those by leg instead. When a \`class\` reaches entries settled on ${RECUR_DATES} different dates by this record, the answer's \`propose\` lists it with its newest instances: a finding that keeps recurring, which the project could encode as code, a check, or a line in its \`AGENTS.md\` or \`CLAUDE.md\`. A class already there is not proposed again unless its entries fall below ${RECUR_DATES} dates, as when they are resolved, and reach it again. The ledger keeps the newest entries that fit in ${MAX_LEDGER_BYTES / 1024} KiB per repository, and ledgers for the ${MAX_REPOS} most recently recorded repositories.`,
+       inputSchema: {
+         type: 'object',
+         properties: {
+diff --git a/plugins/review-cycle/skills/review/SKILL.md b/plugins/review-cycle/skills/review/SKILL.md
+index 76f5f84..ef229ca 100644
+--- a/plugins/review-cycle/skills/review/SKILL.md
++++ b/plugins/review-cycle/skills/review/SKILL.md
+@@ -324,7 +324,7 @@ ### Phase 8: Confirm coverage
+ 
+ ### Phase 9: Final summary
+ 
+-**Record the cycle in the ledger first**, with the `mcp__review-cycle__ledger_record` tool. Pass as `entries` every finding this cycle deferred, rebutted, or examined and left alone on purpose, and every question, each with its path, line when it has one, kind (`deferred`, `rebutted`, `left-alone`, `question`), the finding, the reason (the deferral criterion, the measurement or documentation that rebutted it, or why it was left alone), the leg that raised it, and a `class` when it instances a general rule, in the words of a class Phase 3 kept when one fits, since only an exact match recurs. Pass as `resolve` the ids of carried entries this cycle fixed, or found no longer apply. Pass as `keep` the ids of every other carried entry that was not reopened: the tool stamps each with its file as this cycle reviewed it, keeps its date, and drops one whose file is gone. One whose code moved to another file goes in `move` instead, with that file's path. A reopened entry the legs settled again goes in `entries` as this cycle now sees it, which dates it today, with its old id in `resolve` when the wording changed. A fixed finding is never recorded: the code changed, so raising it again means it came back. When there is nothing to record, keep or resolve, skip the call. The tool refuses a malformed batch whole and names the first fault; correct it and call again. When the tool does not exist or cannot record, the summary says `not recorded (<its answer, or tool missing>)`. Skip this step when the cycle was aborted. When the answer lists `propose`, a finding keeps recurring: end your reply proposing for each class the cheapest fix at the source (code, then a check, then a line in the project's `AGENTS.md` or `CLAUDE.md`), and ask which to make. Never write one without the user's yes; under a job (Phase 1), report them instead.
++**Record the cycle in the ledger first**, with the `mcp__review-cycle__ledger_record` tool. Pass as `entries` every finding this cycle deferred above the bar, rebutted, or examined and left alone on purpose, and every question, each with its path, line when it has one, kind (`deferred`, `rebutted`, `left-alone`, `question`), the finding, the reason (the deferral criterion, the measurement or documentation that rebutted it, or why it was left alone), the leg that raised it, and a `class` when it instances a general rule, in the words of a class Phase 3 kept when one fits, since only an exact match recurs. Pass as `resolve` the ids of carried entries this cycle fixed, or found no longer apply. Pass as `keep` the ids of every other carried entry that was not reopened: the tool stamps each with its file as this cycle reviewed it, keeps its date, and drops one whose file is gone. One whose code moved to another file goes in `move` instead, with that file's path. A reopened entry the legs settled again goes in `entries` as this cycle now sees it, which dates it today, with its old id in `resolve` when the wording changed. A fixed finding is never recorded: the code changed, so raising it again means it came back. When there is nothing to record, keep or resolve, skip the call. The tool refuses a malformed batch whole and names the first fault; correct it and call again. When the tool does not exist or cannot record, the summary says `not recorded (<its answer, or tool missing>)`. Skip this step when the cycle was aborted. When the answer lists `propose`, a finding keeps recurring: end your reply proposing for each class the cheapest fix at the source (code, then a check, then a line in the project's `AGENTS.md` or `CLAUDE.md`), and ask which to make. Never write one without the user's yes; under a job (Phase 1), report them instead.
+ 
+ Call `mcp__review-cycle__sweep` first, so the summary can report what it ended and removed. Then, after any Phase 10 commit, pass this summary as `text` to `mcp__review-cycle__summary`, every field by its name below and in this order: the transcript folds its result, so your reply stays on screen. When that tool does not exist, print it in your final message as a `text` block instead. Prose may explain it, but never replaces it, and your reply ends with the final state and what the user must read or answer. List each fixed and deferred finding as its own bullet, ending with its leg, the side of Phase 6's bar it falls on (`above` or `below`, whatever the iteration) and the iteration that raised it, since the tool keeps them to measure the loop:
+ 
+@@ -393,7 +393,7 @@ ### Phase 11: Follow-ups
+ 1. **Sort the deferred findings.** *Fix now*: the fix is a sentence or a test, below the bar and `pre-existing` included. *Leave*: held at the ceiling, cannot happen, deliberate design, the user's judgment call, or a fix-vs-defer criterion; each keeps its reason.
+ 2. **Fix the fix-now group**, then Phase 6's self-check and fact verification, then a confirmation pass by `review-cycle:code-reviewer` on the follow-up's delta, plus Codex when a fix rests on a claim about tool behavior; call `mcp__review-cycle__scratch` first and `mcp__review-cycle__sweep` after.
+ 3. **Never patch a follow-up fix.** When the pass faults any of them, discard the whole follow-up (restore what it changed, delete what it created) and move every fix-now finding to *Leave* (`follow-up failed review`). When clean, commit it as one follow-up commit and push per Phase 10.
+-4. **Resolve the fixed findings**: read their ids with `mcp__review-cycle__ledger`, pass them to `mcp__review-cycle__ledger_record` as `resolve`, and once the commit is pushed, rewrite an open pull request's Known issues.
++4. **Resolve the fixed findings** the ledger holds: read their ids with `mcp__review-cycle__ledger`, pass them to `mcp__review-cycle__ledger_record` as `resolve`, and once the commit is pushed, rewrite an open pull request's Known issues.
+ 5. **End the reply** with the commit and what it fixed, each left finding with its reason, then one question in its own paragraph: whether to file any of them, above any question about a push the reply ends with. Under a job (Phase 1), report them instead of asking.
+ 
+ ## Things to NOT do
+diff --git a/plugins/review-cycle/spec/node/ledger-anchors.spec.ts b/plugins/review-cycle/spec/node/ledger-anchors.spec.ts
+index 2bd626e..91f4287 100644
+--- a/plugins/review-cycle/spec/node/ledger-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/ledger-anchors.spec.ts
+@@ -42,6 +42,9 @@ test('every brief carries the ledger, and changed code reopens an entry', () =>
+ test('Phase 9 records what the cycle settled and resolves what it fixed', () => {
+   const text = skillText('review-cycle', 'review');
+   expect(text).toContain('**Record the cycle in the ledger first**');
++  // The record tool refuses a below-the-bar entry; the summary counts it instead.
++  expect(text).toContain('Pass as `entries` every finding this cycle deferred above the bar,');
++  expect(text).toContain('4. **Resolve the fixed findings** the ledger holds:');
+   expect(text).toContain('`mcp__review-cycle__ledger_record`');
+   expect(text).toContain('Pass as `resolve` the ids of carried entries this cycle fixed');
+   expect(text).toContain('A fixed finding is never recorded');
+diff --git a/plugins/review-cycle/spec/review/ledger/ledger.spec.ts b/plugins/review-cycle/spec/review/ledger/ledger.spec.ts
+index e688997..f77656e 100644
+--- a/plugins/review-cycle/spec/review/ledger/ledger.spec.ts
++++ b/plugins/review-cycle/spec/review/ledger/ledger.spec.ts
+@@ -69,6 +69,34 @@ describe('parseRecord', () => {
+     const r = parseRecord({ entries: [finding()], resolve: ['0000beef'], keep: ['0000cafe'] });
+     expect(r).toEqual({ add: [finding()], resolve: ['0000beef'], keep: ['0000cafe'], move: [] });
+   });
++  // The reason shapes recorded cycles used for the bar, as the ledger holds them.
++  test.each([
++    'below the bar',
++    'below the bar (re-graded): a rare file name',
++    'Below the bar; the publish-off path is shared',
++    'Contrived input. Below the bar after a review round that converged.',
++    'No real summary carries such a number; below threshold.',
++    'Below threshold (~55): an edge case',
++    'Below the reporting threshold (about 60/100)',
++  ])('refuses a below-the-bar reason %j, naming every one and resolve', (reason) => {
++    for (const kind of ['deferred', 'left-alone'] as const) {
++      expect(
++        refusal({ entries: [finding({ kind, reason }), finding(), finding({ kind, reason })] }),
++      ).toBe(
++        "entries[0, 2]: a finding below the bar is not recorded, since the summary's deferred list counts it by leg; leave it out, and pass a carried entry's id in `resolve`",
++      );
++    }
++  });
++  test.each([
++    ['deferred', 'needs a new dependency'],
++    ['deferred', 'held at the ceiling'],
++    ['deferred', 'pre-existing'],
++    ['left-alone', 'deliberate design: the bar for a rewrite is higher'],
++    ['rebutted', 'measured: the count is never below the bar'],
++    ['question', 'below the bar or not is the question'],
++  ] as const)('records a %s finding whose reason is %j', (kind, reason) => {
++    expect(parseRecord({ entries: [finding({ kind, reason })] })).not.toHaveProperty('error');
++  });
+   test('refuses a fixed finding and points at resolve', () => {
+     expect(refusal({ entries: [finding({ kind: 'fixed' as never })] })).toContain('`resolve`');
+   });
+@@ -498,6 +526,14 @@ describe('storedOf', () => {
+     const recordedLine = recorded(finding({ line: null }));
+     expect(storedOf({ entries: [recordedLine], updated: 5 }).entries).toEqual([recordedLine]);
+   });
++  // A record refuses these now; the ones already stored stay readable.
++  test('reads a below-the-bar entry stored before records refused them', () => {
++    const below = recorded(finding({ reason: 'below the bar: a rare case' }));
++    expect(storedOf({ entries: [below], updated: 5 })).toMatchObject({
++      entries: [below],
++      unreadable: 0,
++    });
++  });
+   test('counts a value that is not a ledger as unreadable, keeping its stamp', () => {
+     for (const junk of ['garbage', [good], { items: [good] }, { entries: 'x' }, null]) {
+       expect(storedOf(junk)).toEqual({ entries: [], unreadable: 1, updated: 0 });

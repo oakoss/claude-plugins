@@ -20,6 +20,12 @@ pnpm-debug.log
 # Local Claude Code overrides
 .claude/settings.local.json
 mise.local.toml
+# Eval output that a rerun or the report builder regenerates.
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/ref/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/progress.txt
+.claude/hillclimb/**/trajectory/
 # Session plan artifacts. A local choice, not one the plugin's init imposes —
 # some projects commit their plans.
 .claude/plans/

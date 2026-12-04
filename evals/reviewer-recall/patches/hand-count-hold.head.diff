@@ -1,0 +1,623 @@
+diff --git a/.changeset/own-work-count.md b/.changeset/own-work-count.md
+new file mode 100644
+index 0000000..7eda4e8
+--- /dev/null
++++ b/.changeset/own-work-count.md
+@@ -0,0 +1,5 @@
++---
++review-cycle: minor
++---
++
++The status tool now counts how many of a review round's findings the cycle's own fixes caused, so the review loop's stop comes from a tool result rather than the agent's count. From a cycle's second round, the review skill passes the round's findings and the tree its first round reviewed; `ownWork` counts those citing lines the fixes changed since then, or saying a fix is wrong, and sets `hold` when more than half did. The skill then applies none of that round's fixes and offers the structural fix or a cut.
+diff --git a/plugins/review-cycle/README.md b/plugins/review-cycle/README.md
+index 18d777b..6c774bc 100644
+--- a/plugins/review-cycle/README.md
++++ b/plugins/review-cycle/README.md
+@@ -140,6 +140,8 @@ ### How it works
+ 
+ The `mcp__review-cycle__status` tool reports the gate's view: the working tree, the last reviewed tree, which changed paths are uncovered, whether your latest message asked for a push or a pull request, and whether your stop-before setting lets either run. The review skill uses it to scope itself. It also lists `cappedReviews`: each reviewer that ran past its budget, and whether the request to stop it was refused or failed. That list starts again with each review cycle; `droppedReviews` and `reviewerChanges` start again at each commit the gate checks, so neither repeats an earlier cycle's entries. `legSpend` lists what each reviewer leg's model calls used, by agent id: its steps and its input, cache-write, cache-read and output tokens, summed from Claude Code's per-step usage as the leg runs. A leg's notification reports only the size of its final context, which grows far slower than its spend: measured on Claude Code 2.1.325, a code-reviewer leg that reported 77,355 tokens made 29 calls that read 1,601,897 tokens from the prompt cache and generated 16,199 output tokens. The review summary's `Cost:` line carries the context sizes; the summary tool takes each finished leg's spend from this record itself and drops the leg from it, so `legSpend` starts again with each kept summary. `mcp__review-cycle__scratch` makes a cycle's scratch directory and `mcp__review-cycle__sweep` sweeps it; both work with the gate switched off.
+ 
++From a review cycle's second round, the review skill passes the round's findings to the status tool, each by the path, relative to the repository, and line it cites, with `since`, the tree the cycle's first round reviewed. Its `ownWork` counts those inside the lines the cycle's fixes changed since then, from `git diff -U0` between that tree and the one the latest reviewer was given, along with any the skill marks as saying a fix is wrong; a path that is not a file of the reviewed tree is refused by name rather than counted. When more than half came from the fixes and the round was not a confirmation pass, `hold` is true, and the skill applies none of that round's fixes: it offers the structural fix or a cut instead.
++
+ ### Stacked pull requests (gh-stack)
+ 
+ The gate reads [github/gh-stack](https://github.com/github/gh-stack)'s `gh stack` commands rather than refusing them as an unknown gh extension.
+diff --git a/plugins/review-cycle/hooks/register.ts b/plugins/review-cycle/hooks/register.ts
+index 0baaa09..f718dbb 100644
+--- a/plugins/review-cycle/hooks/register.ts
++++ b/plugins/review-cycle/hooks/register.ts
+@@ -30,6 +30,7 @@ import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io'
+ import { readCycles, rollupOf } from './review/cycles';
+ import { onAgentSpawn, onTurnComplete } from './review/legs';
+ import { nudgeWanted } from './review/nudge-io';
++import { ownWorkFor } from './review/own-work-io';
+ import { readRounds, roundsOf } from './review/rounds';
+ import { onScratch, onSweep, registerScratch } from './review/scratch';
+ import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
+@@ -185,8 +186,35 @@ async function onSessionStart(
+     await $.tool.register({
+       name: 'status',
+       description:
+-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: asked for in the user's latest message, or below their stop-before setting. `rounds` counts the trees reviewed for each recent commit, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Read-only.",
+-      inputSchema: { type: 'object', properties: {} },
++        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: asked for in the user's latest message, or below their stop-before setting. `rounds` counts the trees reviewed for each recent commit, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
++      inputSchema: {
++        type: 'object',
++        properties: {
++          findings: {
++            type: 'array',
++            description:
++              "The latest round's findings, from round 2 of a review cycle on, each by the path (relative to the repository) and line it cites; fixWrong when it says one of this cycle's fixes is wrong.",
++            items: {
++              type: 'object',
++              properties: {
++                path: { type: 'string' },
++                line: { type: 'integer', minimum: 1 },
++                fixWrong: { type: 'boolean' },
++              },
++              required: ['path'],
++            },
++          },
++          since: {
++            type: 'string',
++            description:
++              "With findings: the worktreeTree the status tool printed before the cycle's first fan-out.",
++          },
++          confirmation: {
++            type: 'boolean',
++            description: 'True when the round was a confirmation pass, which never holds.',
++          },
++        },
++      },
+     });
+   } catch {
+     // The gate works without its status tool; the skill notes when it is missing.
+@@ -252,7 +280,7 @@ async function onSessionStart(
+ 
+ async function onStatus(
+   $: $,
+-  _e: Input<StatusHook>,
++  e: Input<StatusHook>,
+   _next: NextOf<StatusHook>,
+ ): Promise<Output<StatusHook>> {
+   const last = state.reviews.at(-1);
+@@ -330,6 +358,11 @@ async function onStatus(
+       status.cycles = null;
+       status.cyclesError = messageOf(error);
+     }
++    if (e.findings !== undefined) {
++      status.ownWork = await ownWorkFor($, e.since, e.findings, e.confirmation).catch(
++        (error: unknown) => ({ error: messageOf(error) }),
++      );
++    }
+     if (c === null) status.error = 'could not diff the working tree';
+   } catch (error) {
+     status.error = error instanceof Error ? error.message : String(error);
+diff --git a/plugins/review-cycle/hooks/review/own-work-io.ts b/plugins/review-cycle/hooks/review/own-work-io.ts
+new file mode 100644
+index 0000000..ac1b698
+--- /dev/null
++++ b/plugins/review-cycle/hooks/review/own-work-io.ts
+@@ -0,0 +1,79 @@
++// The status tool's own-work count: the fixes are diffed from the tree the
++// cycle's first round reviewed, which the skill passes, to the tree the latest
++// review was given, which the gate keeps across a reload.
++
++import { ensureRoot, gitOf, type $ } from '../state/engine';
++import { state } from '../state/gate-state';
++import { citedOf, ownWorkOf, parseRanges, type OwnWork } from './own-work';
++
++const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
++
++export async function ownWorkFor(
++  $: $,
++  since: unknown,
++  findings: unknown,
++  confirmation: unknown,
++): Promise<OwnWork | { error: string }> {
++  const cited = citedOf(findings);
++  if (typeof cited === 'string') return { error: cited };
++  if (confirmation !== undefined && typeof confirmation !== 'boolean') {
++    return { error: 'confirmation must be true or false' };
++  }
++  if (typeof since !== 'string' || !OBJECT_ID.test(since)) {
++    return { error: "since must be the cycle's first spawn tree, as the status tool printed it" };
++  }
++  const latest = state.reviews.at(-1)?.trees[0];
++  if (latest === undefined || !state.reviews.some((r) => r.trees[0] === since)) {
++    return { error: `no reviewer this session was given ${since}; count by hand` };
++  }
++  const root = await ensureRoot($);
++  if (!root) return { error: 'not in a git repository' };
++  const git = gitOf($);
++  const listed = await git(['git', 'ls-tree', '-r', '-z', '--name-only', latest], {
++    cwd: root.top,
++  });
++  // Pinned against the user's diff settings: prefixes parseRanges reads, no
++  // textconv or merged hunks to move the line numbers.
++  const r = await git(
++    [
++      'git',
++      '-c',
++      'core.quotePath=false',
++      'diff',
++      '-U0',
++      '--inter-hunk-context=0',
++      '--no-renames',
++      '--no-ext-diff',
++      '--no-textconv',
++      '--no-color',
++      '--src-prefix=a/',
++      '--dst-prefix=b/',
++      since,
++      latest,
++    ],
++    { cwd: root.top },
++  );
++  const failed = [listed, r].find((x) => x.exitCode !== 0);
++  if (failed) {
++    return {
++      error: `the fixes since round 1 could not be diffed: ${failed.stderr.trim() || `exit ${failed.exitCode}`}`,
++    };
++  }
++  const top = `${root.top}/`;
++  const relative = cited.map((c) => ({
++    ...c,
++    path: c.path.startsWith(top) ? c.path.slice(top.length) : c.path.replace(/^\.\//, ''),
++  }));
++  // A path that misses the reviewed tree would count as the original work's
++  // unseen; one a fix is wrong about counts wherever it points, a deleted file too.
++  const files = new Set(listed.stdout.split('\0').filter(Boolean));
++  const missing = [
++    ...new Set(relative.filter((c) => !c.fixWrong && !files.has(c.path)).map((c) => c.path)),
++  ];
++  if (missing.length > 0) {
++    return {
++      error: `not files of the reviewed tree: ${missing.join(', ')}. Pass each path relative to ${root.top}.`,
++    };
++  }
++  return ownWorkOf(relative, parseRanges(r.stdout), confirmation === true);
++}
+diff --git a/plugins/review-cycle/hooks/review/own-work.test.ts b/plugins/review-cycle/hooks/review/own-work.test.ts
+new file mode 100644
+index 0000000..42988c6
+--- /dev/null
++++ b/plugins/review-cycle/hooks/review/own-work.test.ts
+@@ -0,0 +1,163 @@
++import { describe, expect, test } from 'claude-code/testing';
++
++import { fakeWorld, review, statusOf, treeId, type World } from '../fixtures';
++
++const ROUND_1 = { 'a.ts': 'one', 'gone.ts': 'x' };
++// Round 2 adds lines 2 and 3 to a.ts and c.ts, and deletes gone.ts.
++const ROUND_2 = { 'a.ts': 'one\ntwo\nthree', 'c.ts': 'new' };
++const DIFF = [
++  '--- a/a.ts',
++  '+++ b/a.ts',
++  '@@ -1,0 +2,2 @@',
++  '+two',
++  '+three',
++  '--- /dev/null',
++  '+++ b/c.ts',
++  '@@ -0,0 +1 @@',
++  '+new',
++  '--- a/gone.ts',
++  '+++ /dev/null',
++  '@@ -1 +0,0 @@',
++  '-x',
++].join('\n');
++
++// git as the tool calls it: the diff only with its prefixes pinned, as a
++// user's diff.noprefix would otherwise drop them; each tree's own file list.
++function world(on: any, setup: Partial<World> = {}): World {
++  const w: World = fakeWorld(on, {
++    work: { ...ROUND_1 },
++    git: (a: string) => {
++      if (a.includes('diff -U0')) {
++        return { stdout: a.includes('--dst-prefix=b/') ? DIFF : DIFF.replaceAll(/[ab]\//g, '') };
++      }
++      const listed = /ls-tree -r -z --name-only (\S+)$/.exec(a);
++      if (listed) {
++        const files = Object.keys(w.trees.get(listed[1] ?? '') ?? {});
++        return { stdout: files.map((f) => `${f}\0`).join('') };
++      }
++      return null;
++    },
++    ...setup,
++  });
++  return w;
++}
++
++async function twoRounds($: any, on: any, setup: Partial<World> = {}) {
++  const w = world(on, setup);
++  await review($);
++  const since = treeId(w, ROUND_1);
++  w.work = { ...ROUND_2 };
++  await review($);
++  return since;
++}
++
++const counted = async ($: any, since: unknown, findings: object[], confirmation?: unknown) =>
++  statusOf(
++    await $.tool.call({
++      tool: 'mcp__review-cycle__status',
++      since,
++      findings,
++      ...(confirmation === undefined ? {} : { confirmation }),
++    }),
++  ).ownWork;
++
++describe("a round's findings from the cycle's own fixes", () => {
++  test('most of them hold the round', async ($, on) => {
++    const since = await twoRounds($, on);
++    const own = await counted($, since, [
++      { path: '/repo/a.ts', line: 2 },
++      { path: './a.ts', line: 3 },
++      { path: 'a.ts', line: 1 },
++    ]);
++    expect(own).toMatchObject({ fromFixes: 2, findings: 3, hold: true });
++  });
++
++  test("a file the fixes added is read from the latest round's tree", async ($, on) => {
++    const since = await twoRounds($, on);
++    expect(await counted($, since, [{ path: 'c.ts', line: 1 }])).toMatchObject({
++      fromFixes: 1,
++    });
++  });
++
++  test('a finding that a fix deleting a file was wrong counts as the fixes’', async ($, on) => {
++    const since = await twoRounds($, on);
++    const own = await counted($, since, [{ path: 'gone.ts', fixWrong: true }, { path: 'a.ts' }]);
++    expect(own).toMatchObject({ fromFixes: 1, findings: 2, hold: false });
++  });
++
++  test('a confirmation pass does not hold', async ($, on) => {
++    const since = await twoRounds($, on);
++    expect(await counted($, since, [{ path: 'a.ts', line: 2 }], true)).toMatchObject({
++      hold: false,
++    });
++  });
++
++  test('round 1, diffed against itself, holds nothing', async ($, on) => {
++    const w = world(on, {
++      git: (a: string) =>
++        a.includes('diff -U0')
++          ? { stdout: '' }
++          : a.includes('ls-tree -r -z')
++            ? { stdout: 'a.ts\0' }
++            : null,
++    });
++    await review($);
++    const since = treeId(w, ROUND_1);
++    expect(await counted($, since, [{ path: 'a.ts', line: 1 }])).toMatchObject({
++      fromFixes: 0,
++      hold: false,
++    });
++  });
++
++  for (const [path, said] of [
++    ['sub/a.ts', 'not files of the reviewed tree: sub/a.ts.'],
++    ['./', 'not files of the reviewed tree: .'],
++    ['gone.ts', 'not files of the reviewed tree: gone.ts.'],
++  ]) {
++    test(`${path} is named, not counted as the original work`, async ($, on) => {
++      const since = await twoRounds($, on);
++      const own = await counted($, since, [{ path, line: 1 }]);
++      expect(own.error).toContain(said);
++    });
++  }
++
++  for (const [what, since, said] of [
++    ['a tree no reviewer was given', 'f'.repeat(40), 'no reviewer this session was given'],
++    ['no since at all', undefined, "since must be the cycle's first spawn tree"],
++  ]) {
++    test(`${what} is refused`, async ($, on) => {
++      await twoRounds($, on);
++      const own = await counted($, since, [{ path: 'a.ts', line: 2 }]);
++      expect(own.error).toContain(said);
++    });
++  }
++
++  test('a confirmation flag that is not true or false is refused', async ($, on) => {
++    const since = await twoRounds($, on);
++    expect(await counted($, since, [{ path: 'a.ts', line: 2 }], 'true')).toEqual({
++      error: 'confirmation must be true or false',
++    });
++  });
++
++  for (const which of ['diff -U0', 'ls-tree']) {
++    test(`${which} failing is named, not counted as none`, async ($, on) => {
++      const base = world(on);
++      const answer = base.git;
++      base.git = (a: string) =>
++        a.includes(which) ? { exitCode: 128, stderr: 'fatal: bad object' } : (answer?.(a) ?? null);
++      await review($);
++      const since = treeId(base, ROUND_1);
++      base.work = { ...ROUND_2 };
++      await review($);
++      expect(await counted($, since, [{ path: 'a.ts', line: 2 }])).toEqual({
++        error: 'the fixes since round 1 could not be diffed: fatal: bad object',
++      });
++    });
++  }
++
++  test('a status call without findings counts nothing', async ($, on) => {
++    await twoRounds($, on);
++    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
++    expect(status.ownWork).toBeUndefined();
++  });
++});
+diff --git a/plugins/review-cycle/hooks/review/own-work.ts b/plugins/review-cycle/hooks/review/own-work.ts
+new file mode 100644
+index 0000000..7efe0a7
+--- /dev/null
++++ b/plugins/review-cycle/hooks/review/own-work.ts
+@@ -0,0 +1,81 @@
++// Whether a review round's findings came mostly from the cycle's own fixes,
++// the review skill's Phase 6 stop: a finding is the fixes' when it cites a
++// line those fixes added or changed, or says one of them is wrong. Pure.
++
++// The new-side lines of `git diff -U0`, by path relative to the repository.
++export type Ranges = ReadonlyMap<string, readonly (readonly [number, number])[]>;
++
++export function parseRanges(diff: string): Ranges {
++  const ranges = new Map<string, [number, number][]>();
++  let current: [number, number][] | null = null;
++  for (const line of diff.split('\n')) {
++    if (line.startsWith('+++ ')) {
++      // git ends a path holding a space with a tab.
++      const path = line.slice(4).replace(/\t$/, '');
++      current = path.startsWith('b/') ? [] : null;
++      if (current !== null) ranges.set(path.slice(2), current);
++      continue;
++    }
++    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
++    if (!m || current === null) continue;
++    const start = Number(m[1]);
++    const count = m[2] === undefined ? 1 : Number(m[2]);
++    // A pure deletion adds no line, but a finding at the seam it left is the fix's.
++    current.push(count === 0 ? [start, start + 1] : [start, start + count - 1]);
++  }
++  return ranges;
++}
++
++export type Cited = Readonly<{ path: string; line?: number; fixWrong?: boolean }>;
++
++const inside = (ranges: Ranges, { path, line }: Cited) =>
++  line !== undefined && (ranges.get(path) ?? []).some(([a, b]) => line >= a && line <= b);
++
++export type OwnWork = {
++  fromFixes: number;
++  findings: number;
++  // The Convergence clause for this round, without its iteration number.
++  counted: string;
++  hold: boolean;
++  next: string;
++};
++
++// In round 1 the diff is empty, so nothing counts as the fixes'.
++export function ownWorkOf(cited: readonly Cited[], ranges: Ranges, confirmation: boolean): OwnWork {
++  const fromFixes = cited.filter((c) => c.fixWrong === true || inside(ranges, c)).length;
++  const findings = cited.length;
++  const hold = !confirmation && fromFixes * 2 > findings;
++  const counted = `${fromFixes} of ${findings} from this cycle's fixes${confirmation ? ' (confirmation pass)' : ''}`;
++  return {
++    fromFixes,
++    findings,
++    counted,
++    hold,
++    next: hold
++      ? "apply none of this round's fixes: hold every finding, one showing a fix is wrong included, as at the ceiling, and offer the structural fix or a cut (Phase 10)"
++      : 'apply the fixes Phase 6’s bar admits',
++  };
++}
++
++// Reads a caller's findings, or says what is wrong with them.
++export function citedOf(input: unknown): Cited[] | string {
++  if (!Array.isArray(input)) return 'findings must be a list';
++  const out: Cited[] = [];
++  for (const f of input as unknown[]) {
++    if (typeof f !== 'object' || f === null) return 'each finding is an object with a path';
++    const { path, line, fixWrong } = f as Record<string, unknown>;
++    if (typeof path !== 'string' || path === '') return 'each finding needs its path';
++    if (line !== undefined && !(Number.isInteger(line) && (line as number) > 0)) {
++      return `the line of ${path} must be a positive whole number`;
++    }
++    if (fixWrong !== undefined && typeof fixWrong !== 'boolean') {
++      return `fixWrong on ${path} must be true or false`;
++    }
++    out.push({
++      path,
++      ...(line !== undefined && { line: line as number }),
++      ...(fixWrong !== undefined && { fixWrong }),
++    });
++  }
++  return out;
++}
+diff --git a/plugins/review-cycle/skills/review/SKILL.md b/plugins/review-cycle/skills/review/SKILL.md
+index 48a15d3..6bd1370 100644
+--- a/plugins/review-cycle/skills/review/SKILL.md
++++ b/plugins/review-cycle/skills/review/SKILL.md
+@@ -252,7 +252,7 @@ ### Phase 5: Apply fixes per policy
+ - Critical and high severity findings should almost always be fixed inline; deferring a critical finding requires a strong, defensible justification
+ - Apply Phase 6's bar from iteration 1: a finding below it is deferred, not fixed
+ - A finding tagged `pre-existing`, once you confirm it on the base, is not this change's: defer it with that reason, whatever its severity, so Phase 9 records it in the ledger
+-- On the iteration that reaches the ceiling, or a non-confirmation one whose findings came mostly from this cycle's fixes (Phase 6), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10
++- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10
+ 
+ Prefer the fix that deletes or narrows code to one that adds a guard, cache, helper or option. When fixing, follow the comment policy — do not add comments that restate the code or describe the fix itself.
+ 
+@@ -273,7 +273,7 @@ ### Phase 6: Verify fixes (self-check), then loop check
+ 
+ **Track where the fixes land.** Before deciding, record `git diff --name-only <spawnTree> <worktreeTree>` in the summary draft, from this iteration's spawn tree to the status tool's tree now. From the second iteration that applied fixes, a file in every fixing iteration's set means the fixes are not converging there: name it with its latest hunks (`git diff -U0 <spawnTree> <worktreeTree> -- <file> | grep '^@@'`) and say that repeated patching at one site argues for the structural fix, or cutting or deferring the piece that keeps drawing findings. A flagged file stays on the summary's `Churn:` line even when the loop later converges. Churn covers loop iterations only, not Phase 8's pass. Record too what the fixes added in all: `git diff --shortstat <iteration 1's spawnTree> <worktreeTree>`.
+ 
+-**Count the findings this cycle's fixes caused.** From iteration 2, attribute each finding to this cycle's fixes when it cites a line inside `git diff <iteration 1's spawnTree> <spawnTree>` or says one of those fixes is wrong, otherwise to the original work. Record `iteration N: X of Y from this cycle's fixes`, and the pass type for a confirmation pass. When most of a non-confirmation iteration's findings came from this cycle's fixes, the loop is generating its own work: hold them as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches.
++**Count the findings this cycle's fixes caused, before Phase 5 applies any.** From iteration 2, pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings`, each with the path relative to `<PROJECT_ROOT>` and the line it cites and `fixWrong: true` when it says one of this cycle's fixes is wrong, with iteration 1's spawnTree as `since`, and `confirmation: true` for a confirmation pass. Its `ownWork` attributes a finding to this cycle's fixes when it cites a line those fixes changed since that tree or says one is wrong, otherwise to the original work. Record `iteration N: <ownWork.counted>`. When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches. When the tool is missing or `ownWork` holds an error, count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`, and hold when most came from the fixes.
+ 
+ **Record each iteration's cost as its legs report.** Take the time again (`date +%s`); the difference from Phase 3's is the iteration's wall-clock. A subagent can notify more than once with its running usage (`subagent_tokens`, `duration_ms`), so keep only its latest; `subagent_tokens` is the size of its final context, not what it spent. What the legs spent the summary tool counts itself, from the gate's record of each finished reviewer leg and of each finished Codex log `mcp__review-cycle__codex_log` read, so read every Codex leg's log with that tool once it finishes. Capped legs report no notification usage; name them as not reported. The minutes and legs cover loop iterations only, not Phases 7 and 8.
+ 
+diff --git a/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts b/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
+index 16856d2..10b7543 100644
+--- a/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/ceiling-anchors.spec.ts
+@@ -12,7 +12,7 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
+   expect(text).toContain('default iteration ceiling 2 (an explicit user `max` still wins)');
+   expect(text).toContain('Full conditional fan-out, default ceiling 3,');
+   expect(phase(text, 5, 'Apply').join('\n')).toContain(
+-    "- On the iteration that reaches the ceiling, or a non-confirmation one whose findings came mostly from this cycle's fixes (Phase 6), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n",
++    '- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the commit. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n',
+   );
+   const six = phase(text, 6, 'Verify').join('\n');
+   expect(six).toContain(
+diff --git a/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts b/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
+index 2c67a66..55dba97 100644
+--- a/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
++++ b/plugins/review-cycle/spec/node/summary-lines-anchors.spec.ts
+@@ -13,16 +13,24 @@ function section(n: number): string {
+ 
+ test("the review skill counts the findings this cycle's fixes caused", () => {
+   const six = section(6);
+-  expect(six).toContain("**Count the findings this cycle's fixes caused.**");
+-  expect(six).toContain("`git diff <iteration 1's spawnTree> <spawnTree>`");
+-  expect(six).toContain("`iteration N: X of Y from this cycle's fixes`");
+   expect(six).toContain(
+-    "When most of a non-confirmation iteration's findings came from this cycle's fixes, the loop is generating its own work: hold them as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches.",
++    "**Count the findings this cycle's fixes caused, before Phase 5 applies any.**",
++  );
++  expect(six).toContain(
++    "pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings`",
++  );
++  expect(six).toContain('Record `iteration N: <ownWork.counted>`.');
++  expect(six).toContain(
++    'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 offers the structural fix or a cut before more patches.',
++  );
++  // Without the tool, the rule still holds by hand.
++  expect(six).toContain(
++    "count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`",
+   );
+   expect(six).not.toContain('The count changes nothing in the loop');
+   expect(six).not.toContain('is still fixed');
+   expect(phase(skillText('review-cycle', 'review'), 5, 'Apply').join('\n')).toContain(
+-    "On the iteration that reaches the ceiling, or a non-confirmation one whose findings came mostly from this cycle's fixes (Phase 6), apply no fix:",
++    'or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix:',
+   );
+   expect(six).not.toContain('stop before the next fan-out and ask');
+   expect(section(3)).toContain("keep every iteration's");
+diff --git a/plugins/review-cycle/spec/review/own-work.spec.ts b/plugins/review-cycle/spec/review/own-work.spec.ts
+new file mode 100644
+index 0000000..77c7db5
+--- /dev/null
++++ b/plugins/review-cycle/spec/review/own-work.spec.ts
+@@ -0,0 +1,112 @@
++import { describe, expect, test } from 'vitest';
++
++import { citedOf, ownWorkOf, parseRanges } from '../../hooks/review/own-work';
++
++// `git diff -U0` between round 1's tree and round 2's, as git prints it.
++const DIFF = [
++  'diff --git a/hooks/gate/push-judge.ts b/hooks/gate/push-judge.ts',
++  'index 1111111..2222222 100644',
++  '--- a/hooks/gate/push-judge.ts',
++  '+++ b/hooks/gate/push-judge.ts',
++  '@@ -40,0 +41,3 @@ export function judge',
++  '+a',
++  '+b',
++  '+c',
++  '@@ -90 +93 @@ function other',
++  '-x',
++  '+y',
++  '@@ -120,2 +122,0 @@',
++  '-gone',
++  '-gone',
++  'diff --git a/x y.ts b/x y.ts',
++  '--- a/x y.ts\t',
++  '+++ b/x y.ts\t',
++  '@@ -2 +2,2 @@',
++  '-b',
++  '+B',
++  '+c',
++  'diff --git a/old.ts b/old.ts',
++  'deleted file mode 100644',
++  '--- a/old.ts',
++  '+++ /dev/null',
++  '@@ -1,2 +0,0 @@',
++  '-a',
++  '-b',
++].join('\n');
++
++describe('the lines the fixes changed', () => {
++  const ranges = parseRanges(DIFF);
++
++  test('are read by path, new side', () => {
++    expect(ranges.get('hooks/gate/push-judge.ts')).toEqual([
++      [41, 43],
++      [93, 93],
++      [122, 123],
++    ]);
++    expect(ranges.get('x y.ts')).toEqual([[2, 3]]);
++    expect(ranges.has('old.ts')).toBe(false);
++  });
++});
++
++describe('a round from the fixes', () => {
++  const ranges = parseRanges(DIFF);
++  const fix = { path: 'hooks/gate/push-judge.ts', line: 42 };
++  const original = { path: 'hooks/gate/push-judge.ts', line: 10 };
++
++  // CPL-427 and CPL-489: the second round's findings sat in the first round's fixes.
++  test('holds when most of its findings cite the fixes', () => {
++    const o = ownWorkOf([fix, { path: 'x y.ts', line: 3 }, original], ranges, false);
++    expect(o).toMatchObject({ fromFixes: 2, findings: 3, hold: true });
++    expect(o.counted).toBe("2 of 3 from this cycle's fixes");
++  });
++
++  test('a finding saying a fix is wrong is the fixes’, wherever it points', () => {
++    const o = ownWorkOf([{ ...original, fixWrong: true }, { path: 'a.ts' }], ranges, false);
++    expect(o).toMatchObject({ fromFixes: 1, hold: false });
++  });
++
++  test('half is not most', () => {
++    expect(ownWorkOf([fix, original], ranges, false).hold).toBe(false);
++  });
++
++  test('a line beside the changed ones is the original work’s', () => {
++    const o = ownWorkOf(
++      [
++        { ...fix, line: 40 },
++        { ...fix, line: 44 },
++      ],
++      ranges,
++      false,
++    );
++    expect(o.fromFixes).toBe(0);
++  });
++
++  test('a finding with no line is the original work’s', () => {
++    expect(ownWorkOf([{ path: fix.path }], ranges, false).fromFixes).toBe(0);
++  });
++
++  test('a confirmation pass never holds, and says it was one', () => {
++    const o = ownWorkOf([fix], ranges, true);
++    expect(o.hold).toBe(false);
++    expect(o.counted).toBe("1 of 1 from this cycle's fixes (confirmation pass)");
++  });
++
++  test('no findings hold nothing', () => {
++    expect(ownWorkOf([], ranges, false).hold).toBe(false);
++  });
++});
++
++describe('the findings a caller passes', () => {
++  test.each([
++    ['x', 'findings must be a list'],
++    [[{}], 'each finding needs its path'],
++    [[{ path: 'a', line: 0 }], 'the line of a must be a positive whole number'],
++    [[{ path: 'a', fixWrong: 'yes' }], 'fixWrong on a must be true or false'],
++  ])('%j is refused', (input, said) => {
++    expect(citedOf(input)).toBe(said);
++  });
++
++  test('keep only the keys read', () => {
++    expect(citedOf([{ path: 'a', line: 3, extra: 1 }])).toEqual([{ path: 'a', line: 3 }]);
++  });
++});
