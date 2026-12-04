@@ -264,39 +264,24 @@ describe('actOnRefusal refuses', () => {
   });
 });
 
-describe('a stop word before the quote', () => {
-  test('in its sentence refuses', () => {
-    expect(refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', "don't merge 446")).toContain(
-      'comes before the quote',
-    );
-  });
-  test('at a later place the quote stands refuses', () => {
-    expect(
-      refusal({ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446. no, do not merge 446'),
-    ).toContain('comes before the quote');
-  });
-  test('in an earlier sentence does not', () => {
-    const text = "wait, don't merge yet. approve 447 though";
-    expect(refusal({ step: 'approve', pulls: ['447'] }, 'approve 447', text)).toBeNull();
-  });
-});
-
-describe('a stop word after the quote', () => {
+describe('a stop word', () => {
   test.each([
-    ['merge 446', 'merge 446, no, hold off'],
-    ['merge 446', 'merge 446 but wait for CI first'],
-    ['yes', 'yes, but not yet'],
-    ['merge 446', 'merge 446. actually merge 446 but wait for CI'],
-  ])('in its sentence refuses: %j in %j', (quote, text) => {
+    ["don't merge 446", "don't merge 446"],
+    ['merge 446 but wait', 'merge 446 but wait for CI first'],
+    ['yes, but not yet', 'yes, but not yet'],
+  ])('inside the quote refuses: %j', (quote, text) => {
     expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text, 'Merge #446?')).toContain(
-      'follows the quote',
+      'the quote holds',
     );
   });
   test.each([
+    ['merge 450', 'Lets merge 450 while we wait'],
+    ['merge 450', 'while we wait, merge 450'],
     ['merge 446', 'merge 446. wait, what about 447?'],
     ['merge 446', 'merge 446, no rush'],
-  ])('in a later sentence, or "no rush", does not: %j in %j', (quote, text) => {
-    expect(refusal({ step: 'merge', pulls: ['446'] }, quote, text)).toBeNull();
+  ])('outside the quote does not: %j in %j', (quote, text) => {
+    const pull = /\d+/.exec(quote)?.[0] ?? '';
+    expect(refusal({ step: 'merge', pulls: [pull] }, quote, text)).toBeNull();
   });
 });
 

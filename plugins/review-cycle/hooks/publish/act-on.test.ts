@@ -75,7 +75,7 @@ describe('act_on', () => {
     expect(
       denied(
         r,
-        'when the user\'s latest message already asks to merge #446, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"merge","pulls":["446"]}',
+        'when the user\'s latest message already asks to merge #446, and no stop word in it (wait, not yet, hold, don\'t) is about this step, call mcp__review-cycle__act_on now with the words of theirs that ask for it as quote and {"step":"merge","pulls":["446"]}',
       ),
     ).toBe(true);
     expect(await actOn($, MERGE_446)).toContain('granted');
@@ -186,10 +186,12 @@ describe('act_on', () => {
     expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(true);
     expect(ran(await bash($, 'gh pr review fix/x --approve'))).toBe(false);
   });
-  test('"no need to" before the quote grants nothing, and holds what stands', async ($, on) => {
+  test('"no need to" in the quote grants nothing, and holds what stands', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'no need to merge 446 anymore');
-    expect(await actOn($, MERGE_446)).toContain('comes before the quote');
+    expect(await actOn($, { ...MERGE_446, quote: 'no need to merge 446' })).toContain(
+      'the quote holds',
+    );
     await endTurn($);
     await say($, 'merge 446');
     await actOn($, MERGE_446);
@@ -197,17 +199,11 @@ describe('act_on', () => {
     await say($, 'actually no need to merge 446');
     expect(await mergeRan($)).toBe(false);
   });
-  test('a stop word before the quote in its sentence grants nothing', async ($, on) => {
+  test('a stop word outside the quote does not refuse it', async ($, on) => {
     fakeWorld(on, merging());
-    await say($, "don't merge 446");
-    expect(await actOn($, MERGE_446)).toContain('comes before the quote');
-    expect(await mergeRan($)).toBe(false);
-  });
-  test('a stop word after the quote in its sentence grants nothing', async ($, on) => {
-    fakeWorld(on, merging());
-    await say($, 'merge 446, no, hold off');
-    expect(await actOn($, MERGE_446)).toContain('follows the quote');
-    expect(await mergeRan($)).toBe(false);
+    await say($, 'lets merge 446 while we wait');
+    expect(await actOn($, MERGE_446)).toContain('granted');
+    expect(await mergeRan($)).toBe(true);
   });
   test('a quote naming another pull request does not take the question’s', async ($, on) => {
     fakeWorld(on, merging());
@@ -564,7 +560,7 @@ describe('act_on failing', () => {
     const w = fakeWorld(on, merging());
     await startSession($);
     const description = w.descriptions?.act_on ?? '';
-    expect(description).toContain('nor share its sentence with one, before or after it');
+    expect(description).toContain('a stop word elsewhere in the message is yours to read');
     expect(description).toContain('a "no" not followed by problem, worries, rush or doubt)');
     expect(description).toContain('releases only the held ones of its step whose targets it names');
     expect(description).toContain(
