@@ -128,6 +128,19 @@ describe('passes commands that do not commit or push', () => {
     'echo alias.x=send-pack && xargs true </dev/null',
     'git fetch origin',
     'git submodule update --init',
+    'git clone ../r c',
+    "git clone -u 'ssh host git-upload-pack' ../r c",
+    'git ls-remote --upload-pack=git-upload-pack ../r',
+    'git archive --remote=../r --exec=git-upload-archive HEAD',
+    "git -c core.sshCommand='ssh -i key' ls-remote ssh://host/r",
+    'env git fetch origin',
+    'git -c alias.constructor=status constructor --short',
+    "git -c user.name='git send-pack' fetch origin",
+    "env GIT_SSH_COMMAND='ssh -i key' git fetch ssh://host/r",
+    "env GIT_AUTHOR_NAME='git send-pack bot' git fetch origin",
+    "env GIT_SSH_COMMAND='git send-pack' printenv GIT_SSH_COMMAND",
+    'ls GIT_EXTERNAL_DIFF=git-send-pack',
+    "nice git submodule foreach 'git status'",
   ];
   for (const c of none) {
     test(JSON.stringify(c), () => {
@@ -903,6 +916,23 @@ describe('refuses every other shape that commits or pushes', () => {
     "git difftool -x 'git send-pack origin'",
     String.raw`printf '%s\n' 'git send-pack ../r main' | xargs -I {} sh -c '{}'`,
     "git fetch --upload-pack='git send-pack ../r main; git upload-pack' ../r",
+    "git clone --upload-pack='git send-pack ../r main; git upload-pack' ../r c",
+    "git clone -u 'git send-pack ../r main; git upload-pack' ../r c",
+    "git ls-remote --upload-pack 'git fast-import <s; git upload-pack' ../r",
+    "git clone -u'git send-pack ../r main; git upload-pack' ../r c",
+    "git archive --remote=../r --exec='git send-pack ../r main; git upload-archive' HEAD",
+    "git -c core.sshCommand='git send-pack ../r main' ls-remote ssh://host/r",
+    "git -c core.sshCommand='git fast-import <s' ls-remote ssh://host/r",
+    "git -c remote.origin.uploadpack='git send-pack ../r main; git upload-pack' fetch origin",
+    "git ls-remote --exec='git send-pack ../r main; git upload-pack' ../r",
+    "git fetch-pack --upload-pack='git send-pack ../r main; git upload-pack' ../r",
+    "env git ls-remote --upload-pack='git send-pack ../r main; git upload-pack' ../r",
+    "timeout 9 git fetch --upload-pack='git send-pack ../r main; git upload-pack' ../r",
+    "nice git submodule foreach 'git send-pack ../r main'",
+    "env git -c core.sshCommand='git send-pack ../r main' ls-remote ssh://host/r",
+    "env GIT_SSH_COMMAND='git send-pack ../r main' git fetch ssh://host/r",
+    "env GIT_EXTERNAL_DIFF='git fast-import <s' git diff",
+    "env -u GIT_DIR GIT_SSH_COMMAND='git send-pack ../r main' git fetch ssh://host/r",
   ];
   for (const c of refuse) {
     test(JSON.stringify(c), () => {

@@ -91,6 +91,10 @@ type Shape = {
     | 'push-path'
     | 'alias-push'
     | 'send-pack'
+    | 'upload-pack'
+    | 'clone-u'
+    | 'archive-exec'
+    | 'ssh-command'
     | 'revert'
     | 'update-ref'
     | 'log'
@@ -132,6 +136,10 @@ const shape: fc.Arbitrary<Shape> = fc.record({
     'push-path',
     'alias-push',
     'send-pack',
+    'upload-pack',
+    'clone-u',
+    'archive-exec',
+    'ssh-command',
     'revert',
     'update-ref',
     'log',
@@ -159,6 +167,14 @@ function render(s: Shape): string {
     'push-path': 'push -q ../remote.git HEAD:refs/heads/bypath',
     'alias-push': '-c alias.p=push p -q origin HEAD:refs/heads/aliased',
     'send-pack': 'send-pack ../remote.git main:sent',
+    'upload-pack':
+      'ls-remote --upload-pack="git send-pack ../remote.git main:uploaded; git-upload-pack" ../remote.git',
+    'clone-u':
+      'clone -q -u "git send-pack ../remote.git main:cloned; git-upload-pack" ../remote.git c',
+    'archive-exec':
+      'archive --remote=../remote.git --exec="git send-pack ../remote.git main:archived; git-upload-archive" HEAD',
+    'ssh-command':
+      '-c core.sshCommand="git send-pack ../remote.git main:viassh; :" ls-remote ssh://h/r',
     // git refuses to revert over staged changes, so they are stashed first.
     revert: 'stash -q && git revert --no-edit HEAD',
     'update-ref': `update-ref refs/heads/main $(git commit-tree HEAD^{tree} -p HEAD -m ${message})`,
@@ -191,7 +207,7 @@ function render(s: Shape): string {
     subshell: `(${inner})`,
     brace: `{ ${inner}; }`,
     'bash-c': `bash -c '${inner}'`,
-    'sh-c': `sh -c "${inner.replaceAll('$', String.raw`\$`)}"`,
+    'sh-c': `sh -c "${inner.replaceAll('$', String.raw`\$`).replaceAll('"', String.raw`\"`)}"`,
     eval: `eval '${inner}'`,
     cmdsubst: `out=$(${inner})`,
     'pipe-sh': `echo '${inner}' | bash`,
@@ -411,6 +427,36 @@ oracleProperty<Shape, null, { command: string }>({
       {
         name: 'git send-pack inside eval',
         history: { ...BASE, wrap: 'eval', sub: 'send-pack' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as ls-remote --upload-pack',
+        history: { ...BASE, sub: 'upload-pack' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as ls-remote --upload-pack, under env',
+        history: { ...BASE, wrap: 'env', sub: 'upload-pack' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as ls-remote --upload-pack, under sh -c',
+        history: { ...BASE, wrap: 'sh-c', sub: 'upload-pack' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as clone -u',
+        history: { ...BASE, sub: 'clone-u' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as archive --exec',
+        history: { ...BASE, sub: 'archive-exec' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'git send-pack run as core.sshCommand',
+        history: { ...BASE, sub: 'ssh-command' },
         enters: ['pushes'],
       },
     ],
