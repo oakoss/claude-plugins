@@ -46,5 +46,5 @@
     "codex"
   ],
   "harness_paths": ["evals/reviewer-recall/cases.json"],
-  "harness_sha": "ea0dd169d6bbbc89a042b69d677dae9200738bacc57cf26142315e5dde04299c"
+  "harness_sha": "23edc661e6d917336736d35a8d357c5b8a031685f9751958adb3e146835eabd7"
 }
