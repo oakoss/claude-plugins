@@ -38,6 +38,14 @@ describe('mayWrite', () => {
     ['install behind time', 'time install a.ts b.ts'],
     ['install behind sudo', 'sudo install a.ts /usr/local/b.ts'],
     ['install behind xargs', 'ls | xargs install -t dist'],
+    ['a removal', 'rm -f a.ts'],
+    ['a symlink', 'ln -sf b.ts a.ts'],
+    ['a touch', 'touch a.ts'],
+    ['an unlink', 'unlink a.ts'],
+    ['a shred', 'shred -u a.ts'],
+    ['a GNU shred', 'gshred -u a.ts'],
+    ['sort to a file', 'sort -o a.txt a.txt'],
+    ['sort to a file by its long option', 'sort --output=a.txt a.txt'],
   ];
   test.each(yes)('measures %s', (_, command) => {
     expect(mayWrite(command)).toBe(true);
@@ -57,6 +65,7 @@ describe('mayWrite', () => {
     ['a pnpm install', 'pnpm install'],
     ['an npm install', 'npm install --save-dev foo'],
     ['an install piped to tail', 'pnpm install 2>&1 | tail -1'],
+    ['a sort to the terminal', 'sort -u a.txt'],
   ];
   test.each(no)('skips %s', (_, command) => {
     expect(mayWrite(command)).toBe(false);

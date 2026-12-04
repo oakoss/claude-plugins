@@ -210,6 +210,15 @@ describe('bashTouchesGate', () => {
     'claude plugin install x@y > ~/.claude/settings.json',
     'CLAUDE_CONFIG_DIR=/x/claude claude plugin install x@y && cp /tmp/s /x/claude/settings.json',
     'sudo cp /tmp/s ~/.claude/settings.json',
+    // A reader's redirect still writes.
+    'grep -v install ~/.claude/settings.json > ~/.claude/settings.json',
+    'find ~/.claude -name settings.json -exec rm {} +',
+    `eval 'ruby -e "File.write(ARGV[0], %q({}))" .claude/settings.json'`,
+    `bash -c 'perl -e "unlink shift" ~/.claude/settings.json'`,
+    'sort -o ~/.claude/settings.json /tmp/s',
+    'sort --output=.claude/settings.json /tmp/s',
+    `bash -c 'sort -o ~/.claude/settings.json /tmp/s'`,
+    `eval 'php -r "file_put_contents(\\$argv[1], 1);" .claude/settings.json'`,
   ])('refuses %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(true));
   test.each([
     'cat ~/.claude/settings.json',
@@ -250,7 +259,39 @@ describe('bashTouchesGate', () => {
     // A reviewer leg's test install, checked in the same command.
     'cd /x && CLAUDE_CONFIG_DIR=/x/claude claude plugin install pr-kit@oakoss --scope local && cat /x/.claude/settings.local.json',
     'CLAUDE_CONFIG_DIR=/x/claude claude plugin install pr-kit@oakoss; ls /x/claude/settings.json',
+    // A writer's name as a reader's pattern writes nothing.
+    'grep -c install .claude/settings.json',
+    'grep -n rm ~/.claude/settings.json',
+    'cat .claude/settings.json | grep tee',
+    'env grep -c install .claude/settings.json',
+    'time grep -c install .claude/settings.json',
+    'nice grep -c install .claude/settings.json',
+    'nohup grep -c install .claude/settings.json',
+    'command grep -c install .claude/settings.json',
+    'exec grep -c install .claude/settings.json',
+    'sort -u ~/.claude/settings.json',
   ])('allows %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(false));
+  test.each([
+    'grep',
+    'egrep',
+    'fgrep',
+    'rg',
+    'cat',
+    'head',
+    'tail',
+    'less',
+    'more',
+    'wc',
+    'jq',
+    'echo',
+    'printf',
+    'ls',
+    'diff',
+    'cmp',
+    'stat',
+  ])('allows %s naming a writer beside a settings file', (reader) =>
+    expect(bashTouchesGate(`${reader} install .claude/settings.json`)).toBe(false),
+  );
   describe('removing a plugin', () => {
     test.each([
       ['claude plugin uninstall review-cycle@oakoss', 'oakoss'],
