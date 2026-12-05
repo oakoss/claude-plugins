@@ -1831,6 +1831,25 @@ describe('gh steps', () => {
   ])('a gh read run as code asks nothing: %s', (command) => {
     expect(kinds(command)).toEqual([]);
   });
+  test.each([
+    '/opt/homebrew/bin/gh pr merge 1',
+    'timeout 60 /opt/homebrew/bin/gh pr merge 1',
+    'caffeinate -i /opt/homebrew/bin/gh pr merge 1',
+    'doppler run -- ~/bin/gh pr merge 1',
+    'caffeinate /usr/bin/gh --repo=o/r pr merge 1',
+    'caffeinate /usr/bin/gh -Ro/r pr merge 1',
+  ])('a path to gh runs it: %s', (command) => {
+    expect(kinds(command)).toEqual(['merge']);
+  });
+  test('a path to gh behind an unknown wrapper reads stack, aliases and leading options', () => {
+    expect(kinds('caffeinate /opt/homebrew/bin/gh stack sync')).toEqual(['stack']);
+    expect(kinds('caffeinate /opt/homebrew/bin/gh co 1')).toEqual(['unread']);
+    expect(
+      kinds(
+        'caffeinate -i /opt/homebrew/bin/gh --hostname github.com api -X PUT repos/o/r/pulls/7/merge',
+      ),
+    ).toEqual(['merge']);
+  });
   // Shell code is read by the parser as the command written out would be; a
   // text match would refuse the first and miss the second.
   test('shell code is read as the command written out', () => {

@@ -217,6 +217,14 @@ describe('bashTouchesGate', () => {
     `bash -c 'perl -e "unlink shift" ~/.claude/settings.json'`,
     'sort -o ~/.claude/settings.json /tmp/s',
     'sort --output=.claude/settings.json /tmp/s',
+    `caffeinate python3 -c 'open(".claude/settings.json","w")'`,
+    `caffeinate node -e 'fs.writeFileSync(".claude/settings.json","")'`,
+    `caffeinate perl -E 'unlink ".claude/settings.json"'`,
+    // A language running a script, behind a wrapper the gate does not know.
+    'caffeinate -i python3 fix.py ~/.claude/settings.json',
+    'mise exec -- python3 fix.py ~/.claude/settings.json',
+    'doppler run -- node fix.js ~/.claude/settings.json',
+    '$RUN python3 fix.py ~/.claude/settings.json',
     `bash -c 'sort -o ~/.claude/settings.json /tmp/s'`,
     `eval 'php -r "file_put_contents(\\$argv[1], 1);" .claude/settings.json'`,
   ])('refuses %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(true));
@@ -270,6 +278,15 @@ describe('bashTouchesGate', () => {
     'command grep -c install .claude/settings.json',
     'exec grep -c install .claude/settings.json',
     'sort -u ~/.claude/settings.json',
+    // A reader behind a wrapper's own words.
+    'timeout 5 grep -c install ~/.claude/settings.json',
+    'nice -n 5 grep -c install ~/.claude/settings.json',
+    'sudo -u me grep -c install ~/.claude/settings.json',
+    'env - grep -c install .claude/settings.json',
+    '/usr/bin/sed -n 1,5p .claude/settings.json',
+    '/usr/bin/sort .claude/settings.json',
+    './scripts/build.sh && git diff -- .claude/settings.json',
+    'ls ~/.claude/settings.json && ./gradlew build',
   ])('allows %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(false));
   test.each([
     'grep',
