@@ -132,6 +132,10 @@ const DATA = new Set([
   '[',
   '[[',
 ]);
+// Only git and gh, which this module parses itself: the code checks skip any
+// word the parser marks dynamic, as it marks a leading `~`.
+const HOME_PATH = /^~\/([^$`*?[\]{}~]*\/)?(git|gh)$/;
+const readable = (w: Word): boolean => !w.dynamic || HOME_PATH.test(w.text);
 // A committing verb as a word of its own, as in `$GIT commit`, not `commit-gate`.
 const WORD_VERB = /(^|[\s'"`])(commit|push|merge|cherry-pick|revert|am|pull|rebase)([\s'"`]|$)/;
 // Git commands that write commits or push other than commit and push
@@ -206,8 +210,15 @@ type Kind =
   | { kind: 'assign' }
   // `words` are the command's words after assignments and reserved words.
   | { kind: 'other'; head: string; words: Word[] }
-  // `always` refusals stand whatever the command's text mentions.
-  | { kind: 'refuse'; reason: string; always?: boolean };
+  // `always` refusals stand whatever the command's text mentions; `remedy`
+  // replaces SHAPE where joining the commit differently would not help.
+  | { kind: 'refuse'; reason: string; always?: boolean; remedy?: string };
+
+// A refusal with the next action that clears it.
+type Refusal = { reason: string; remedy: string };
+
+const LITERAL_NAME =
+  'Write the program by its name or path (`git push`, not `$GIT push`), so the gate can read what it runs.';
 
 export const basename = programName;
 
@@ -294,10 +305,20 @@ function kindOf(st: Statement): Kind {
     if (assigned && via === null && inert) return { kind: 'assign' };
     return { kind: 'other', head: via ?? '', words };
   }
-  if (head.dynamic) {
-    return { kind: 'refuse', reason: 'a command name built from a variable or substitution' };
+  if (!readable(head)) {
+    return {
+      kind: 'refuse',
+      reason: 'a command name built from a variable or substitution, which the gate cannot read',
+      remedy: LITERAL_NAME,
+    };
   }
-  if (head.pattern) return { kind: 'refuse', reason: 'a command name the shell would expand' };
+  if (head.pattern) {
+    return {
+      kind: 'refuse',
+      reason: 'a command name the shell would expand',
+      remedy: LITERAL_NAME,
+    };
+  }
   if (head.text === 'cd' && !assigned && via === null) {
     if (words.length !== 2 || !arg || arg.dynamic) return { kind: 'cd', dir: null };
     return { kind: 'cd', dir: arg.text };
@@ -374,11 +395,11 @@ function textOf(st: Statement): string {
   return [...st.words.map((w) => w.text), ...st.heredocs.map((h) => h.body)].join(' ');
 }
 
-export function every(
+export function every<T = string>(
   list: Statement[],
-  visit: (st: Statement, nested: boolean) => string | null,
+  visit: (st: Statement, nested: boolean) => T | null,
   nested = false,
-): string | null {
+): T | null {
   for (const st of list) {
     const found = visit(st, nested);
     if (found) return found;
@@ -520,7 +541,11 @@ function aliasMentionsGit(name: string, aliases: ShellAliases, rest = ''): boole
 // A reason to refuse found anywhere in the command, or null; the shape of the
 // top-level commit or push is checked in classify(). `text` is the command
 // with its aliases expanded.
-function hidden(statements: Statement[], text: string, aliases: ShellAliases): string | null {
+function hidden(
+  statements: Statement[],
+  text: string,
+  aliases: ShellAliases,
+): string | Refusal | null {
   const mentions = MENTION.test(text);
   return every(statements, (st, nested) => {
     const k = kindOf(st);
@@ -545,7 +570,8 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
       return 'env -S running a git commit or push';
     }
     if (k.kind === 'refuse') {
-      return k.always || runsWrite(text) || WORD_VERB.test(text) ? k.reason : null;
+      if (!k.always && !runsWrite(text) && !WORD_VERB.test(text)) return null;
+      return k.remedy === undefined ? k.reason : { reason: k.reason, remedy: k.remedy };
     }
     if (k.kind === 'git') {
       const sub = k.git.sub;
@@ -586,7 +612,7 @@ function hidden(statements: Statement[], text: string, aliases: ShellAliases): s
       const bare = k.words.some(
         (w, i) =>
           i > 0 &&
-          !w.dynamic &&
+          readable(w) &&
           basename(w.text) === 'git' &&
           gitCall(k.words.slice(i), null) === null,
       );
@@ -682,7 +708,7 @@ function shellAliasCommits(script: string): boolean {
   if (possibleAliases(script).some((a) => a.inline !== null)) return true;
   const words = parsed.statements.at(-1)?.words ?? [];
   return words.some(
-    (w, i) => !w.dynamic && basename(w.text) === 'git' && gitCall(words.slice(i), null) === null,
+    (w, i) => readable(w) && basename(w.text) === 'git' && gitCall(words.slice(i), null) === null,
   );
 }
 
@@ -808,8 +834,11 @@ function judge(command: string, aliases: ShellAliases): Classification {
   }
   const sts = parsed.statements;
 
-  const reason = hidden(sts, parsed.text, aliases);
-  if (reason) return { kind: 'refuse', reason: `${reason}. ${SHAPE}` };
+  const found = hidden(sts, parsed.text, aliases);
+  if (found) {
+    const { reason, remedy } = typeof found === 'string' ? { reason: found, remedy: SHAPE } : found;
+    return { kind: 'refuse', reason: `${reason}. ${remedy}` };
+  }
 
   const all = sts.map((st) => ({ st, k: kindOf(st) }));
   const sensitive = all.find(({ k }) => k.kind === 'git' && records(k.git))?.k;
@@ -839,7 +868,7 @@ function judge(command: string, aliases: ShellAliases): Classification {
       };
     }
     if (st.group) return { kind: 'refuse', reason: `a group or function ${alongside}. ${SHAPE}` };
-    if (k.kind === 'refuse') return { kind: 'refuse', reason: `${k.reason}. ${SHAPE}` };
+    if (k.kind === 'refuse') return { kind: 'refuse', reason: `${k.reason}. ${k.remedy ?? SHAPE}` };
     if (k.kind === 'assign') continue;
     if (k.kind === 'cd') {
       if (i !== 0) return { kind: 'refuse', reason: `a cd after the first command. ${SHAPE}` };

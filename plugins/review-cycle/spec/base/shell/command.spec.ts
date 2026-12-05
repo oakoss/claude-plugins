@@ -1020,6 +1020,7 @@ describe('aliases', () => {
     const table: Record<string, string> = {
       ansi: String.raw`!git $'co\x6dmit' -m x`,
       bare: '!git',
+      homeBare: '!~/bin/git',
       fwd: '!f() { git "$@"; }; f',
       piped: '!echo "$@" | xargs git',
       viaExec: '!exec git',
@@ -1037,6 +1038,7 @@ describe('aliases', () => {
     for (const yes of [
       'ansi',
       'bare',
+      'homeBare',
       'fwd',
       'piped',
       'wrapped',
@@ -1353,6 +1355,49 @@ describe("the command as the gate's push refusal quotes it", () => {
     expect(shownCommand('ship', aliases)).toBe(
       'ship (aliases expanded: git status; git push --force origin main)',
     );
+  });
+});
+
+describe('a command name the gate cannot read', () => {
+  test.each(['$GIT commit -m x', '"$(which git)" push', 'g*t commit -m x', '$TOOL pr merge 7'])(
+    '%s names its next action, not the commit shape',
+    (command) => {
+      const r = classify(command);
+      expect(r.kind).toBe('refuse');
+      const reason = r.kind === 'refuse' ? r.reason : '';
+      expect(reason).toContain('Write the program by its name or path');
+      expect(reason).not.toContain('Run the commit as its own command');
+    },
+  );
+  test('a path under HOME is read by its name', () => {
+    expect(classify('~/tools/gh pr merge --help')).toEqual({ kind: 'none' });
+    expect(classify('~/bin/git push').kind).toBe('gated');
+    expect(classify('~/bin/git status && git push').kind).toBe('gated');
+    expect(classify('~/git push').kind).toBe('gated');
+    expect(classify('~/gh pr merge --help')).toEqual({ kind: 'none' });
+  });
+  test.each(['cp -r ~/src/git ~/src/git2', 'mv ~/x/git ~/bin/git'])(
+    'a HOME path to git as an argument runs nothing: %s',
+    (command) => {
+      expect(classify(command)).toEqual({ kind: 'none' });
+    },
+  );
+  test.each(['echo push | xargs ~/bin/git', 'arch -arm64 ~/bin/git push'])(
+    'a HOME path to git run by another program is read as git: %s',
+    (command) => {
+      expect(classify(command).kind).toBe('refuse');
+    },
+  );
+  test.each([
+    '~$USER/bin/git push',
+    '~/bin/g*t push',
+    '~other/bin/git push',
+    `~/bin/bash -c 'git push'`,
+    `~/bin/python3 -c 'import os; os.system("git push")'`,
+    `echo 'git push' | ~/bin/bash`,
+    `~/bin/bash -c 'gh pr merge 1'`,
+  ])('a HOME path to anything but git or gh stays refused: %s', (command) => {
+    expect(classify(command).kind).toBe('refuse');
   });
 });
 
