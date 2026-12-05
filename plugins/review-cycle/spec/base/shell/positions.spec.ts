@@ -31,6 +31,8 @@ describe('programAt', () => {
       ['sudo grep x f', 'grep'],
       ['sudo -u bob -E grep x f', 'grep'],
       ['sudo -u bob -- grep x f', 'grep'],
+      ['sudo --user bob grep x f', 'grep'],
+      ['sudo --user=bob grep x f', 'grep'],
       ['doas -u bob grep x f', 'grep'],
     ]));
 
@@ -67,6 +69,10 @@ describe('programAt', () => {
     runs([
       ['xargs -I {} cp {} d', 'cp'],
       ['xargs -n 1 rm', 'rm'],
+      ['xargs --max-args 1 rm', 'rm'],
+      ['xargs --replace cp {} d', 'cp'],
+      ['xargs --eof rm', 'rm'],
+      ['xargs --max-lines rm', 'rm'],
     ]));
 
   describe('package runners', () =>
