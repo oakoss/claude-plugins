@@ -21,7 +21,7 @@ import {
   type CommitSpec,
   type PushSpec,
 } from './git-args';
-import { programName, SHELLS, takesCode } from './programs';
+import { programName, runsLanguage, SHELL_RUNNERS, SHELLS, takesCode } from './programs';
 import { FROM_INPUT, PUBLISH_TEXT, publishActionsOf } from './publish';
 import {
   assignmentName,
@@ -1636,10 +1636,74 @@ function ghActions(command: string, aliases: ShellAliases = new Map()): GhAction
   const alone = beforeFilters(all) === 1;
   every(parsed.statements, (st, nested) => {
     found.push(...ghActionsOf(st, alone && !nested));
+    const runner = ghInCode(st, parsed.text, aliases);
+    if (runner !== null) {
+      found.push({
+        kind: 'unread',
+        why: `a gh command that writes, run by \`${runner}\``,
+        remedy: 'Run the gh command itself, written out.',
+      });
+    }
     return null;
   });
   return found;
 }
+
+// The gh steps ghActionsOf reads that GH_WRITE and GH_PR leave out.
+const GH_STEP =
+  /\bgh\b[^|;&\n]*\b(stack\s+(push|sync|submit|link|merge)|pr\s+(?:[^\s;&|]+\s+)*?(update-branch|revert))\b/;
+
+// Text has no argument boundaries to trust, so nothing in it, help included,
+// exempts a match; `['gh', 'pr', 'merge']` reads as the command.
+function ghWrites(code: string): boolean {
+  const text = code
+    .replaceAll(/\\\r?\n/g, ' ')
+    .replaceAll(/['"]\s*,\s*['"]|\[\s*['"]|['"]\s*\]/g, ' ');
+  return GH_WRITE.test(text) || GH_PR.test(text) || GH_STEP.test(text) || PUBLISH_TEXT.test(text);
+}
+
+// The program that runs a gh write as code it is given: a word holding a
+// command line, or, for a shell given no script, the text piped to it. Shell
+// code (`bash -c '…'`, `eval '…'`, `su -c '…'`) is parsed and read as a command
+// written out would be; another language's (`python -c`, `node -e`) is matched
+// as text. Plain words (`sudo gh pr merge 5`, `sudo npm publish`) are read
+// where they stand.
+function ghInCode(st: Statement, text: string, aliases: ShellAliases): string | null {
+  // gh's own words and a data command's (`rg -e bash`, `gh pr comment -b bash`) run nothing.
+  const command = st.words.find((w) => assignmentName(w) === null);
+  const first = basename(command?.text ?? '');
+  if (first === 'gh' || DATA.has(first)) return null;
+  for (const [i, w] of st.words.entries()) {
+    const name = basename(w.text);
+    if (w.dynamic || name === 'gh' || FROM_INPUT.has(name)) continue;
+    // A wrapper's program is read when the loop reaches it.
+    if (WRAPS.has(name)) continue;
+    // `.` runs a file only as the command, not as `find .`'s path.
+    if (!interprets(name) || ((name === '.' || name === 'source') && w !== command)) continue;
+    const rest = st.words.slice(i + 1);
+    const shellCode = SHELLS.has(name) || SHELL_RUNNERS.has(name);
+    // Each word is tested alone, so plain words (`sudo gh pr merge 5`) never join
+    // into a match; code that runs a program holds a space or a string literal,
+    // which a file name like `npm-publish.js` does not.
+    const code = rest.filter((x) => (shellCode ? /\s/ : /[\s'"]/).test(x.text)).map((x) => x.text);
+    if (code.some((c) => (shellCode ? ghActions(c, aliases).length > 0 : ghWrites(c)))) return name;
+    // Given no script, it runs its heredoc or pipe (`python3 -`, `| node`).
+    // A language only as the program run, not as `nvm use node`'s argument.
+    const runs = st.words
+      .slice(0, i)
+      .every(
+        (x) => assignmentName(x) !== null || x.text.startsWith('-') || WRAPS.has(basename(x.text)),
+      );
+    const scriptless = SHELLS.has(name)
+      ? rest.every((x) => x.text.startsWith('-') && x.text !== '-c')
+      : runsLanguage(name) && runs && rest.every((x) => x.text === '-');
+    if (scriptless && ghWrites(text)) return name;
+  }
+  return null;
+}
+
+// `mise exec -c` runs shell code in all its option forms, so mise keeps the text check.
+const WRAPS = new Set(['sudo', 'doas', 'find', 'uv']);
 
 // The command as the gate's push refusal quotes it: every line, runs of spaces
 // collapsed, and characters that could hide or reorder text replaced. A
