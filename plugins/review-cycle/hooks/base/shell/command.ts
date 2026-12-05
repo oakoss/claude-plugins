@@ -1694,10 +1694,15 @@ function ghInCode(st: Statement, text: string, aliases: ShellAliases): string | 
       .every(
         (x) => assignmentName(x) !== null || x.text.startsWith('-') || WRAPS.has(basename(x.text)),
       );
+    // Behind other words a bare `node` may be a path (`tee bin/node`), so it needs its `-`.
     const scriptless = SHELLS.has(name)
       ? rest.every((x) => x.text.startsWith('-') && x.text !== '-c')
-      : runsLanguage(name) && runs && rest.every((x) => x.text === '-');
-    if (scriptless && ghWrites(text)) return name;
+      : runsLanguage(name) && (runs || rest.length > 0) && rest.every((x) => x.text === '-');
+    if (!scriptless) continue;
+    // Behind a wrapper the gate does not know (`uv run`, `timeout 60`), only the
+    // statement's own heredoc is read, so `nvm use node && …` stays clean.
+    const input = SHELLS.has(name) || runs ? text : st.heredocs.map((h) => h.body).join('\n');
+    if (ghWrites(input)) return name;
   }
   return null;
 }
