@@ -1773,6 +1773,61 @@ describe('gh steps', () => {
   ])('%s is not read as help', (command, expected) => {
     expect(kinds(command)).toEqual(expected);
   });
+  test.each([
+    "bash -c 'gh pr merge 1 --squash -R o/r'",
+    "sh -c 'gh pr review 1 --approve'",
+    "eval 'gh release create v1'",
+    "bash -c 'gh pr create --fill'",
+    `python3 -c "import os; os.system('gh pr merge 1')"`,
+    "echo 'gh pr merge 1 --squash' | bash",
+    "bash -c 'gh stack push'",
+    "bash -c 'gh pr update-branch 1'",
+    `python3 -c "import subprocess; subprocess.run(['gh', 'pr', 'merge', '1'])"`,
+    "bash -c 'gh api repos/o/r/issues/1/comments -f body=x'",
+    "bash -c 'npm publish'",
+    "echo 'oakum release' | bash",
+    `bash -c 'gh pr create --title "add -h flag" --body x'`,
+    `bash -c 'gh pr comment 1 -R o/r -b "use --help to learn more"'`,
+    `bash -c 'gh pr comment 1 -b "run gh api -X GET first"'`,
+    "bash -c 'gh pr \\\n  merge 1'",
+    "bash <<'EOF'\ngh pr \\\n  merge 1\nEOF",
+    `node -e 'require("child_process").execFileSync("gh",["pr","merge","1"])'`,
+    `ruby -e 'system("gh","pr","merge","1")'`,
+  ])('a gh write run as code is not read: %s', (command) => {
+    expect(kinds(command)).toEqual(['unread']);
+  });
+  test.each([
+    "bash -c 'gh pr view 1'",
+    "bash -c 'gh pr list'",
+    'sudo gh pr view 1',
+    "bash -c 'gh pr merge --help'",
+    "bash -c 'gh api -X GET repos/o/r/pulls/1'",
+    "rg -e bash -e 'gh pr merge' .",
+    `bash -c 'gh pr list --label "review"'`,
+    `bash -c 'gh pr list --search "merge conflict"'`,
+    `bash -c "gh issue list --label 'comment'"`,
+    'node scripts/npm-publish.js',
+    'sudo cat /var/log/npm/publish.log',
+  ])('a gh read run as code asks nothing: %s', (command) => {
+    expect(kinds(command)).toEqual([]);
+  });
+  // Shell code is read by the parser as the command written out would be; a
+  // text match would refuse the first and miss the second.
+  test('shell code is read as the command written out', () => {
+    expect(kinds("bash -c 'gh pr edit 1 --add-label merge'")).toEqual(
+      kinds('gh pr edit 1 --add-label merge'),
+    );
+    expect(kinds("watch -n5 'gh dash'")).toEqual(['unread']);
+  });
+  test('a comment whose body names a shell is read once', () => {
+    expect(kinds('gh pr comment 1 -R o/r -b bash')).toEqual(['comment']);
+  });
+  test.each(['sudo npm publish', 'mise exec -- npm publish'])(
+    'a publish a runner passes as words is read once: %s',
+    (command) => {
+      expect(kinds(command)).toEqual(['release']);
+    },
+  );
   test('an alias or extension given --help is still not read', () => {
     expect(kinds('gh co --help', [['co', 'pr checkout']])).toEqual(['unread']);
   });
