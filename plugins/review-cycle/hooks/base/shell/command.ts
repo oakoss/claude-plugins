@@ -21,7 +21,7 @@ import {
   type CommitSpec,
   type PushSpec,
 } from './git-args';
-import { programName, SHELL_RUNNERS, SHELLS, takesCode } from './programs';
+import { programName, runsLanguage, SHELL_RUNNERS, SHELLS, takesCode } from './programs';
 import { FROM_INPUT, PUBLISH_TEXT, publishActionsOf } from './publish';
 import {
   assignmentName,
@@ -1675,8 +1675,11 @@ function ghInCode(st: Statement, text: string, aliases: ShellAliases): string | 
   if (first === 'gh' || DATA.has(first)) return null;
   for (const [i, w] of st.words.entries()) {
     const name = basename(w.text);
-    // A gh command xargs or parallel runs is read where its words are.
-    if (w.dynamic || name === 'gh' || FROM_INPUT.has(name) || !interprets(name)) continue;
+    if (w.dynamic || name === 'gh' || FROM_INPUT.has(name)) continue;
+    // A wrapper's program is read when the loop reaches it.
+    if (WRAPS.has(name)) continue;
+    // `.` runs a file only as the command, not as `find .`'s path.
+    if (!interprets(name) || ((name === '.' || name === 'source') && w !== command)) continue;
     const rest = st.words.slice(i + 1);
     const shellCode = SHELLS.has(name) || SHELL_RUNNERS.has(name);
     // Each word is tested alone, so plain words (`sudo gh pr merge 5`) never join
@@ -1684,12 +1687,23 @@ function ghInCode(st: Statement, text: string, aliases: ShellAliases): string | 
     // which a file name like `npm-publish.js` does not.
     const code = rest.filter((x) => (shellCode ? /\s/ : /[\s'"]/).test(x.text)).map((x) => x.text);
     if (code.some((c) => (shellCode ? ghActions(c, aliases).length > 0 : ghWrites(c)))) return name;
-    const scriptless =
-      SHELLS.has(name) && rest.every((x) => x.text.startsWith('-') && x.text !== '-c');
+    // Given no script, it runs its heredoc or pipe (`python3 -`, `| node`).
+    // A language only as the program run, not as `nvm use node`'s argument.
+    const runs = st.words
+      .slice(0, i)
+      .every(
+        (x) => assignmentName(x) !== null || x.text.startsWith('-') || WRAPS.has(basename(x.text)),
+      );
+    const scriptless = SHELLS.has(name)
+      ? rest.every((x) => x.text.startsWith('-') && x.text !== '-c')
+      : runsLanguage(name) && runs && rest.every((x) => x.text === '-');
     if (scriptless && ghWrites(text)) return name;
   }
   return null;
 }
+
+// `mise exec -c` runs shell code in all its option forms, so mise keeps the text check.
+const WRAPS = new Set(['sudo', 'doas', 'find', 'uv']);
 
 // The command as the gate's push refusal quotes it: every line, runs of spaces
 // collapsed, and characters that could hide or reorder text replaced. A

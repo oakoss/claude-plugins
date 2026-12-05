@@ -1793,6 +1793,18 @@ describe('gh steps', () => {
     "bash <<'EOF'\ngh pr \\\n  merge 1\nEOF",
     `node -e 'require("child_process").execFileSync("gh",["pr","merge","1"])'`,
     `ruby -e 'system("gh","pr","merge","1")'`,
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['gh','pr','merge','1'])\nEOF",
+    `echo "import os; os.system('gh pr merge 1')" | python3`,
+    'uv run python -c \'import os; os.system("gh pr merge 1")\'',
+    "sudo bash -c 'gh pr merge 1'",
+    "bash -e <<'EOF'\ngh pr merge 1\nEOF",
+    `python3 -E -c "import os; os.system('gh pr merge 1')"`,
+    `perl -ne 'system("gh pr merge 1")' f`,
+    `osascript -e 'set x to 1' -e 'do shell script "gh pr merge 1"'`,
+    "expect -c 'spawn gh pr merge 1; expect eof'",
+    "mise x -c 'gh pr merge 1'",
+    "mise exec --command='gh pr merge 1'",
+    "doas python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
   ])('a gh write run as code is not read: %s', (command) => {
     expect(kinds(command)).toEqual(['unread']);
   });
@@ -1808,6 +1820,9 @@ describe('gh steps', () => {
     `bash -c "gh issue list --label 'comment'"`,
     'node scripts/npm-publish.js',
     'sudo cat /var/log/npm/publish.log',
+    "sudo bash -c 'gh pr merge --help'",
+    "find . -name '*.md' -exec grep -l 'gh pr merge' {} +",
+    'node --version && gh pr view 1',
   ])('a gh read run as code asks nothing: %s', (command) => {
     expect(kinds(command)).toEqual([]);
   });
@@ -1819,6 +1834,12 @@ describe('gh steps', () => {
     );
     expect(kinds("watch -n5 'gh dash'")).toEqual(['unread']);
   });
+  test.each(['nvm use node && gh pr create --fill', 'brew install python3 && gh pr merge 1'])(
+    'a language named as an argument runs nothing: %s',
+    (command) => {
+      expect(kinds(command)).not.toContain('unread');
+    },
+  );
   test('a comment whose body names a shell is read once', () => {
     expect(kinds('gh pr comment 1 -R o/r -b bash')).toEqual(['comment']);
   });
