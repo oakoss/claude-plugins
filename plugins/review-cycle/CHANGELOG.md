@@ -4,6 +4,37 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.47.1 (2026-12-05)
+
+### Fixed
+
+The gate now refuses a `gh` command that merges, approves, comments, releases, opens a pull request, updates or reverts one, or pushes a stack, when another program runs it as code it is given: `bash -c`, `sh -c`, `eval`, a `python -c` or `node -e` one-liner (a `subprocess` argument list included), or a shell or a language reading it from a heredoc or a pipe (`python3 - <<'EOF'`). Such a command ran without asking before, whatever your stop-before setting. The refusal says to run the `gh` command itself, written out, which the gate then reads and asks about as usual. Shell code is read as the same command written out would be, so under `bash -c`, `sh -c` or `eval` a `gh` command that only reads still runs, `--help` and `gh api -X GET` included. Text that only names a `gh` command in a data command's words (`rg 'gh pr merge'`, a comment body) runs too, and a wrapper such as `sudo`, `doas`, `find` or `uv run` is judged by the program it runs.
+
+The gate now refuses commits and pushes hidden in code that another program runs, which it let through with no check before:
+
+- an inline alias to a commit, push or refused command (`eval 'git -c alias.ci=commit ci -m x'`) in code run by `eval`, `bash -c`, `sh -c`, a piped shell, `env -S`, `awk`, `sed`, `xargs` feeding a shell, `git submodule foreach`, `git bisect run`, `git difftool -x` or `git fetch --upload-pack`;
+- the git commands the gate already refuses on their own (`git send-pack`, `http-push`, `fast-import`, `filter-branch`, `subtree push`) in code run by `eval`, a piped shell, `env -S`, `awk`, `sed`, `xargs` feeding a shell, `git submodule foreach`, `git bisect run`, `git difftool -x` or `git fetch --upload-pack`, and all but `subtree push` behind an environment prefix such as `GIT_DIR=.git`.
+
+`git pull --upload-pack` running one of these, which the gate checked only as a pull, is now refused too. Text git or `xargs` only reads is unchanged: a branch, path, message or grep pattern that only names one of these commands still runs. An oracle that runs each generated command against a real repository found the first of these; it now runs with the tests.
+
+The gate now refuses a `gh` write that a language runs from its heredoc behind a wrapper that takes a word of its own, such as `uv run python - <<'EOF'`, `timeout 60 python3 -`, `env python3 -`, `nice python3 -` or `sudo -u bob python3 -`. These ran without asking before. Behind such a wrapper only the language's own heredoc is read, and only when the language is given `-`, so `nvm use node && cat <<'EOF' …` and `tee bin/node <<'EOF' …` still run.
+
+The gate now refuses git commands it let through with no check before, when git runs them as a program for another command:
+
+- a command the gate refuses on its own, such as `git send-pack` or `git fast-import`, named by `git clone --upload-pack` or `-u`, `git ls-remote` or `git fetch-pack --upload-pack` or `--exec`, `git archive --exec`, `git -c core.sshCommand=…` or `-c remote.<name>.uploadpack=…`;
+- under a program such as `env`, `nice`, `timeout` or `command`, a commit, push or refused command run by any of these, or by `git fetch --upload-pack`, `git submodule foreach` or `git difftool -x`;
+- a commit, push or refused command set as `GIT_SSH_COMMAND` or `GIT_EXTERNAL_DIFF` by `env` for the `git` it runs, which the gate already refused as a prefix to `git`.
+
+An ordinary value, such as a path to `git-upload-pack` or an `ssh` command with its own options, still runs.
+
+The settings check no longer refuses a command that only reads a settings file because a writer's name appears among its arguments: `grep -c install .claude/settings.json`, `grep -n rm …` and `cat … | grep tee` now run, also behind a bare `env`, `time`, `nice`, `nohup`, `command` or `exec`. A redirect from such a command still counts as a write, and so does `sort -o` or `--output` into a settings file, which ran unchecked before.
+
+Inside `eval`, `bash -c` or a command it cannot parse, the check now counts any `perl`, `ruby` or `php` command that names a settings file as a write, as it did `python` and `node`, since it does not follow their code: a `ruby -e` that rewrote `.claude/settings.json` from inside `eval` ran unchecked before.
+
+Files created by `touch` or rewritten by `sort -o` are now named in the note on files a Bash command changed, so those edits are routed through Edit and Write like the rest.
+
+act_on no longer refuses a stop word just because it shares the quote's sentence. "Lets merge 450 while we wait" was refused twice because "wait" followed the request, though the wait was about something else, so you had to ask again. Now a stop word refuses only inside the quoted words, and a negation ("don't" or another "n't", "cannot", "do not", "not", "never", "no need to") refuses only directly before the step, in the quote or just ahead of it: "don't merge 446" still grants nothing, "merge 450" quoted from "while we wait, merge 450" grants. The agent is told to read a stop word elsewhere in your message, and to ask when it may be about the step; a stop word in a later message still holds every standing grant.
+
 ## 0.47.0 (2026-12-03)
 
 ### Added
