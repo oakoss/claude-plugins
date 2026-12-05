@@ -31,6 +31,7 @@ is left to the specs. Shell aliases are not generated. The check runs on each
 platform's own `sed`: BSD and GNU differ on a bare `-i`, and a violation on
 either is real there.
 */
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -50,7 +51,7 @@ import { join, relative } from 'node:path';
 
 import { oracleProperty, pass, violation } from '@tanstack/oracles';
 import fc from 'fast-check';
-import { afterAll, expect } from 'vitest';
+import { afterAll } from 'vitest';
 
 import { mayWrite } from '../../hooks/base/edits/edits';
 import { readCommand } from '../../hooks/base/shell/command';
@@ -230,10 +231,12 @@ const realSettings = (): (string | null)[] =>
     existsSync(join(REAL, f)) ? readFileSync(join(REAL, f), 'utf8') : null,
   );
 const realBefore = realSettings();
+// node:assert, not expect: oracle-gaps hashes every expect into the test that
+// ran last, which an afterAll follows, and the check then fails at baseline.
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
-  expect(realSettings()).toEqual(realBefore);
-  expect(existsSync(join(REAL, 'plugins', 'store', 'review-cycle_t.json'))).toBe(false);
+  assert.deepStrictEqual(realSettings(), realBefore);
+  assert.equal(existsSync(join(REAL, 'plugins', 'store', 'review-cycle_t.json')), false);
 });
 
 // The template: a project with `.claude` settings and an ordinary JSON file,

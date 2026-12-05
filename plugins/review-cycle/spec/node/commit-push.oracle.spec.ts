@@ -525,6 +525,111 @@ oracleProperty<Shape, null, { command: string }>({
   timeout: 300_000,
 });
 
+const ORDINARY_GATED = 'an ordinary commit or push is gated';
+const ORDINARY_SUBS: ReadonlySet<Shape['sub']> = new Set([
+  'commit',
+  'commit-a',
+  'commit-amend',
+  'commit-dry',
+  'push-new',
+  'push-path',
+  'revert',
+]);
+// The shape SHAPE in command.ts asks for: git run as itself, after read-only
+// git commands joined with &&, or after a cd that comes first.
+const ordinary = (s: Shape): boolean =>
+  ORDINARY_SUBS.has(s.sub) &&
+  s.wrap === 'none' &&
+  (s.chain === 'none' || (s.chain === 'and-status' && !s.cd)) &&
+  !s.hooksPath;
+const ordinaryOf = (chain: Shape['chain'][], cd: boolean): fc.Arbitrary<Shape> =>
+  fc.record({
+    chain: fc.constantFrom(...chain),
+    wrap: fc.constant<Shape['wrap']>('none'),
+    envPrefix: fc.boolean(),
+    cd: fc.constant(cd),
+    dashC: fc.boolean(),
+    noPager: fc.boolean(),
+    hooksPath: fc.constant(false),
+    sub: fc.constantFrom(...ORDINARY_SUBS),
+    quoted: fc.boolean(),
+  });
+const ordinaryShape: fc.Arbitrary<Shape> = fc.oneof(
+  ordinaryOf(['none', 'and-status'], false),
+  ordinaryOf(['none'], true),
+);
+
+oracleProperty<Shape, null, { command: string; eligible: boolean }>({
+  id: 'commit-push-ordinary-gated',
+  owns: ['hooks/base/shell/command.ts#classify'],
+  law: {
+    statement:
+      'For every command in the grammar written as the gate asks, a commit or push run as git itself, after a cd or read-only git commands joined with &&, with git options that keep the repository, the classification is gated, not refused.',
+    authority:
+      'hooks/base/shell/command.ts, SHAPE: the advice a refusal of a commit shape gives, "Run the commit as its own command, optionally after `git add …` and read-only git commands, joined with &&", which must itself be read.',
+    limits:
+      'Wrappers, interpreters, other compound operators, aliases, plumbing and core.hooksPath are left out: the gate may refuse them by design, and commit-push-unchecked judges them.',
+  },
+  histories: {
+    arbitrary: ordinaryShape,
+    runs: 60,
+    fixedSeeds: [545],
+    states: ['gated'],
+    measured: ['skipped'],
+    constructed: [
+      { name: 'a plain commit', enters: ['gated'], build: (): Shape => BASE },
+      {
+        name: 'a push of a new branch',
+        enters: ['gated'],
+        build: (): Shape => ({ ...BASE, sub: 'push-new' }),
+      },
+      {
+        name: 'a revert after a stash',
+        enters: ['gated'],
+        build: (): Shape => ({ ...BASE, sub: 'revert' }),
+      },
+      {
+        name: 'a push by path from a subdirectory',
+        enters: ['gated'],
+        build: (): Shape => ({ ...BASE, cd: true, sub: 'push-path' }),
+      },
+    ],
+  },
+  resolve: (s) => ({ command: render(s), eligible: ordinary(s) }),
+  model: () => null,
+  driver: ({ command, eligible }, observe) => {
+    if (!eligible) {
+      observe('reach', 'skipped');
+      return;
+    }
+    const verdict = verdictOf(command);
+    observe('verdict', verdict);
+    if (verdict === 'gated') observe('reach', 'gated');
+  },
+  check: ({ command, eligible }, observations) => {
+    if (!eligible) return pass;
+    const verdict = observations.find((o) => o.checkpoint === 'verdict')?.value;
+    if (verdict !== 'gated') {
+      return violation(
+        'verdict',
+        `\`${command}\` is written as the gate asks but reads as ${String(verdict)}`,
+        ORDINARY_GATED,
+        { actual: verdict, expected: 'gated' },
+      );
+    }
+    return pass;
+  },
+  calibrations: [
+    {
+      name: 'an ordinary commit refused',
+      law: ORDINARY_GATED,
+      history: { constructed: 'a plain commit' },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === 'verdict' ? { ...o, value: 'refuse' } : o)),
+    },
+  ],
+});
+
 const NO_THROW = 'no throw on any command';
 
 // Shell-shaped text: a rendered command with a few characters spliced in, so
