@@ -41,6 +41,10 @@ describe('mayWrite', () => {
     ['a touch', 'touch a.ts'],
     ['sort to a file', 'sort -o a.txt a.txt'],
     ['sort to a file by its long option', 'sort --output=a.txt a.txt'],
+    ['a script behind timeout', 'timeout 60 ./x.sh'],
+    ['a script behind nice', 'nice -n 5 ./x.sh'],
+    ['a script behind env -u', 'env -u X ./x.sh'],
+    ['install behind timeout', 'timeout 5 install -m 644 a.ts b.ts'],
   ];
   test.each(yes)('measures %s', (_, command) => {
     expect(mayWrite(command)).toBe(true);

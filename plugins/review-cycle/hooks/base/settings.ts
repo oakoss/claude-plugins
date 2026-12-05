@@ -6,6 +6,7 @@
 // loosens it without passing through `config.set`. Any JSON file counts,
 // because a settings file can be passed with `--settings` under any name.
 
+import { programAt } from './shell/positions';
 import { programName, runsLanguage, SHELL_RUNNERS, SHELLS } from './shell/programs';
 import { assignmentName, parse, type ShellAliases, type Statement, type Word } from './shell/shell';
 
@@ -121,8 +122,6 @@ const READERS = new Set([
   'cmp',
   'stat',
 ]);
-// Wrappers that run the command after them unchanged.
-const PASS_THROUGH = new Set(['env', 'time', 'nice', 'nohup', 'command', 'exec']);
 // `claude` as installed, or run through npx and the like as its package.
 const CLAUDE = /^claude(-code)?(@[^/]*)?$/;
 // Discarding output writes nothing anyone reads.
@@ -252,9 +251,8 @@ function writes(st: Statement): boolean {
   // install` is a subcommand, not the program that writes files.
   const command = st.words.find((w) => assignmentName(w) === null);
   if (command !== undefined && CLAUDE.test(programName(command.text))) return false;
-  const run = st.words.find(
-    (w) => assignmentName(w) === null && !w.text.startsWith('-') && !PASS_THROUGH.has(w.text),
-  );
+  const at = programAt(st.words);
+  const run = at === null ? undefined : st.words[at];
   if (run !== undefined && READERS.has(programName(run.text))) return false;
   const n = names(st);
   // A language's writes are in code this reader does not follow.

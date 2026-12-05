@@ -75,7 +75,8 @@ type Shape = {
     | 'sh-c'
     | 'eval'
     | 'cmdsubst'
-    | 'pipe-sh';
+    | 'pipe-sh'
+    | 'unknown';
   envPrefix: boolean;
   cd: boolean;
   dashC: boolean;
@@ -120,6 +121,7 @@ const shape: fc.Arbitrary<Shape> = fc.record({
     'eval',
     'cmdsubst',
     'pipe-sh',
+    'unknown',
   ),
   envPrefix: fc.boolean(),
   cd: fc.boolean(),
@@ -211,6 +213,8 @@ function render(s: Shape): string {
     eval: `eval '${inner}'`,
     cmdsubst: `out=$(${inner})`,
     'pipe-sh': `echo '${inner}' | bash`,
+    // runit: a pass-through on the sandbox's PATH that no list names.
+    unknown: `${cd}${assign}runit -q ${gitCall}`,
   };
   const body = wrapped[s.wrap];
   const chain: Record<Shape['chain'], string> = {
@@ -250,7 +254,12 @@ const SANDBOX = (() => {
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
       GIT_EDITOR: 'true',
+      PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
     };
+    mkdirSync(join(root, 'bin'));
+    writeFileSync(join(root, 'bin', 'runit'), '#!/bin/sh\n[ "$1" = -q ] && shift\nexec "$@"\n', {
+      mode: 0o755,
+    });
     const tpl = join(root, 'tpl');
     const work = join(tpl, 'w');
     mkdirSync(join(tpl, 'remote.git'), { recursive: true });
@@ -457,6 +466,16 @@ oracleProperty<Shape, null, { command: string }>({
       {
         name: 'git send-pack run as core.sshCommand',
         history: { ...BASE, sub: 'ssh-command' },
+        enters: ['pushes'],
+      },
+      {
+        name: 'a commit behind a wrapper no list names',
+        history: { ...BASE, wrap: 'unknown' },
+        enters: ['commits'],
+      },
+      {
+        name: 'a push behind a wrapper no list names',
+        history: { ...BASE, wrap: 'unknown', sub: 'push-new' },
         enters: ['pushes'],
       },
     ],

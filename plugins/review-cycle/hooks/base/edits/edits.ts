@@ -7,6 +7,7 @@
 
 import { messageOf } from '../git';
 import { basename, BUILTIN_RUNNERS, every, interprets, KEYWORDS } from '../shell/command';
+import { programAt } from '../shell/positions';
 import { programName } from '../shell/programs';
 import {
   assignmentName,
@@ -80,9 +81,15 @@ const beforeCommand = (w: Word): boolean =>
 // A script run by its path, or a command-only runner, behind any
 // assignments, flags, reserved words and wrappers.
 function runsScript(st: Statement): boolean {
-  const command = st.words.find((w) => !beforeCommand(w));
-  if (command === undefined) return false;
-  return command.text.includes('/') || COMMAND_ONLY.has(nameOf(command));
+  const at = programAt(st.words);
+  // The program behind a wrapper's own words too (`timeout 60 ./x.sh`).
+  const commands = [
+    st.words.find((w) => !beforeCommand(w)),
+    at === null ? undefined : st.words[at],
+  ];
+  return commands.some(
+    (c) => c !== undefined && (c.text.includes('/') || COMMAND_ONLY.has(nameOf(c))),
+  );
 }
 
 // sort writes its output to the file `-o` or `--output` names.
