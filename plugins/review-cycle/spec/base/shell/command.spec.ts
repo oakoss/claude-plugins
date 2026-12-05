@@ -1805,6 +1805,11 @@ describe('gh steps', () => {
     "mise x -c 'gh pr merge 1'",
     "mise exec --command='gh pr merge 1'",
     "doas python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    "uv run python - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    "timeout 60 python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    "env python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    "nice python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    "sudo -u bob python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
   ])('a gh write run as code is not read: %s', (command) => {
     expect(kinds(command)).toEqual(['unread']);
   });
@@ -1834,12 +1839,14 @@ describe('gh steps', () => {
     );
     expect(kinds("watch -n5 'gh dash'")).toEqual(['unread']);
   });
-  test.each(['nvm use node && gh pr create --fill', 'brew install python3 && gh pr merge 1'])(
-    'a language named as an argument runs nothing: %s',
-    (command) => {
-      expect(kinds(command)).not.toContain('unread');
-    },
-  );
+  test.each([
+    'nvm use node && gh pr create --fill',
+    'brew install python3 && gh pr merge 1',
+    "nvm use node && cat <<'EOF'\ngh pr merge 1\nEOF",
+    "tee bin/node <<'EOF'\ngh pr merge 1\nEOF",
+  ])('a language named as an argument runs nothing: %s', (command) => {
+    expect(kinds(command)).not.toContain('unread');
+  });
   test('a comment whose body names a shell is read once', () => {
     expect(kinds('gh pr comment 1 -R o/r -b bash')).toEqual(['comment']);
   });
