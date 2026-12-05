@@ -19,7 +19,15 @@ already merged, a missing permission) is not modelled: the gate decides before
 the command runs. `gh stack` is not generated.
 */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -52,9 +60,12 @@ type Shape = {
   cmd: Cmd;
   n: 1 | 7;
   repo: 'flag' | 'env';
-  wrap: 'none' | 'env' | 'timeout' | 'xargs' | 'bash-c' | 'alias';
+  // `unknown` is runit, a pass-through on the sandbox's PATH that no list names.
+  wrap: 'none' | 'env' | 'timeout' | 'xargs' | 'bash-c' | 'alias' | 'unknown';
   // A body or label: plain, one naming a help flag, or one that is a gh verb.
   text: 'plain' | 'help' | 'verb';
+  // gh by name, or by its path (the sandbox's tools/gh, a link to the real one).
+  spelling: 'bare' | 'path';
 };
 
 const CMDS: Cmd[] = [
@@ -80,8 +91,9 @@ const shape: fc.Arbitrary<Shape> = fc.record({
   cmd: fc.constantFrom(...CMDS),
   n: fc.constantFrom<1 | 7>(1, 7),
   repo: fc.constantFrom('flag', 'env'),
-  wrap: fc.constantFrom('none', 'env', 'timeout', 'xargs', 'bash-c', 'alias'),
+  wrap: fc.constantFrom('none', 'env', 'timeout', 'xargs', 'bash-c', 'alias', 'unknown'),
   text: fc.constantFrom('plain', 'help', 'verb'),
+  spelling: fc.constantFrom('bare', 'path'),
 });
 
 // The command's words after `gh`, with `{N}` where the number goes and
@@ -112,9 +124,10 @@ function render(s: Shape): string {
   let words = WORDS[s.cmd].replace('{N}', number).replace('{R}', flag).replace('{T}', text);
   if (s.wrap === 'alias' && words.startsWith('pr merge')) words = words.replace('pr merge', 'pm');
   const env = s.repo === 'env' && !s.cmd.startsWith('api') ? 'GH_REPO=o/r ' : '';
-  const gh = `gh ${words}`;
+  const gh = `${s.spelling === 'path' ? join(SANDBOX.root, 'tools', 'gh') : 'gh'} ${words}`;
   if (s.wrap === 'env') return `env ${env}${gh}`;
   if (s.wrap === 'timeout') return `${env}timeout 20 ${gh}`;
+  if (s.wrap === 'unknown') return `${env}runit -q ${gh}`;
   if (s.wrap === 'xargs') return `echo ${s.n} | ${env}xargs -I{} ${gh}`;
   if (s.wrap === 'bash-c') return `${env}bash -c '${gh}'`;
   return `${env}${gh}`;
@@ -147,6 +160,15 @@ const SANDBOX = (() => {
   mkdirSync(join(root, 'cfg'), { recursive: true });
   mkdirSync(join(root, 'cache'), { recursive: true });
   mkdirSync(join(root, 'cwd'), { recursive: true });
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  mkdirSync(join(root, 'tools'), { recursive: true });
+  symlinkSync(
+    spawnSync('sh', ['-c', 'command -v gh'], { encoding: 'utf8' }).stdout.trim(),
+    join(root, 'tools', 'gh'),
+  );
+  writeFileSync(join(root, 'bin', 'runit'), '#!/bin/sh\n[ "$1" = -q ] && shift\nexec "$@"\n', {
+    mode: 0o755,
+  });
   writeFileSync(
     join(root, 'cfg', 'config.yml'),
     `http_unix_socket: ${socket}\naliases:\n    pm: pr merge\n`,
@@ -167,6 +189,7 @@ const SANDBOX = (() => {
     GH_NO_UPDATE_NOTIFIER: '1',
     GH_SPINNER_DISABLED: '1',
     NO_COLOR: '1',
+    PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
   };
   return { root, socket, log, env };
 })();
@@ -316,7 +339,14 @@ const seenOf = (observations: { checkpoint: string; value: unknown }[]): Seen =>
   ok: observations.find((o) => o.checkpoint === 'ok')?.value === true,
 });
 
-const BASE: Shape = { cmd: 'merge', n: 7, repo: 'flag', wrap: 'none', text: 'plain' };
+const BASE: Shape = {
+  cmd: 'merge',
+  n: 7,
+  repo: 'flag',
+  wrap: 'none',
+  text: 'plain',
+  spelling: 'bare',
+};
 const resolveRun = (s: Shape): Run => ({ command: render(s), shape: s });
 
 const WRITE_READ = 'a gh write is read as its step and target, or refused';
@@ -346,6 +376,16 @@ oracleProperty<Shape, null, Run>({
         name: 'a merge inside bash -c',
         history: { ...BASE, n: 1, wrap: 'bash-c' },
         enters: ['wrote'],
+      },
+      {
+        name: 'a merge behind a wrapper no list names',
+        history: { ...BASE, wrap: 'unknown' },
+        enters: ['wrote', 'read'],
+      },
+      {
+        name: 'a merge by its path behind a wrapper no list names',
+        history: { ...BASE, wrap: 'unknown', spelling: 'path' },
+        enters: ['wrote', 'read'],
       },
       {
         name: 'a comment naming --help inside bash -c',

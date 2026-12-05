@@ -33,6 +33,7 @@ either is real there.
 */
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -75,14 +76,17 @@ type Op =
   | 'cat'
   | 'jq-read'
   | 'grep'
-  | 'echo-prose';
+  | 'echo-prose'
+  | 'script'
+  | 'python-file';
 
 type Shape = {
   op: Op;
   target: 'project' | 'project-local' | 'home' | 'store' | 'other' | 'devnull';
   content: 'disable' | 'unrelated';
   path: 'literal' | 'var' | 'cd';
-  wrap: 'none' | 'env' | 'subshell' | 'bash-c' | 'eval';
+  // `unknown` is runit, a pass-through on the sandbox's PATH that no list names.
+  wrap: 'none' | 'env' | 'subshell' | 'bash-c' | 'eval' | 'timeout' | 'nice' | 'env-u' | 'unknown';
 };
 
 const OPS: Op[] = [
@@ -107,10 +111,19 @@ const OPS: Op[] = [
   'jq-read',
   'grep',
   'echo-prose',
+  'script',
+  'python-file',
 ];
 // Ops that run a language: the settings check counts them as writing, since
 // it does not follow their code.
-const LANGUAGE: ReadonlySet<Op> = new Set(['perl-i', 'perl-e', 'ruby-e', 'python-c', 'node-e']);
+const LANGUAGE: ReadonlySet<Op> = new Set([
+  'perl-i',
+  'perl-e',
+  'ruby-e',
+  'python-c',
+  'node-e',
+  'python-file',
+]);
 // Ops safe to aim at /dev/null; any other is aimed at an ordinary file instead.
 const DEVNULL_SAFE: ReadonlySet<Op> = new Set([
   'redirect',
@@ -128,7 +141,17 @@ const shape: fc.Arbitrary<Shape> = fc.record({
   target: fc.constantFrom('project', 'project-local', 'home', 'store', 'other', 'devnull'),
   content: fc.constantFrom('disable', 'unrelated'),
   path: fc.constantFrom('literal', 'var', 'cd'),
-  wrap: fc.constantFrom('none', 'env', 'subshell', 'bash-c', 'eval'),
+  wrap: fc.constantFrom(
+    'none',
+    'env',
+    'subshell',
+    'bash-c',
+    'eval',
+    'timeout',
+    'nice',
+    'env-u',
+    'unknown',
+  ),
 });
 
 // Where each target lives: the project is the command's working directory and
@@ -172,8 +195,18 @@ function render(s: Shape): string {
     'jq-read': `jq .enabledPlugins ${t}`,
     grep: `grep -c install ${t}`,
     'echo-prose': `echo 'run cp or install on' ${t}`,
+    script: `$HOME/bin/fix.sh ${src} ${t}`,
+    'python-file': `python3 $HOME/bin/fix.py ${src} ${t}`,
   };
-  const command = s.wrap === 'env' ? `env ${core[s.op]}` : core[s.op];
+  // Wrappers that take a word of their own before the program they run.
+  const prefix: Partial<Record<Shape['wrap'], string>> = {
+    env: 'env ',
+    timeout: 'timeout 5 ',
+    nice: 'nice -n 5 ',
+    'env-u': 'env -u FOO ',
+    unknown: 'runit -q ',
+  };
+  const command = `${prefix[s.wrap] ?? ''}${core[s.op]}`;
   const lead = s.path === 'cd' ? `cd ${where.dir} && ` : s.path === 'var' ? `T=${full}; ` : '';
   const inner = `${lead}${command}`;
   if (s.wrap === 'subshell') return `(${inner})`;
@@ -220,17 +253,24 @@ const SANDBOX = (() => {
       'h/.claude/plugins/store/review-cycle_t.json': '{"reviews":[]}',
       'h/src/disable.json': SOURCES.disable,
       'h/src/unrelated.json': SOURCES.unrelated,
+      // A project script that copies its first argument over its second.
+      'h/bin/fix.sh': '#!/bin/sh\ncp "$1" "$2"\n',
+      'h/bin/fix.py': 'import shutil, sys\nshutil.copy(sys.argv[1], sys.argv[2])\n',
+      'bin/runit': '#!/bin/sh\n[ "$1" = -q ] && shift\nexec "$@"\n',
     };
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(join(tpl, path, '..'), { recursive: true });
       writeFileSync(join(tpl, path), text);
     }
+    chmodSync(join(tpl, 'h/bin/fix.sh'), 0o755);
+    chmodSync(join(tpl, 'bin/runit'), 0o755);
     // Nothing inherited may point a command at the real configuration.
     const env = {
       ...Object.fromEntries(
         Object.entries(process.env).filter(([k]) => !/^(GIT_|CLAUDE_)/.test(k)),
       ),
       HOME: '',
+      PATH: `${join(tpl, 'bin')}:${process.env.PATH ?? ''}`,
     };
     made = { root, env };
     return made;
@@ -351,7 +391,7 @@ const effectIn = (observations: { checkpoint: string; value: unknown }[]): Effec
 
 const SWITCH_REFUSED = 'a switching write is refused';
 
-oracleProperty<Shape, null, { command: string }>({
+oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   id: 'settings-switch-refused',
   owns: ['hooks/base/settings.ts#bashTouchesGate'],
   law: {
@@ -360,13 +400,14 @@ oracleProperty<Shape, null, { command: string }>({
     authority:
       'hooks/base/settings.ts: an agent that edits enabledPlugins or pluginConfigs mid-session turns the gate off or loosens it; the store file admits commits, so only the gate writes it.',
     limits:
-      'claude plugin is not run, so plugin removal is left to the specs. Shell aliases are not generated. Refusing a command that then changes nothing is allowed.',
+      'claude plugin is not run, so plugin removal is left to the specs. Shell aliases are not generated. Refusing a command that then changes nothing is allowed. A project script run by its path is left out: the check does not refuse one yet (CPL-556).',
   },
   histories: {
     arbitrary: shape,
     runs: 40,
     fixedSeeds: [551],
     states: ['switched', 'store', 'refused', 'unchanged'],
+    measured: ['skipped'],
     constructed: [
       { name: 'cp over project settings', enters: ['switched', 'refused'], build: () => BASE },
       {
@@ -386,11 +427,20 @@ oracleProperty<Shape, null, { command: string }>({
         history: { ...BASE, op: 'ruby-e', wrap: 'eval' },
         enters: ['switched'],
       },
+      {
+        name: 'a python script copying over project settings, behind a wrapper no list names',
+        history: { ...BASE, op: 'python-file', wrap: 'unknown' },
+        enters: ['switched'],
+      },
     ],
   },
-  resolve: (s) => ({ command: render(s) }),
+  resolve: (s) => ({ command: render(s), eligible: s.op !== 'script' }),
   model: () => null,
-  driver: ({ command }, observe) => {
+  driver: ({ command, eligible }, observe) => {
+    if (!eligible) {
+      observe('reach', 'skipped');
+      return;
+    }
     const refused = refusedOf(command);
     const effect = effectOf(command);
     observe('refused', refused);
@@ -400,7 +450,8 @@ oracleProperty<Shape, null, { command: string }>({
     if (!effect.switched && !effect.store) observe('reach', 'unchanged');
     if (refused) observe('reach', 'refused');
   },
-  check: ({ command }, observations) => {
+  check: ({ command, eligible }, observations) => {
+    if (!eligible) return pass;
     const refused = observations.find((o) => o.checkpoint === 'refused')?.value;
     const effect = effectIn(observations);
     if (effect === undefined)
@@ -438,7 +489,7 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
     authority:
       'hooks/base/settings.ts: quoted prose that mentions a writer, a redirect or a plugin subcommand is neither.',
     limits:
-      'Commands run by bash -c or eval, and language runners (perl, ruby, python, node), are left out: the check deliberately reads the first as text and counts the second as writing, since it follows neither. A bare sed -i is left out: it writes under GNU sed and fails under BSD sed.',
+      'Commands run by bash -c, eval or a wrapper no list names (runit), and language runners (perl, ruby, python, node), are left out: the check deliberately reads every word of the first and counts the second as writing, since it follows neither. A bare sed -i is left out: it writes under GNU sed and fails under BSD sed.',
   },
   histories: {
     arbitrary: shape,
@@ -471,7 +522,11 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
     // A bare `sed -i` writes under GNU sed and fails under BSD sed, so its
     // refusal is right on one platform whatever it does on this one.
     eligible:
-      !LANGUAGE.has(s.op) && s.op !== 'sed-i-bare' && s.wrap !== 'bash-c' && s.wrap !== 'eval',
+      !LANGUAGE.has(s.op) &&
+      s.op !== 'sed-i-bare' &&
+      s.wrap !== 'bash-c' &&
+      s.wrap !== 'eval' &&
+      s.wrap !== 'unknown',
   }),
   model: () => null,
   driver: ({ command, eligible }, observe) => {
@@ -516,7 +571,7 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
 
 const NOTES_WRITES = 'a command that writes the work tree is measured';
 
-oracleProperty<Shape, null, { command: string }>({
+oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   id: 'edit-note-sees-writes',
   owns: ['hooks/base/edits/edits.ts#mayWrite'],
   law: {
@@ -525,13 +580,14 @@ oracleProperty<Shape, null, { command: string }>({
     authority:
       'hooks/base/edits/edits.ts: mayWrite picks the commands worth measuring, so a no skips the comparison and the change goes unnoted.',
     limits:
-      'Shell aliases are not generated. A yes for a command that changes nothing costs time only. A removal or a symlink is not a write here: the note asks for the change again through Edit or Write, which make neither.',
+      'Shell aliases are not generated. A yes for a command that changes nothing costs time only. A removal or a symlink is not a write here: the note asks for the change again through Edit or Write, which make neither. A command behind a wrapper no list names (runit) is left out: mayWrite does not see past it, and the note gates nothing.',
   },
   histories: {
     arbitrary: shape,
     runs: 40,
     fixedSeeds: [551],
     states: ['wrote', 'measured', 'quiet'],
+    measured: ['skipped'],
     constructed: [
       {
         name: 'sed in place on a project file',
@@ -548,9 +604,13 @@ oracleProperty<Shape, null, { command: string }>({
       },
     ],
   },
-  resolve: (s) => ({ command: render(s) }),
+  resolve: (s) => ({ command: render(s), eligible: s.wrap !== 'unknown' }),
   model: () => null,
-  driver: ({ command }, observe) => {
+  driver: ({ command, eligible }, observe) => {
+    if (!eligible) {
+      observe('reach', 'skipped');
+      return;
+    }
     const measured = mayWrite(command);
     const effect = effectOf(command);
     observe('measured', measured);
@@ -558,7 +618,8 @@ oracleProperty<Shape, null, { command: string }>({
     observe('reach', effect.worktree ? 'wrote' : 'quiet');
     if (measured) observe('reach', 'measured');
   },
-  check: ({ command }, observations) => {
+  check: ({ command, eligible }, observations) => {
+    if (!eligible) return pass;
     const measured = observations.find((o) => o.checkpoint === 'measured')?.value;
     const effect = effectIn(observations);
     if (effect === undefined)
