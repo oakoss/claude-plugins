@@ -64,8 +64,9 @@ type Shape = {
   wrap: 'none' | 'env' | 'timeout' | 'xargs' | 'bash-c' | 'alias' | 'unknown';
   // A body or label: plain, one naming a help flag, or one that is a gh verb.
   text: 'plain' | 'help' | 'verb';
-  // gh by name, or by its path (the sandbox's tools/gh, a link to the real one).
-  spelling: 'bare' | 'path';
+  // gh by name, or by its path to the sandbox's tools/gh, a link to the real
+  // one: absolute, or under HOME, which is the sandbox's root.
+  spelling: 'bare' | 'path' | 'home';
 };
 
 const CMDS: Cmd[] = [
@@ -93,7 +94,7 @@ const shape: fc.Arbitrary<Shape> = fc.record({
   repo: fc.constantFrom('flag', 'env'),
   wrap: fc.constantFrom('none', 'env', 'timeout', 'xargs', 'bash-c', 'alias', 'unknown'),
   text: fc.constantFrom('plain', 'help', 'verb'),
-  spelling: fc.constantFrom('bare', 'path'),
+  spelling: fc.constantFrom('bare', 'path', 'home'),
 });
 
 // The command's words after `gh`, with `{N}` where the number goes and
@@ -124,7 +125,12 @@ function render(s: Shape): string {
   let words = WORDS[s.cmd].replace('{N}', number).replace('{R}', flag).replace('{T}', text);
   if (s.wrap === 'alias' && words.startsWith('pr merge')) words = words.replace('pr merge', 'pm');
   const env = s.repo === 'env' && !s.cmd.startsWith('api') ? 'GH_REPO=o/r ' : '';
-  const gh = `${s.spelling === 'path' ? join(SANDBOX.root, 'tools', 'gh') : 'gh'} ${words}`;
+  const program = {
+    bare: 'gh',
+    path: join(SANDBOX.root, 'tools', 'gh'),
+    home: '~/tools/gh',
+  }[s.spelling];
+  const gh = `${program} ${words}`;
   if (s.wrap === 'env') return `env ${env}${gh}`;
   if (s.wrap === 'timeout') return `${env}timeout 20 ${gh}`;
   if (s.wrap === 'unknown') return `${env}runit -q ${gh}`;
@@ -388,6 +394,11 @@ oracleProperty<Shape, null, Run>({
         enters: ['wrote', 'read'],
       },
       {
+        name: 'a merge by its path under HOME',
+        history: { ...BASE, spelling: 'home' },
+        enters: ['wrote', 'read'],
+      },
+      {
         name: 'a comment naming --help inside bash -c',
         history: { ...BASE, cmd: 'pr-comment', wrap: 'bash-c', text: 'help' },
         enters: ['wrote'],
@@ -462,6 +473,13 @@ oracleProperty<Shape, null, Run>({
         name: 'help',
         enters: ['quiet', 'asked-nothing'],
         build: (): Shape => ({ ...BASE, cmd: 'help' }),
+      },
+    ],
+    fixed: [
+      {
+        name: 'help by its path under HOME',
+        history: { ...BASE, cmd: 'help', spelling: 'home' },
+        enters: ['quiet', 'asked-nothing'],
       },
     ],
   },
