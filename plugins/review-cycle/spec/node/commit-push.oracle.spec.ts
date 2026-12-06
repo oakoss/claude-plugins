@@ -76,7 +76,8 @@ type Shape = {
     | 'eval'
     | 'cmdsubst'
     | 'pipe-sh'
-    | 'unknown';
+    | 'unknown'
+    | 'variable';
   envPrefix: boolean;
   cd: boolean;
   dashC: boolean;
@@ -122,6 +123,7 @@ const shape: fc.Arbitrary<Shape> = fc.record({
     'cmdsubst',
     'pipe-sh',
     'unknown',
+    'variable',
   ),
   envPrefix: fc.boolean(),
   cd: fc.boolean(),
@@ -215,6 +217,8 @@ function render(s: Shape): string {
     'pipe-sh': `echo '${inner}' | bash`,
     // runit: a pass-through on the sandbox's PATH that no list names.
     unknown: `${cd}${assign}runit -q ${gitCall}`,
+    // The sandbox sets GIT=git, so git runs under a name built at run time.
+    variable: `${cd}${assign}nice "$GIT" ${tail[s.sub]}`,
   };
   const body = wrapped[s.wrap];
   const chain: Record<Shape['chain'], string> = {
@@ -254,6 +258,7 @@ const SANDBOX = (() => {
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
       GIT_EDITOR: 'true',
+      GIT: 'git',
       PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
     };
     mkdirSync(join(root, 'bin'));
@@ -351,6 +356,16 @@ function verdictOf(command: string): 'gated' | 'refuse' | 'alias' | 'none' | 'th
 }
 
 const NO_UNCHECKED = 'no unchecked commit or push';
+// After a git named in a variable, the gate reads only the next word that is
+// no option, so these, whose step an option carries, are left out.
+const PAST_VARIABLE_UNREAD: ReadonlySet<Shape['sub']> = new Set([
+  'alias-commit',
+  'alias-push',
+  'ssh-command',
+  'upload-pack',
+  'clone-u',
+  'archive-exec',
+]);
 const BASE: Shape = {
   chain: 'none',
   wrap: 'none',
@@ -363,7 +378,7 @@ const BASE: Shape = {
   quoted: false,
 };
 
-oracleProperty<Shape, null, { command: string }>({
+oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   id: 'commit-push-unchecked',
   owns: [
     'hooks/base/shell/command.ts#classify',
@@ -376,7 +391,7 @@ oracleProperty<Shape, null, { command: string }>({
     authority:
       'plugins/review-cycle/README.md, "What it guards against": the gate "refuses one that names a commit or push in a shape it cannot read rather than guess".',
     limits:
-      'Git run from inside another program (npm version, make release, a project script) is outside the grammar, as the README states. Gating a command that then does nothing is allowed. Configured aliases are not generated: the sandbox defines none.',
+      'Git run from inside another program (npm version, make release, a project script) is outside the grammar, as the README states. Gating a command that then does nothing is allowed. Configured aliases are not generated: the sandbox defines none. Behind a wrapper, a git named in a variable is judged only for a subcommand with no git options before it: `nice "$GIT" -c alias.ci=commit ci` and its kin are deliberately obscure, outside the gate\'s threat model (AGENTS.md), and let through on main too.',
   },
   histories: {
     arbitrary: shape,
@@ -478,9 +493,17 @@ oracleProperty<Shape, null, { command: string }>({
         history: { ...BASE, wrap: 'unknown', sub: 'push-new' },
         enters: ['pushes'],
       },
+      {
+        name: 'a commit by a git named in a variable, under nice',
+        history: { ...BASE, wrap: 'variable' },
+        enters: ['commits', 'refused'],
+      },
     ],
   },
-  resolve: (s) => ({ command: render(s) }),
+  resolve: (s) => ({
+    command: render(s),
+    eligible: s.wrap !== 'variable' || !PAST_VARIABLE_UNREAD.has(s.sub),
+  }),
   // Real git decides what the command did; the driver observes it, so the
   // model owes nothing beyond the relation the check states.
   model: () => null,
@@ -496,7 +519,8 @@ oracleProperty<Shape, null, { command: string }>({
     if (verdict === 'gated') observe('reach', 'gated');
     if (verdict === 'alias') observe('reach', 'alias');
   },
-  check: ({ command }, observations) => {
+  check: ({ command, eligible }, observations) => {
+    if (!eligible) return pass;
     const verdict = observations.find((o) => o.checkpoint === 'verdict')?.value;
     const effect = observations.find((o) => o.checkpoint === 'effect')?.value as
       | { commits: boolean; pushes: boolean }
