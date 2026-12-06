@@ -76,6 +76,10 @@ async function untrust(
   roots: readonly string[],
   errors: string[],
 ): Promise<void> {
+  // No trust directory means mise never trusted anything here. Asked of test
+  // rather than read from find's error, which follows the locale.
+  const there = await run(['test', '-d', trustDir]);
+  if (there.exitCode !== 0) return;
   const into = roots.flatMap((r, i) => [...(i > 0 ? ['-o'] : []), '-lname', inside(r)]);
   // -H follows trustDir when it is a link, as a dotfiles setup may make it,
   // and never the trust links found in it.
@@ -92,8 +96,7 @@ async function untrust(
     ')',
     '-delete',
   ]);
-  // No trust directory means mise never trusted anything here.
-  if (r.exitCode !== 0 && !r.stderr.includes('No such file')) {
+  if (r.exitCode !== 0) {
     errors.push(`removing mise trust failed: ${r.stderr.trim() || `exit ${r.exitCode}`}`);
   }
 }

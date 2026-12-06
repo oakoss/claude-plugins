@@ -25,6 +25,15 @@ const run: Run = (argv) => {
   });
 };
 const noSleep = () => Promise.resolve();
+// find's "no such file" under a German locale.
+const german: Run = (argv) =>
+  argv[0] === 'find'
+    ? Promise.resolve({
+        exitCode: 1,
+        stdout: '',
+        stderr: `find: ${argv[2]}: Datei oder Verzeichnis nicht gefunden`,
+      })
+    : run(argv);
 const noRealpath: Run = (argv) =>
   argv[0] === 'realpath' ? Promise.reject(new Error('spawn realpath ENOENT')) : run(argv);
 
@@ -76,6 +85,14 @@ describe('sweep removes the mise trust of what it removes', () => {
     const r = await sweep(noRealpath, noSleep, scratch, 0, { trustDir: trust });
     expect(r.errors).toEqual([]);
     expect(readdirSync(trust)).toEqual([]);
+  });
+
+  test('a missing trust directory is no error under any locale', async () => {
+    const { root, scratch } = setup();
+    const r = await sweep(german, noSleep, scratch, 0, {
+      trustDir: join(root, 'none', 'trusted-configs'),
+    });
+    expect(r.errors).toEqual([]);
   });
 
   test('no trust directory is no error', async () => {
