@@ -1,5 +1,5 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
-import { headOf, messageOf } from '../base/git';
+import { headOf, headTreeOf, messageOf } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
 import { keepReview } from './keep';
@@ -55,7 +55,8 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     (h) => (h === EMPTY_TREE ? null : h.slice(0, 12)),
     () => null,
   );
-  const cycle = cycleOf(text, new Date(now).toISOString().slice(0, 10), head);
+  const tree = await headTreeOf(gitOf($), root.top).catch(() => null);
+  const cycle = { ...cycleOf(text, new Date(now).toISOString().slice(0, 10), head), tree };
   // Taken with no await between, so a summary running beside this one cannot
   // count the same legs, and put back if the cycle is not kept.
   const finished = [...reviewState.legs].filter(([, l]) => l.counts && l.done);
