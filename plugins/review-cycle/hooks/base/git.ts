@@ -53,6 +53,15 @@ export async function headOf(git: Git, root: string): Promise<string> {
   throw new Error(`git rev-parse HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
 }
 
+// The tree `commit` holds, or null when git has no such commit; a throw when git failed.
+export async function treeOf(git: Git, root: string, commit: string): Promise<string | null> {
+  const rev = `${commit}^{tree}`;
+  const r = await git(['git', 'rev-parse', '--verify', '-q', rev], { cwd: root });
+  if (r.exitCode === 0) return sha(r.stdout) ?? null;
+  if (r.exitCode === 1 && r.stdout.trim() === '') return null;
+  throw new Error(`git rev-parse ${rev} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+}
+
 // The trees git holds among `ids`, and git's warning, if it printed one. One
 // --batch-check answers per id and exits non-zero only for an unusable
 // repository; `cat-file -e` fails differently by case (measured on git 2.56.1,

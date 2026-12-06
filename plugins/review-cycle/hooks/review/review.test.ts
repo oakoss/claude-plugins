@@ -700,6 +700,22 @@ describe('the summary tool', () => {
     );
     expect(cycleKeys(store)).toHaveLength(0);
   });
+  test("keeps a cycle with its commit's tree", async ($, on) => {
+    const store = fakeStore(on);
+    fakeWorld(on);
+    await ($ as any).session.start({ source: 'startup' });
+    expect(await summarize($, FULL)).toBe(FULL);
+    const [key] = cycleKeys(store);
+    expect((store.get(key ?? '') as { tree: unknown }).tree).toMatch(/^[0-9a-f]{40}$/);
+  });
+  test('keeps a cycle whose tree it could not read, without one', async ($, on) => {
+    const store = fakeStore(on);
+    fakeWorld(on, { fail: (a) => a.includes('^{tree}') });
+    await ($ as any).session.start({ source: 'startup' });
+    expect(await summarize($, FULL)).toBe(FULL);
+    const [key] = cycleKeys(store);
+    expect((store.get(key ?? '') as { tree: unknown }).tree).toBeNull();
+  });
   test('keeps a cycle whose commit it could not read, without one', async ($, on) => {
     const store = fakeStore(on);
     fakeWorld(on, { fail: (a) => a.includes('HEAD^{commit}') });

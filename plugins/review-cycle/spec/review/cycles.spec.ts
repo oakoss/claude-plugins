@@ -520,6 +520,19 @@ describe('the cycle store', () => {
     await recordCycle(s, '/other/.git', cycle(3), 3, 't');
     expect(await iterationsIn(s)).toEqual([1, 2]);
   });
+  test('keeps a cycle with its tree, and reads one kept before trees were', async () => {
+    const s = memoryStore();
+    const tree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+    await recordCycle(s, '/r/.git', { ...cycle(1), tree }, 1, 't');
+    await recordCycle(s, '/r/.git', cycle(2), 2, 't');
+    const kept = await readCycles(s, '/r/.git');
+    expect(kept.map((c) => c.tree)).toEqual([tree, undefined]);
+  });
+  test('drops a kept cycle whose tree is no object id', async () => {
+    const s = memoryStore();
+    await recordCycle(s, '/r/.git', { ...cycle(1), tree: 'HEAD' }, 1, 't');
+    expect(await iterationsIn(s)).toEqual([]);
+  });
   test(`keeps the newest ${KEPT}`, async () => {
     const s = memoryStore();
     for (let i = 1; i <= KEPT + 2; i++) await recordCycle(s, '/r/.git', cycle(i), i, 't');

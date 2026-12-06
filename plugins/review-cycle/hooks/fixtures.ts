@@ -206,8 +206,13 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
           ? { value: { exitCode: 1, stdout: '', stderr: '' } }
           : ok(`${w.head}\n`);
       }
-      if (a.includes('--verify -q HEAD^{tree}')) {
-        return ok(`${treeId(w, w.commits[w.head] ?? {})}\n`);
+      const treeOfRev = /--verify -q (\S+)\^\{tree\}/.exec(a)?.[1];
+      if (treeOfRev !== undefined) {
+        const commit = treeOfRev === 'HEAD' ? w.head : treeOfRev;
+        const files = w.commits[commit];
+        return files === undefined && treeOfRev !== 'HEAD'
+          ? { value: { exitCode: 1, stdout: '', stderr: '' } }
+          : ok(`${treeId(w, files ?? {})}\n`);
       }
       if (a.includes('--verify -q HEAD^')) {
         const parent = w.parents?.[w.head];

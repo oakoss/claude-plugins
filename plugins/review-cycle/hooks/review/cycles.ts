@@ -47,6 +47,10 @@ const SPEND_KEYS = ['steps', 'input', 'cacheWrite', 'cacheRead', 'output'] as co
 export type Cycle = Readonly<{
   date: string;
   head: string | null;
+  // HEAD's tree when kept: an autosquash or a rebase that changes nothing keeps
+  // it, so a pushed commit still finds the cycle that reviewed it. Absent on
+  // cycles kept before it was recorded.
+  tree?: string | null;
   tier: 'light' | 'full' | null;
   iterations: number | null;
   exit: Exit;
@@ -295,6 +299,7 @@ const isCycle = (x: unknown): x is Cycle => {
   return (
     typeof c.date === 'string' &&
     (c.head === null || typeof c.head === 'string') &&
+    (c.tree === undefined || c.tree === null || /^[0-9a-f]{40}$/.test(c.tree)) &&
     (c.tier === null || c.tier === 'light' || c.tier === 'full') &&
     (c.iterations === null || (isCount(c.iterations) && c.iterations >= 1)) &&
     EXITS.has(c.exit) &&
