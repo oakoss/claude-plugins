@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'vitest';
 
-import { madeByAnother, ownerOf, scratchNamed } from '../../hooks/review/sweep';
+import { madeByAnother, miseTrustDir, ownerOf, scratchNamed } from '../../hooks/review/sweep';
+
+describe('miseTrustDir', () => {
+  test.each([
+    [{ MISE_STATE_DIR: '/s', XDG_STATE_HOME: '/x', HOME: '/h' }, '/s/trusted-configs'],
+    [{ XDG_STATE_HOME: '/x', HOME: '/h' }, '/x/mise/trusted-configs'],
+    [{ HOME: '/h' }, '/h/.local/state/mise/trusted-configs'],
+    [{}, null],
+  ])('%o reads %s', (env, expected) => {
+    expect(miseTrustDir(env)).toBe(expected);
+  });
+});
 
 describe('the owner mark', () => {
   // As measured: ps -o lstart= pads its answer with trailing spaces.

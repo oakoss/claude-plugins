@@ -50,7 +50,53 @@ export type SweepOptions = Readonly<{
   // Leave the directory, ending nothing, when a process holds it or the look
   // for one failed: it may belong to another session that is still working.
   spareInUse?: boolean;
+  // mise's trusted-configs directory (miseTrustDir), or null for none.
+  trustDir?: string | null;
 }>;
+
+// Where mise keeps a trust: a symlink in this directory pointing at the
+// trusted path. mise's own lookup order; null without a home to fall back on.
+export function miseTrustDir(
+  env: Readonly<{ MISE_STATE_DIR?: string; XDG_STATE_HOME?: string; HOME?: string }>,
+): string | null {
+  if (env.MISE_STATE_DIR) return `${env.MISE_STATE_DIR}/trusted-configs`;
+  if (env.XDG_STATE_HOME) return `${env.XDG_STATE_HOME}/mise/trusted-configs`;
+  return env.HOME ? `${env.HOME}/.local/state/mise/trusted-configs` : null;
+}
+
+// find's -lname pattern for any path under `dir`.
+const inside = (dir: string): string => `${dir.replaceAll(/[*?[\]\\]/g, String.raw`\$&`)}/*`;
+
+// A trust left for a deleted path returns when the path is made again
+// (measured on mise 2026.12.2), so a copy's trust goes with the copy. Only
+// links into `roots` are removed: other dangling links may be the user's.
+async function untrust(
+  run: Run,
+  trustDir: string,
+  roots: readonly string[],
+  errors: string[],
+): Promise<void> {
+  const into = roots.flatMap((r, i) => [...(i > 0 ? ['-o'] : []), '-lname', inside(r)]);
+  // -H follows trustDir when it is a link, as a dotfiles setup may make it,
+  // and never the trust links found in it.
+  const r = await run([
+    'find',
+    '-H',
+    trustDir,
+    '-maxdepth',
+    '1',
+    '-type',
+    'l',
+    '(',
+    ...into,
+    ')',
+    '-delete',
+  ]);
+  // No trust directory means mise never trusted anything here.
+  if (r.exitCode !== 0 && !r.stderr.includes('No such file')) {
+    errors.push(`removing mise trust failed: ${r.stderr.trim() || `exit ${r.exitCode}`}`);
+  }
+}
 
 export async function sweep(
   run: Run,
@@ -79,11 +125,24 @@ export async function sweep(
     }
     if (left.size > 0) errors.push(`still running after KILL: ${listed(left).join(' ')}`);
   }
-  // A Rust copy built through mbx keeps its target in mbx's cache, outside
-  // `dir`, recorded under the real path: macOS's /var is /private/var.
+  // macOS's /var is /private/var, and mbx and copy-tree record the real path.
+  let root = dir;
   try {
     const real = await run(['realpath', dir]);
-    const root = (real.exitCode === 0 && real.stdout.trim()) || dir;
+    if (real.exitCode === 0 && real.stdout.trim()) root = real.stdout.trim();
+  } catch {
+    // No realpath to start leaves the path as given.
+  }
+  if (options.trustDir) {
+    try {
+      await untrust(run, options.trustDir, root === dir ? [dir] : [dir, root], errors);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      errors.push(`removing mise trust did not finish: ${why}`);
+    }
+  }
+  // A Rust copy built through mbx keeps its target in mbx's cache, outside `dir`.
+  try {
     const mbx = await run(['mbx', 'clean', '--under', root]);
     if (mbx.exitCode !== 0) {
       errors.push(`mbx clean failed: ${mbx.stderr.trim() || `exit ${mbx.exitCode}`}`);
