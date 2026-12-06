@@ -593,11 +593,11 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   owns: ['hooks/base/shell/command.ts#classify'],
   law: {
     statement:
-      'For every command in the grammar written as the gate asks, a commit or push run as git itself, after a cd or read-only git commands joined with &&, with git options that keep the repository, the classification is gated, not refused.',
+      'For every command in the grammar written as the gate asks, a commit or push run as git itself, after a cd or read-only git commands joined with &&, with git options that keep the repository, the classification is gated, not refused. A revert is generated after a stash, which the gate accepts before a history command such as revert (NEUTRAL in command.ts), though not before a commit (MOVES_INDEX).',
     authority:
       'hooks/base/shell/command.ts, SHAPE: the advice a refusal of a commit shape gives, "Run the commit as its own command, optionally after `git add …` and read-only git commands, joined with &&", which must itself be read.',
     limits:
-      'Wrappers, interpreters, other compound operators, aliases, plumbing and core.hooksPath are left out: the gate may refuse them by design, and commit-push-unchecked judges them.',
+      'Wrappers, interpreters, compound operators other than && and ;, aliases, plumbing and core.hooksPath are left out: the gate may refuse them by design, and commit-push-unchecked judges them. After read-only git commands the gate accepts ; as it does &&, but SHAPE asks only for &&, so the law does not generate it.',
   },
   histories: {
     arbitrary: ordinaryShape,
