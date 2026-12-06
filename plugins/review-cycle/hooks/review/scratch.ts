@@ -3,7 +3,7 @@ import type { MatchedHook } from 'claude-code';
 import { run, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
 import { reviewState } from './state';
-import { madeByAnother, ownerOf, scratchNamed, sweep } from './sweep';
+import { madeByAnother, miseTrustDir, ownerOf, scratchNamed, sweep } from './sweep';
 
 type ScratchHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__scratch' }>;
 type SweepHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__sweep' }>;
@@ -155,6 +155,10 @@ async function ownerStillRunning($: $, dir: string): Promise<string | null> {
     : null;
 }
 
+// An empty variable is as good as none, as for TMPDIR.
+const set = (value: string | null | undefined): string | undefined =>
+  value === null || value === undefined || value === '' ? undefined : value;
+
 // Sweeps every scratch directory this conversation made, and says what it did.
 async function sweepScratch($: $): Promise<string> {
   const earlier = await scratchFromTranscript($);
@@ -164,6 +168,11 @@ async function sweepScratch($: $): Promise<string> {
       : ` Directories made before a resume or fork may not all have been looked for: ${earlier.why}.`;
   const dirs = [...reviewState.scratch, ...earlier.dirs];
   if (dirs.length === 0) return `No scratch directory to sweep.${unread}`;
+  const trustDir = miseTrustDir({
+    MISE_STATE_DIR: set(await $.env.get('MISE_STATE_DIR')),
+    XDG_STATE_HOME: set(await $.env.get('XDG_STATE_HOME')),
+    HOME: set(await $.env.get('HOME')),
+  });
   const swept = [];
   for (const dir of dirs) {
     let r;
@@ -179,7 +188,7 @@ async function sweepScratch($: $): Promise<string> {
               (ms) => $.clock.sleep(ms),
               dir,
               0,
-              { spareInUse: !own },
+              { spareInUse: !own, trustDir },
             )
           : { dir, stopped: 0, removed: false, errors: [`left: ${runner}`] };
     } catch (error) {
