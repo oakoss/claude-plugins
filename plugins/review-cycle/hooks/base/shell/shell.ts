@@ -295,6 +295,8 @@ class Lexer {
     }
     const target = this.word(cur);
     if (op.includes('>')) cur.writes.push(target);
+    // A here-string is the command's input, as a heredoc's body is.
+    if (op === '<<<') cur.heredocs.push({ body: target.text, quoted: !target.dynamic });
   }
 
   // Heredoc bodies start on the line after their operator. An unquoted body
