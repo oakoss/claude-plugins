@@ -398,6 +398,7 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
     runs: 30,
     fixedSeeds: [545],
     states: ['commits', 'pushes', 'refused', 'inert', 'gated', 'alias'],
+    measured: ['skipped'],
     constructed: [
       { name: 'a plain commit', enters: ['commits', 'gated'], build: (): Shape => BASE },
       {
@@ -507,7 +508,11 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   // Real git decides what the command did; the driver observes it, so the
   // model owes nothing beyond the relation the check states.
   model: () => null,
-  driver: ({ command }, observe) => {
+  driver: ({ command, eligible }, observe) => {
+    if (!eligible) {
+      observe('reach', 'skipped');
+      return;
+    }
     const verdict = verdictOf(command);
     const effect = effectOf(command);
     observe('verdict', verdict);
@@ -695,7 +700,11 @@ function renderData(d: Data): string {
 
 oracleProperty<Data, null, { command: string }>({
   id: 'commit-push-no-needless-refusal',
-  owns: ['hooks/base/shell/command.ts#classify'],
+  owns: [
+    'hooks/base/shell/command.ts#classify',
+    'hooks/base/shell/command.ts#possibleAliases',
+    'hooks/base/shell/command.ts#committingAlias',
+  ],
   law: {
     statement:
       "For every command in the grammar, a data command given git's words as its arguments, alone or beside read-only git, running it changes no ref and neither the classification nor the alias check refuses it.",
