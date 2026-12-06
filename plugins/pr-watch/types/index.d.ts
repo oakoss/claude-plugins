@@ -51,6 +51,9 @@ export type Activity = {
   isNotice: boolean;
   // A bot's review that opens by saying it found nothing.
   isClean: boolean;
+  // A review's opening line, when it has a body and is not clean: Pullfrog
+  // approves with findings under it, so an approval alone says nothing.
+  notes?: string;
 };
 
 export type Pull = {

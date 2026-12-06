@@ -864,6 +864,27 @@ describe('asking about a merge', () => {
   const OPEN = JSON.stringify({ url: URL, state: 'OPEN', mergedAt: null });
   const ASK = 'nothing is still running on it';
 
+  test("the merge question names a bot's latest review when it has notes", async ($, on) => {
+    const frog = { login: 'pullfrog', __typename: 'Bot' };
+    const noted = {
+      author: frog,
+      submittedAt: '2026-10-03T21:59:00Z',
+      state: 'APPROVED',
+      url: 'r/noted',
+      body: '> ℹ️ No blocking issues — one non-blocking finding below.',
+    };
+    const body = JSON.parse(
+      headJson('a1', [PASSED_CI], { comments: { nodes: [] }, reviews: { nodes: [noted] } }),
+    );
+    body.data.viewer = { login: 'me' };
+    const gh: Gh = { pr: JSON.stringify(body), view: OPEN, stopBefore: {} };
+    const { seen } = await readyIn($, on, gh);
+    expect(seen.wakes).toHaveLength(1);
+    expect(seen.wakes[0]).toContain(
+      `o/r#128 is ready to merge and nothing is still running on it; @pullfrog[bot]'s latest review has notes: r/noted.`,
+    );
+  });
+
   test('wakes Claude once to ask, for a pull request it opened, in place of the ready line', async ($, on) => {
     const gh: Gh = { pr: headJson('a1'), view: OPEN, stopBefore: {} };
     const { seen, clock } = await readyIn($, on, gh);
@@ -1428,9 +1449,68 @@ describe('telling Claude', () => {
       gh.pr = commentedJson([], [review, { ...review, url: 'r/found', body: '> 1 finding.' }]);
       await clock.advance(20_000);
       expect(seen.wakes).toHaveLength(1);
-      expect(seen.wakes[0]).toContain('@pullfrog[bot] reviewed o/r#128: r/found');
+      expect(seen.wakes[0]).toContain(
+        '@pullfrog[bot] reviewed o/r#128 with notes: "1 finding.": r/found',
+      );
     },
   );
+
+  test(
+    'an approval that found nothing waits; one with findings is told with its notes',
+    { options: { botComments: 'comments and reviews' } },
+    async ($, on) => {
+      const clock = mock.clock(on, { now: T0 });
+      const gh: Gh = { pr: commentedJson([]) };
+      const seen = world(on, gh);
+      await start($);
+      await create($);
+      await clock.advance(1000);
+      const frog = { login: 'pullfrog', __typename: 'Bot' };
+      const clean = {
+        author: frog,
+        submittedAt: '2026-10-03T22:04:00Z',
+        state: 'APPROVED',
+        url: 'r/clean',
+        body: '> ✅ No new issues found.\n\n**Reviewed changes**',
+      };
+      gh.pr = commentedJson([], [clean]);
+      await clock.advance(20_000);
+      expect(seen.wakes).toEqual([]);
+      const noted = {
+        ...clean,
+        submittedAt: '2026-10-03T22:06:00Z',
+        url: 'r/noted',
+        body: '> ℹ️ No blocking issues — one non-blocking finding below.\n\n### Non-blocking\n\n- **A gap.** …',
+      };
+      gh.pr = commentedJson([], [clean, noted]);
+      await clock.advance(20_000);
+      expect(seen.wakes).toHaveLength(1);
+      expect(seen.wakes[0]).toContain(
+        '@pullfrog[bot] approved o/r#128 with notes: "ℹ️ No blocking issues — one non-blocking finding below.": r/noted',
+      );
+    },
+  );
+
+  test('a review with no body is told as before', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: commentedJson([]) };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await clock.advance(1000);
+    const person = { login: 'ana', __typename: 'User' };
+    const review = {
+      author: person,
+      submittedAt: '2026-10-03T22:04:00Z',
+      state: 'APPROVED',
+      url: 'r/plain',
+      body: '',
+    };
+    gh.pr = commentedJson([], [review]);
+    await clock.advance(20_000);
+    expect(seen.wakes).toHaveLength(1);
+    expect(seen.wakes[0]).toContain('@ana approved o/r#128: r/plain');
+  });
 
   const CLEAN_REVIEW = {
     author: { login: 'pullfrog', __typename: 'Bot' },

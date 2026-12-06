@@ -394,6 +394,21 @@ const STARTING = /^[^\n]{0,80}Leaping into action\.{3}\s*(?:<!-- PULLFROG_DIVIDE
 // A count of 0 inline comments is no test: Pullfrog posts findings in the body alone.
 const CLEAN = /^>\s*✅\s+No new issues found/;
 
+// A review's first line of text, its quote marker off, cut to one short line.
+// Measured on 49 Pullfrog reviews: "✅ No new issues found" opened all those
+// without findings, and every other opening came with findings.
+export function openingOf(body: string): string {
+  const line = body
+    .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .split('\n')
+    .map((l) => l.replace(/^>\s*/, '').trim())
+    .find((l) => l !== '');
+  if (line === undefined) return '';
+  // By grapheme, so an emoji is never cut in half.
+  const chars = Array.from(new Intl.Segmenter().segment(line), (s) => s.segment);
+  return chars.length > 120 ? `${chars.slice(0, 117).join('')}...` : line;
+}
+
 const REVIEWED: Record<string, string> = {
   APPROVED: 'approved',
   CHANGES_REQUESTED: 'requested changes on',
@@ -432,7 +447,9 @@ function activityOf(pr: any, viewer: string | null): Activity[] | null {
     if (author === null || author === viewer || !did || !isTime(r.submittedAt)) continue;
     const url = str(r.url) ?? '';
     const bot = isBot(r.author);
-    const isClean = bot && r.state === 'COMMENTED' && CLEAN.test(str(r.body) ?? '');
+    const body = str(r.body) ?? '';
+    const isClean = bot && (r.state === 'COMMENTED' || r.state === 'APPROVED') && CLEAN.test(body);
+    const notes = isClean ? '' : openingOf(body);
     found.push({
       author,
       at: r.submittedAt,
@@ -442,6 +459,7 @@ function activityOf(pr: any, viewer: string | null): Activity[] | null {
       isReview: true,
       isNotice: false,
       isClean,
+      ...(notes !== '' && { notes }),
     });
   }
   return found.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));

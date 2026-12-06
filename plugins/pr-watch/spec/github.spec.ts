@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   attemptArgs,
   estimateArgs,
+  openingOf,
   parseAttemptStart,
   parseEstimate,
   parsePull,
@@ -14,6 +15,21 @@ import {
   stackArgs,
   trunkArgs,
 } from '../hooks/github';
+
+describe('openingOf', () => {
+  test.each([
+    ['> ✅ No new issues found.\n\n**Reviewed changes**', '✅ No new issues found.'],
+    ['<!--\nhidden\n-->\n> ℹ️ One finding below.', 'ℹ️ One finding below.'],
+    ['\n\n  LGTM  \n', 'LGTM'],
+    ['', ''],
+    ['<!-- only a marker -->', ''],
+  ])('%j opens with %j', (body, expected) => {
+    expect(openingOf(body)).toBe(expected);
+  });
+  test('cuts a long line by character, never half an emoji', () => {
+    expect(openingOf(`${'a'.repeat(116)}😀😀😀😀😀`)).toBe(`${'a'.repeat(116)}😀...`);
+  });
+});
 
 const queryOf = (args: string[]) => args.find((a) => a.startsWith('query=')) ?? '';
 
