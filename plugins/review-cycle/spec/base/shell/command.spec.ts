@@ -1855,6 +1855,8 @@ describe('gh steps', () => {
     "env python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
     "nice python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
     "sudo -u bob python3 - <<'EOF'\nimport os\nos.system('gh pr merge 1')\nEOF",
+    `timeout 60 python3 - <<< "import os; os.system('gh pr merge 1')"`,
+    `uv run python - <<< "import os; os.system('gh pr merge 1')"`,
   ])('a gh write run as code is not read: %s', (command) => {
     expect(kinds(command)).toEqual(['unread']);
   });
