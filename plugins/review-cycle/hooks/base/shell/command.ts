@@ -698,7 +698,8 @@ export type Classification = { kind: 'none' } | { kind: 'refuse'; reason: string
 
 const SHAPE =
   'Run the commit or push as its own command, optionally after a first `cd <path>`, `git add …` and read-only git commands, joined with && (for example `git add -A && git commit -m …`, or `git push`).';
-const USER_RUNS = 'Give the user the command to run themselves.';
+const HAND_OVER = 'Give the user the command to run themselves';
+const USER_RUNS = `${HAND_OVER}.`;
 
 function joinDir(base: string, dirs: string[]): string {
   let d = base;
@@ -1443,7 +1444,7 @@ function stackAt(words: Word[], from: number, context: GhContext, fed: boolean):
       : {
           kind: 'unread',
           why: '`gh stack unstack` removes the stack on GitHub, which no request of the user reads yet',
-          remedy: 'Give the user the command to run themselves, or run `gh stack unstack --local`.',
+          remedy: `${HAND_OVER}, or run \`gh stack unstack --local\`.`,
         };
   }
   if (v === 'modify' || v === 'switch') {

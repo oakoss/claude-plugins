@@ -7,7 +7,7 @@ Every refusal of a commit or push now ends with an action that clears it. Many u
 - The general advice names a push as well as a commit: run the commit or push as its own command, optionally after a first `cd <path>`, `git add …` and read-only git commands.
 - A directory written with `~` or a variable (`cd ~/x && git push`, `git -C "$REPO" push`) is told to spell the path from `/`, since the gate reads `~` as built at run time.
 - A `cd` after the first command is told to come first; git commands in different directories, to share one; two pushes, or a commit beside `git tag` or `git gc`, to run as separate commands.
-- `git add` with a variable, `-p` or `--pathspec-from-file` beside a commit is told to name its paths or run on its own first; `git add` before a revert, to run first.
+- `git add` with a variable or `--pathspec-from-file` beside a commit is told to name its paths or run on its own first; `git add -p`, to name its paths; `git add` before a revert, to run first.
 - `GIT_SSH_COMMAND` and other `GIT_*` settings are told to use `git -c <key>=<value>`; `--git-dir`, to use `git -C <path>`.
 - `git am` and `git subtree push`, which the gate cannot judge, are told to hand the command to you.
 - A `gh pr merge` or `gh stack` command with arguments from a variable is told to write them out, and a misspelled `gh stack` command to check the spelling.
