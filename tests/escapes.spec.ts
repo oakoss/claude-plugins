@@ -5,22 +5,42 @@ import { describe, expect, test } from 'vitest';
 
 import { escapesOf, findingsOf, openingOf, ratesOf } from '../scripts/escapes/count.mjs';
 
-// The last 30 merged pull requests up to #473 by merge time, as
-// `node scripts/escapes.mjs --until 473 --save` read them (CPL-510's baseline).
-const BASELINE = JSON.parse(
-  readFileSync(join(import.meta.dirname, 'fixtures', 'escapes-baseline.json'), 'utf8'),
-);
+// The last 30 merged pull requests by merge time, as
+// `node scripts/escapes.mjs --until <n> --save` read them: up to #437, reviewed at
+// each commit, and up to #473, reviewed at each push (review-cycle 0.46.0).
+const recorded = (name: string) => {
+  const pulls = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'fixtures', `escapes-${name}.json`), 'utf8'),
+  );
+  const { rows: _rows, ...rates } = ratesOf(pulls);
+  return rates;
+};
 
-test('counts the recorded baseline as measured', () => {
-  const { rows: _rows, ...rates } = ratesOf(BASELINE);
-  expect(rates).toEqual({
+test('counts both recorded windows as measured', () => {
+  expect(recorded('before')).toEqual({
+    pulls: 25,
+    left: 5,
+    later: 9,
+    noted: 10,
+    blocking: 2,
+    findings: 9,
+    answered: 9,
+    answeredLater: 0,
+    escapes: 2,
+    failing: 3,
+    human: 0,
+    reverts: 0,
+  });
+  expect(recorded('after')).toEqual({
     pulls: 28,
     left: 2,
     later: 12,
     noted: 15,
-    findings: 24,
-    answered: 17,
+    blocking: 2,
+    findings: 23,
+    answered: 16,
     answeredLater: 3,
+    escapes: 9,
     failing: 0,
     human: 0,
     reverts: 0,
@@ -51,6 +71,18 @@ const review = (body: string, submittedAt = '2026-12-01T01:00:00Z') => ({
   state: 'APPROVED',
   submittedAt,
   body,
+});
+const thread = (reviewId: string, body = 'A suggestion.') => ({
+  comments: {
+    nodes: [
+      {
+        author: { __typename: 'Bot', login: 'pullfrog' },
+        createdAt: '2026-12-01T01:00:00Z',
+        body,
+        pullRequestReview: { id: reviewId },
+      },
+    ],
+  },
 });
 
 describe('the traps the baseline found', () => {
@@ -91,14 +123,41 @@ describe('the traps the baseline found', () => {
       },
     });
     expect(escapesOf(noted).notes).toEqual([
-      { opening: 'ℹ️ No blocking issues.', findings: 2, answered: false, answeredLater: false },
+      {
+        opening: 'ℹ️ No blocking issues.',
+        blocking: 0,
+        findings: 2,
+        answered: false,
+        answeredLater: false,
+      },
     ]);
   });
-  test('a finding stated as prose counts once', () => {
-    const prose = pr({
-      reviews: { nodes: [review('> [!IMPORTANT]\n> Dropping the check grants a negated merge.')] },
+  test('a note with no bullets counts its own inline comments, or once as prose', () => {
+    const prose = pr({ reviews: { nodes: [review('> ℹ️ One rough edge.')] } });
+    expect(escapesOf(prose).notes[0]).toMatchObject({ blocking: 0, findings: 1 });
+    const inline = pr({
+      reviews: { nodes: [{ ...review('> ℹ️ Two suggestions inline.'), id: 'R1' }] },
+      reviewThreads: { nodes: [thread('R1'), thread('R1'), thread('R2')] },
     });
-    expect(escapesOf(prose).notes[0]?.findings).toBe(1);
+    expect(escapesOf(inline).notes[0]).toMatchObject({ blocking: 0, findings: 2 });
+  });
+  test('a blocking review counts each P0 or P1 badge, in its body or its inline comments', () => {
+    const p1 = '<img alt="P1" src="https://pullfrog.com/badges/p1.svg">';
+    const blocked = {
+      ...review(`> [!IMPORTANT]\n> A gap.\n\n### ${p1} One\n\n### Non-blocking\n\n- **A nit.** x`),
+      id: 'R1',
+    };
+    const withThreads = pr({
+      reviews: { nodes: [blocked] },
+      reviewThreads: { nodes: [thread('R1', `${p1} Two`), thread('R2', `${p1} Two`)] },
+    });
+    expect(escapesOf(withThreads).notes[0]).toMatchObject({ blocking: 2, findings: 1 });
+    const unbadged = pr({ reviews: { nodes: [review('> [!CAUTION]\n> CI fails at install.')] } });
+    expect(escapesOf(unbadged).notes[0]).toMatchObject({ blocking: 1, findings: 0 });
+    const quoted = pr({
+      reviews: { nodes: [review('> ℹ️ One rough edge.\n>\n> [!IMPORTANT]\n> quoted')] },
+    });
+    expect(escapesOf(quoted).notes[0]).toMatchObject({ blocking: 0, findings: 1 });
   });
   test('a non-bot reply answers notes, inline or not; an app’s comment does not', () => {
     const noted = review('> ℹ️ One note.');
@@ -137,4 +196,5 @@ test('openingOf and findingsOf read what the counts rest on', () => {
   expect(openingOf('<!-- marker -->\n> ✅ Clean.')).toBe('✅ Clean.');
   expect(findingsOf('### Reviewed changes\n\n- **A change.** x')).toEqual([]);
   expect(findingsOf('### Non-blocking\n\n- **A gap.** x')).toEqual(['A gap.']);
+  expect(findingsOf('### Blocking\n\n- **A defect.** x')).toEqual([]);
 });

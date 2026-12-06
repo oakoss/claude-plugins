@@ -151,6 +151,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABbmV9Ew",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -409,6 +410,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABbyFPiQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -628,6 +630,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABbyFFAQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -771,6 +774,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABby3i9Q",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -893,6 +897,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABbemQNQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -902,6 +907,7 @@
           "body": "> ✅ No new issues found.\n\n**Reviewed changes**\n\nI reviewed the oakum-generated release of `review-cycle` 0.46.0 (minor) in full.\n\n- **Changeset consumed**: `.changeset/keep-reviews-across-sessions.md` is removed, and its text appears word for word under `## 0.46.0 (2026-12-01)` / `### Added` in `plugins/review-cycle/CHANGELOG.md`.\n- **Version synced**: `package.json`, `.claude-plugin/plugin.json` and the `review-cycle` entry in `.claude-plugin/marketplace.json` all move from `0.45.0` to `0.46.0` and agree with each other.\n- **PR title**: the title is already the conventional `chore(release): version packages`, so the squash-merge lands conventionally and nothing needs renaming.\n\n<!--\nPullfrog review metadata. These findings were written against e8fd18d;\nif commits have landed on oakum/version-packages since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 5\n- Commits reviewed: 1\n- Base: main (fd8ad1b)\n- Head: oakum/version-packages (e8fd18d)\n- Reviewed commits:\n  - e8fd18d — chore(release): version packages\n- Prior pullfrog review: none\n-->\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/46732194382/job/142946312885) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABbjvyOA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1184,6 +1190,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABb_Bhmg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1193,6 +1200,7 @@
           "body": "> ℹ️ No blocking issues. One non-blocking gap in the stop-word check is listed below.\n\n**Approach:** sound. Moving consent from a brittle exact-yes reader to a quoted grant that code checks, and keeping grants standing until they are spent per target, fixes the root friction. Holds and spends are well contained in `standing.ts`.\n\n**Reviewed changes**\n\nThe full diff, with the main focus on `act-on.ts`, `act-on-io.ts`, `standing.ts`, `prompt.ts`, `register.ts`, the standing-grant judging and spending in `bash.ts`, and the `gh-verdict.ts`/`push-verdict.ts` refusal rewrites.\n\n- **`act_on` / `consent_misread` tools.** Grant a step from a verbatim quote of the latest typed message, checked for stop words, questions, step words and targets, and record each grant per repository.\n- **Standing grants.** Grants persist across messages, get spent per target after the command runs (a hard step is spent even when it fails), are held by a stop word in a later message, and are cleared when the session ends.\n- **Gate judging.** `judgedGh` and the push path try each fitting standing grant, newest first, then fall back to the setting alone.\n- **Retired exact-yes reader.** `exact.ts`, the `offer` tool and the `unread` plumbing are removed, and refusals now tell the agent to ask in its own words.\n\n<!--\nPullfrog review metadata. These findings were written against 3f8242d;\nif commits have landed on feat/review-cycle-consent-by-reading since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 54\n- Commits reviewed: 12\n- Base: main (1b330c5)\n- Head: feat/review-cycle-consent-by-reading (3f8242d)\n- Reviewed commits:\n  - 3f8242d — fix(review-cycle): judge every sentence a quote reaches\n  - 8d1dd2f — fix(review-cycle): a question mark inside the quote still ends its sentence\n  - 301a87e — fix(review-cycle): judge a question whose quote spans a line break\n  - 5083b0b — fix(review-cycle): refuse a quote from any question but a request\n  - a5757fa — fix(review-cycle): refuse a quote from a question, and keep a refused merge's repository\n  - 96f7032 — fix(review-cycle): grant at once from a request already made, and name real targets\n  - 6839bc4 — fix(review-cycle): drop the last offer-question mentions\n  - de1e23e — feat(review-cycle): grant steps only through act_on, retiring the exact yes\n  - efcef85 — fix(review-cycle): read approval targets against this repository\n  - 27c8760 — fix(review-cycle): bind approvals and branch merges to their pull request\n  - 721cabf — fix(review-cycle): spend and hold act_on grants per target\n  - b5c6ba3 — feat(review-cycle): grant a step by quoting the user with act_on\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **A stop word after the quote in its own sentence is not checked.** `stopBefore` only reads the text before the quote ([`act-on.ts#L270-L276`](https://github.com/oakoss/claude-plugins/blob/3f8242d0c887ecdd2fd9d62792ab040743352fee/plugins/review-cycle/hooks/publish/act-on.ts#L270-L276)). `heardPrompt` holds only grants that already stand when the message arrives, so a grant minted from that same message is never held. I probed `actOnRefusal` for a merge of `#446`: `\"merge 446, no, hold off\"` and `\"merge 446 but wait for CI first\"` (quote `merge 446`) both return `null`, and so does `\"yes, but not yet\"` (quote `yes`, question `Merge #446?`). Because the grant now stands across messages, a quote that drops a trailing \"no, hold off\" leaves a merge armed. Reading the rest of the quote's sentence the same way `stopBefore` reads its start would close this without affecting the deliberate cross-sentence case (`\"wait, don't merge yet. approve 447 though\"`).\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/447?action=fix&review_id=6172991898) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47139924109/job/144372311695) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABb_8l6w",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1383,6 +1391,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABb_BjHQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1621,6 +1630,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcAiDNQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1630,6 +1640,7 @@
           "body": "> ℹ️ No blocking issues. One non-blocking finding below.\n\n**Approach:** sound. Putting `comment` on the `open PR` rung reuses the existing ladder, unasked-note and act_on machinery, and adding a `moderates` marker to the action keeps moderation out of both `actionFits` and `spent` with no new grant type.\n\n**Reviewed changes**\n\nAll 18 files in the initial review of `dc8b158`, traced through `judgeGh`, `standing.ts`, `mcpAction`, and the reply tool's use of standing grants.\n\n- **Comment on the ladder.** `Step` gains `comment` at `open PR`, and `permitted()` lets a top-level comment run below that rung with a \"ran a comment on GitHub without asking\" note.\n- **Moderation marker.** REST review deletes and dismissals, `DELETE …/comments/<id>`, the GraphQL delete, dismiss, minimize, unminimize and unresolve mutations, and `--delete-last` now carry `moderates: true`. They run only when `isCore`, and no comment grant covers them.\n- **Placed refusals.** `commentedOn()` names the pull request or issue (`#446`, `other/x#446`) rather than the sample `#116`. An unplaceable comment, such as GraphQL `addComment` or an MCP call with no number, is refused with `UNPLACED` text.\n- **Issue and MCP lookups.** `gh issue comment` goes through `commentOf()`/`lookupOf`. MCP comment tools now carry `[number, '--repo', repo]`, so a grant can cover them.\n- **Spending.** A top-level comment now spends the comment grant on its target. Thread replies and moderation do not spend it.\n- **Docs and bump.** `plugin.json` descriptions, the README and a `review-cycle: minor` bump file are updated to match.\n\n<!--\nPullfrog review metadata. These findings were written against dc8b158;\nif commits have landed on fix/review-cycle-comment-follows-setting since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 18\n- Commits reviewed: 3\n- Base: main (461f73e)\n- Head: fix/review-cycle-comment-follows-setting (dc8b158)\n- Reviewed commits:\n  - 13fbd09 — feat(review-cycle): a comment on GitHub follows the stop-before setting\n  - 5746cd8 — fix(review-cycle): keep moderation always-ask, and place MCP and unplaceable comments\n  - dc8b158 — fix(review-cycle): keep a comment grant off moderation, and read --delete-last as one\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **A top-level comment now uses up the grant that also lets the reply tool post replies, so what works depends on the order of steps.** The reply tool decides whether replies are \"asked for\" with [`standingFor({ gh: [{ kind: 'comment', lookup: [pull] }] })`](https://github.com/oakoss/claude-plugins/blob/dc8b158a25daba1fdbade98ebc239ad5380ebef7/plugins/review-cycle/hooks/publish/reply.ts#L180-L185), and that check matches the same comment grant a `gh pr comment` uses. At the default `push` rung with `prUpdates: ask`, a user might say \"reply on 451 and ask pullfrog to re-review\", which gives one `comment` grant on #451. If the agent posts `@pullfrog review` first, [`spent`](https://github.com/oakoss/claude-plugins/blob/dc8b158a25daba1fdbade98ebc239ad5380ebef7/plugins/review-cycle/hooks/publish/standing.ts#L268-L275) drops `comment` and every later reply is refused. Doing the replies first works. This contradicts the changeset's \"A grant to reply on review threads still stands through its replies\". Possible fixes: have a top-level comment spend the grant only for top-level comments, or say in the changeset and README that a top-level comment ends the reply grant too.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/451?action=fix&review_id=6174573365) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47158045019/job/144437443441) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcAxSmw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1756,6 +1767,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcA9g2g",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -1882,6 +1894,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcA_oLg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2008,6 +2021,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcBNHsg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2148,6 +2162,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcCwo0w",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2358,6 +2373,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcDaTKA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2367,6 +2383,7 @@
           "body": "> ℹ️ No blocking issues. Two non-blocking wording gaps in Phase 10 are listed below.\n\n**Approach:** sound. It swaps the \"offer\" for an action at the single point where both the skill and the `ownWork` tool's `next` text route a hold. Under a job, findings are still shelved, and the user is still asked about held findings that the own-work rule does not cover.\n\n**Reviewed changes**\n\nThis run reviewed the one commit that turns an own-work hold into an in-branch structural fix.\n\n- **Phase 10 rule:** outside a job, held findings in an area an earlier iteration fixed, or findings that `ownWork` attributes to the fixes, now get a structural refactor commit. The skill asks first only when the refactor changes behaviour the user decided.\n- **Re-review bound:** the structural fix is re-reviewed outside Phase 5's ceiling and Phase 6's own-work count, with Phase 8's one-more-pass limit.\n- **`own-work.ts` `next`:** the hold's next step now reads \"make the structural fix in this branch (Phase 10)\", and `own-work.spec.ts` pins it.\n- **Docs and anchors:** the README hold paragraph, the Phase 6 hold sentence and the Phase 6 exit bullet match the new rule, and the convergence, ceiling and summary-lines anchors are updated.\n- **Release:** a `review-cycle: minor` bump file.\n\n<!--\nPullfrog review metadata. These findings were written against 377f6fc;\nif commits have landed on fix/review-cycle-restructure-on-hold since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 8\n- Commits reviewed: 1\n- Base: main (5dc5bfa)\n- Head: fix/review-cycle-restructure-on-hold (377f6fc)\n- Reviewed commits:\n  - 377f6fc — feat(review-cycle): on an own-work hold, make the structural fix in this branch\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **Phase 10 asks for the refactor commit before its re-review.** [SKILL.md:385](https://github.com/oakoss/claude-plugins/blob/377f6fc1363dbcb408d3003af3cb6e6d00e210bc/plugins/review-cycle/skills/review/SKILL.md#L385) says to make the structural fix \"as its own refactor commit\" first. The re-review comes two sentences later. The Review gate refuses a commit whose paths have not been reviewed, so an agent that follows the sentences in order hits a refusal. The paragraph also never says how this commit relates to two earlier rules: the \"user held off a commit\" skip, and the rule that each fix becomes a fixup of the commit it blames to. One way to fix the order: \"make the structural fix in this branch, re-review it as below, and commit it on its own rather than as fixups\". That would also settle the ordering question listed under the PR's open questions.\n- **Phase 9 still says Phase 10 asks about every held finding.** [SKILL.md:381](https://github.com/oakoss/claude-plugins/blob/377f6fc1363dbcb408d3003af3cb6e6d00e210bc/plugins/review-cycle/skills/review/SKILL.md#L381) describes held findings as ones \"which Phase 10 asks about\". Findings that get the structural fix are now handled without asking, so this sentence no longer matches the new rule.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/456?action=fix&review_id=6177592104) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47192233380/job/144560567930) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcDqv3A",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2493,6 +2510,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcGAwQw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2619,6 +2637,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABb_SqVw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2628,6 +2647,7 @@
           "body": "> ℹ️ No blocking issues. One non-blocking note about a description that ships with this release.\n\n**Reviewed changes**\n\nI reviewed oakum's version PR, which uses up the three bump files from #448.\n\n- **pr-kit 0.7.0 → 0.8.0:** `package.json`, `plugin.json` and the `marketplace.json` entry now agree, and the changelog entry matches the deleted bump file.\n- **pr-watch 0.10.2 → 0.10.3:** the three version fields agree, and the `### Fixed` entry matches its bump file.\n- **review-cycle 0.46.0 → 0.47.0:** the three version fields agree, and the `### Added` entry matches its bump file word for word.\n\n<!--\nPullfrog review metadata. These findings were written against 55e7823;\nif commits have landed on oakum/version-packages since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 13\n- Commits reviewed: 1\n- Base: main (461f73e)\n- Head: oakum/version-packages (55e7823)\n- Reviewed commits:\n  - 55e7823 — chore(release): version packages\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **review-cycle's `description` is out of date for the release it ships with.** [`plugin.json:3`](https://github.com/oakoss/claude-plugins/blob/55e7823b39be606d8ebd5cdbe35e146e18b6a2b0/plugins/review-cycle/.claude-plugin/plugin.json#L3) and its copy in [`marketplace.json:13`](https://github.com/oakoss/claude-plugins/blob/55e7823b39be606d8ebd5cdbe35e146e18b6a2b0/.claude-plugin/marketplace.json#L13) still end with \"taking only a yes to its own question\". 0.47.0's own changelog says \"the exact yes is gone\": a bare \"yes\" no longer grants anything, and the user grants a step in their own words through `act_on`. This text was already on `main` and this PR did not write it. If the description is not updated in a `fix(review-cycle)` commit before this PR merges, the marketplace will show the old consent model next to 0.47.0. `tests/manifests.spec.ts` checks that the two copies match, so change both.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/450?action=fix&review_id=6173272663) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47143385409/job/144384707903) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcA4OpA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2637,6 +2657,7 @@
           "body": "> ℹ️ No blocking issues. The one non-blocking note from the last review still applies.\n\n**Reviewed changes**\n\nSince the last review, oakum rebuilt the release so it also uses the bump file from #451.\n\n- **Took in `review-cycle-comment-follows-setting`:** the bump file is deleted, and its text now sits word for word under review-cycle 0.47.0's `### Added`. The version stays at 0.47.0 because both review-cycle bump files are minor.\n\n### Non-blocking\n\n- **review-cycle's `description` is still out of date.** `plugins/review-cycle/.claude-plugin/plugin.json` and its copy in `marketplace.json` still end with \"taking only a yes to its own question\". That no longer matches what 0.47.0 does, where a bare yes grants nothing. Update both copies in a `fix(review-cycle)` commit before this release merges.\n\n<!--\nPullfrog review metadata. These findings were written against 18a8d79;\nif commits have landed on oakum/version-packages since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: IncrementalReview (delta against prior pullfrog review)\n- Files reviewed: 14\n- Commits reviewed: 1\n- Base: main (3bfb9a0)\n- Head: oakum/version-packages (18a8d79)\n- Reviewed commits:\n  - 18a8d79 — chore(release): version packages\n- Prior pullfrog review: 55e7823 (https://github.com/oakoss/claude-plugins/pull/450#pullrequestreview-6173272663)\n-->\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/450?action=fix&review_id=6174936740) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47162011973/job/144451833581) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcCz8-w",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2930,6 +2951,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcImmFQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2939,6 +2961,7 @@
           "body": "> ℹ️ No blocking issues — two non-blocking findings below.\n\n**Approach:** sound. Rebuilding each case as a fresh two-commit repo from archived trees means a reviewer can't reach the later fix through history, and sending crashed or empty runs to `errors.jsonl` keeps them from counting as misses.\n\n**Reviewed changes**\n\nThis run covered the runner, the cases, the judge check, the spec, and the CI and lint changes. The `patches/` fixtures were checked only through the spec's tree assertions.\n\n- **Case construction:** `caseRepo`/`buildRepo` build a base and head commit from `git archive` or `patches/`, drop `.config/tm.toml`, and keep the `.ready` marker outside the repo.\n- **Reviewer legs:** `claude -p --agent review-cycle-eval:<leg>` runs from a renamed plugin copy with settings sources limited to `local`; `codex review` gets the same brief, trimmed.\n- **Judge:** `gradeCase` uses `--json-schema` and rejects any verdict missing a field as a `grader` failure rather than scoring it as a miss.\n- **Leak accounting:** `outsideCalls` counts tool calls that name another case, the plugin copy, or the checkout.\n- **Spec and CI:** `tests/reviewer-recall.spec.ts` rebuilds every case using stubbed binaries. The TypeScript job now uses `fetch-depth: 0`, which `harden-checkout` already accepts as an input.\n\n<!--\nPullfrog review metadata. These findings were written against 4422aa6;\nif commits have landed on test/reviewer-recall-eval since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 17\n- Commits reviewed: 2\n- Base: main (b37b150)\n- Head: test/reviewer-recall-eval (4422aa6)\n- Reviewed commits:\n  - 06cee7b — test(repo): add the reviewer-recall eval of review-cycle's reviewer legs\n  - 4422aa6 — test(repo): keep the eval's build marker out of the case repo\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **The Codex brief drops one sentence too many.** In `runCodexLeg` ([`run-eval.mjs#L520-L523`](https://github.com/oakoss/claude-plugins/blob/4422aa631fd675ff16c04560331f4af9f2ca32a0/evals/reviewer-recall/run-eval.mjs#L520-L523)), the \"Open your report with two lines\" sentence contains only one period. The second `[^.]*\\.` in `/ Open your report with two lines:[^.]*\\.[^.]*\\./` therefore also deletes the next sentence, \"When findings share a cause, report the cause and the change that removes it.\" I checked this with `node` against the brief's tail. `skills/review/SKILL.md:158` says every brief, Codex's included, carries that sentence, so the Codex leg's 64% was measured on a different brief from the Claude legs. Dropping the second `[^.]*\\.` keeps that sentence.\n- **Case trees would ship `cases.json` once a case postdates this PR.** `buildRepo` ([`run-eval.mjs#L326-L328`](https://github.com/oakoss/claude-plugins/blob/4422aa631fd675ff16c04560331f4af9f2ca32a0/evals/reviewer-recall/run-eval.mjs#L326-L328)) removes only `.config/tm.toml`. All 15 current cases predate `evals/reviewer-recall/`, so nothing leaks today. Once this merges, though, any case built from a later commit puts `evals/reviewer-recall/cases.json` (every case's primary bug), plus its patches and the baseline, in the reviewer's working tree, and the spec's tree comparison would not flag it. Removing `evals/reviewer-recall` and `.claude/hillclimb` next to `untrack()`, and having the spec assert they are absent, closes this before it can happen.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/458?action=fix&review_id=6183036437) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47263856813/job/144809629012) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcIq8Aw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -2948,6 +2971,7 @@
           "body": "> ℹ️ No blocking issues — both earlier findings are fixed; one non-blocking note on the new spec.\n\n**Reviewed changes**\n\nSince the last review, `623e745` fixed the two earlier findings and added spec coverage for both. `tests/reviewer-recall.spec.ts` passes locally (10 tests).\n\n- **Codex brief:** `codexBrief` now removes only the \"Open your report with two lines\" sentence, so \"When findings share a cause\" stays in Codex's brief. The README now says the Codex baseline was measured without that sentence.\n- **Case-tree leaks:** `buildRepo` now removes `.config/tm.toml`, `evals/reviewer-recall` and `.claude/hillclimb` from both the base and head trees. A new spec builds a case from `HEAD~1..HEAD` and asserts all three are absent.\n\n<!--\nPullfrog review metadata. These findings were written against 623e745;\nif commits have landed on test/reviewer-recall-eval since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: IncrementalReview (delta against prior pullfrog review)\n- Files reviewed: 17\n- Commits reviewed: 3\n- Base: main (b37b150)\n- Head: test/reviewer-recall-eval (623e745)\n- Reviewed commits:\n  - 623e745 — test(repo): give Codex the whole brief and keep the eval out of case repos\n- Prior pullfrog review: 4422aa6 (https://github.com/oakoss/claude-plugins/pull/458#pullrequestreview-6183036437)\n-->\n\n### Non-blocking\n\n- **The new leak spec depends on whatever `HEAD~1..HEAD` happens to be.** The test at [`tests/reviewer-recall.spec.ts`](https://github.com/oakoss/claude-plugins/blob/623e74511e8db64a94753cfe045e9d2207e33490/tests/reviewer-recall.spec.ts) builds a case from the live checkout. If a commit or PR changes only paths under `LEAKS`, such as a baseline or `cases.json` update, both trees are identical once those paths are removed. The head `git commit` in `buildRepo` then fails with \"nothing to commit\", and the spec fails on that PR and on its squash commit on main. Fixing the revisions to a known pair, such as this PR's own commits, or committing the head with `--allow-empty`, removes that dependence.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/458?action=fix&review_id=6183107587) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47264888168/job/144812995519) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcI4fxg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3088,6 +3112,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcI0QEQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3305,6 +3330,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcJMrUw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3314,6 +3340,7 @@
           "body": "> [!IMPORTANT]\n> Dropping the before-quote check removes the mechanical guard against the clearest misread: \"don't merge 446\" quoted as \"merge 446\" now grants and merges.\n\n**Approach:** It fixes the reported symptom, but it goes further than it needs to. The motivating message (\"Lets merge 450 while we wait\") is refused only by the *after*-quote check, yet the PR also removes the *before*-quote negation check.\n\n**Reviewed changes**\n\nThis run reviewed both commits: act_on's stop-word refusal is narrowed to the quote, and the agent-facing prose and tests are updated to match.\n\n- **`actOnRefusal`.** `stopBefore` and `stopAfter` are deleted. Only a stop word inside the quote (`stopWordIn(q)`) still refuses.\n- **Agent guidance.** act_on's description, both `askUser` refusal shapes and pr-kit's merge skill tell the agent to quote only when no stop word in the message is about the step.\n- **Tests and docs.** Before- and after-quote specs are replaced with in-quote and outside-quote cases, and the anchors, README and changesets are updated.\n\n<!--\nPullfrog review metadata. These findings were written against 5b18eae;\nif commits have landed on fix/act-on-stop-word-in-quote since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 13\n- Commits reviewed: 2\n- Base: main (a56af69)\n- Head: fix/act-on-stop-word-in-quote (5b18eae)\n- Reviewed commits:\n  - fb554b5 — fix(review-cycle): refuse a stop word only inside the quote\n  - 5b18eae — fix(pr-kit): merge skill grants only when no stop word is about the merge\n- Prior pullfrog review: none\n-->\n\n### <a href=\"https://pullfrog.com/docs/pr-reviews#severity\"><img align=\"absmiddle\" alt=\"P1\" src=\"https://pullfrog.com/badges/p1-heading.svg\"></a> A negation right before the quote no longer refuses, so \"don't merge 446\" can grant \"merge 446\"\n\nBefore this PR, `stopBefore` refused when the agent quoted \"merge 446\" out of \"don't merge 446\". Now that call is granted. The grant is written `held: false`, and a stop word holds grants only from a *later* message, so the same turn can run the merge.\n\nThe README and the changeset both still say \"don't merge 446\" grants nothing, but that is true only when the agent chooses to include the \"don't\" in its quote. The gate's threat model is a well-meaning agent that misreads in an ordinary way. Trimming a leading negation from a quote is exactly that kind of misread, and it is the case the mechanical check caught without relying on prose.\n\nThe bug report needs only the after-quote check relaxed (\"wait\" *follows* \"merge 450\"). A stop word *before* the quote in the same clause (\"don't\", \"do not\", \"no need to\", \"hold off on\") reads as negating the step far more often than as unrelated.\n\n<details><summary>Technical details</summary>\n\n````markdown\n# Before-quote negation check dropped along with the after-quote check\n\n## Affected sites\n- plugins/review-cycle/hooks/publish/act-on.ts:329-333: `actOnRefusal` keeps only `stopWordIn(q)`, so `stopBefore` (removed, old lines 268-278 and 357-360) no longer refuses \"merge 446\" quoted from \"don't merge 446\".\n- plugins/review-cycle/hooks/publish/act-on-io.ts:278: the grant is created `held: false`. The hold applies only to later messages, so nothing else stops a same-turn merge.\n- plugins/review-cycle/README.md:262 and .changeset/review-cycle-stop-word-in-quote.md: these say \"don't merge 446\" grants nothing. That is now true only when the agent puts the negation in its quote.\n- plugins/review-cycle/spec/publish/act-on.spec.ts:279: the `'while we wait, merge 450'` case asserts a before-quote stop word passes, which locks in the wider relaxation.\n\n## Required outcome\n- \"Lets merge 450 while we wait\" still grants \"merge 450\" on the first ask (the CPL-544 case).\n- \"don't merge 446\" (and \"no need to merge 446\", \"merge 446. no, do not merge 446\") quoted as \"merge 446\" is refused by act_on itself, not only by agent prose.\n- README and changeset claims match what act_on actually enforces.\n\n## Suggested approach (optional)\n- Restore `stopBefore`, and relax only `stopAfter`. Optionally narrow `stopBefore` to the clause just before the quote (split on commas as well as sentence ends), so \"while we wait, merge 450\" still grants. Keep a spec for \"don't merge 446\" quoted as \"merge 446\".\n\n## Open questions for the human (optional)\n- Is a leading \"wait, ...\" clause before the quote common enough in real asks to justify losing the negation guard? If so, a negation-only list for the before-quote check (don't, do not, not, no need) keeps \"wait\"/\"hold\" out of it.\n````\n\n</details>\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/461?action=fix&review_id=6183660371) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47271305546/job/144834297620) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcJdylw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3447,6 +3474,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcR7Mog",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3664,6 +3692,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcT2a-A",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -3797,6 +3826,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcU8B_A",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4014,6 +4044,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcV8erQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4023,6 +4054,7 @@
           "body": "> ℹ️ No blocking issues. One non-blocking finding below.\n\n**Approach:** Sound. The reader exemption keys on the program a statement runs, checked only after its redirects, and statements are split per pipeline element with `$(…)` inners flattened separately. So `cat x | tee .claude/settings.json` and `cat $(rm …)` are still refused.\n\n**Reviewed changes**\n\nReviewed both commits: the settings-check fixes, the edit-note additions and the new oracle spec.\n\n- **Reader exemption:** `writes()` in `hooks/base/settings.ts` now lets a statement through when the program it runs is in `READERS`. Before looking up that program it skips assignments, flags and `PASS_THROUGH` wrappers.\n- **Text check:** inside `eval`, `bash -c` or an unparsed command, `perl`, `ruby` and `php` now count as writes with no flag needed, and `sort -o` / `--output` was added. The parsed path refuses `sort` with `SORT_OUTPUT` too.\n- **Edit note:** `rm`, `ln`, `touch`, `unlink`, `shred` and `gshred` join `WRITERS` in `edits.ts`, and `sortsTo` feeds `mayWrite`.\n- **Oracle spec:** `spec/node/settings-edits.oracle.spec.ts` runs generated commands with `HOME` pointed at a temp sandbox and `GIT_*` / `CLAUDE_*` stripped. It checks three laws, and its `afterAll` checks that the real `~/.claude` settings are unchanged. It follows the pattern of the existing `commit-push.oracle.spec.ts`.\n\n<!--\nPullfrog review metadata. These findings were written against b51807e;\nif commits have landed on test/oracle-edit-settings-checks since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 6\n- Commits reviewed: 2\n- Base: main (037a19a)\n- Head: test/oracle-edit-settings-checks (b51807e)\n- Reviewed commits:\n  - 2695449 — fix(review-cycle): read settings writers by what runs, and note rm, ln and touch\n  - b51807e — test(review-cycle): oracle-test the settings check and the edit note against real files\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **The edit note now asks the agent to redo deletions and symlinks with Edit or Write, which cannot do either.** Now that `rm`, `unlink`, `shred` and `ln` are in [`WRITERS`](https://github.com/oakoss/claude-plugins/blob/b51807e857d4561c613f7e184cfe00a454181eb6/plugins/review-cycle/hooks/base/edits/edits.ts#L34-L39), an ordinary `rm src/old.ts` (or `git rm`, whose `rm` word also matches) produces [`editNote`](https://github.com/oakoss/claude-plugins/blob/b51807e857d4561c613f7e184cfe00a454181eb6/plugins/review-cycle/hooks/base/edits/edits.ts#L147-L151). That note says \"make file changes with Edit or Write instead\", but neither tool deletes a file or makes a link. The PR body gives this same reason for leaving `git checkout --` and `git restore` out. Either keep these out of the note as well, or reword `editNote` so it doesn't suggest an Edit/Write redo for a removed path.\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/465?action=fix&review_id=6197026477) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47427620967/job/145372185714) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcWDzHA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4149,6 +4181,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcWIA4g",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4366,6 +4399,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcZBYaA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4375,6 +4409,7 @@
           "body": "> [!IMPORTANT]\n> The fix leaves part of the gap it targets open: a `gh` write given to another language on its standard input still runs without asking.\n\n**Approach:** sound. Parsing shell code with the gate's own parser keeps `bash -c` and an unwrapped command in agreement, and the oracle against real `gh` is a strong check.\n\n**Reviewed changes**\n\nThis review covers both commits: the `ghInCode` classifier change, its spec cases, and the new `gh` oracle with its fake GitHub.\n\n- **`ghInCode`.** Shell code (`bash -c`, `eval`, `su -c`, …) is now parsed recursively through `ghActions`. Another language's code, and text piped to a scriptless shell, are text-matched, and a match is refused as `unread`.\n- **`GH_STEP` / `ghWrites`.** These add `stack` and `pr update-branch|revert` to the text matcher, and fold `subprocess`-style argument lists into a plain command line.\n- **Oracle.** `gh-commands.oracle.spec.ts` drives real `gh` through `http_unix_socket` at `fake-github.mjs`, under laws G1, G2 and G3.\n\n<!--\nPullfrog review metadata. These findings were written against f512699;\nif commits have landed on test/oracle-gh-commands since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 5\n- Commits reviewed: 2\n- Base: main (8cb6ed8)\n- Head: test/oracle-gh-commands (f512699)\n- Reviewed commits:\n  - c1c2d3b — fix(review-cycle): refuse a gh write run as code by another program\n  - f512699 — test(review-cycle): oracle-test the gh readings against real gh and a fake GitHub\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **Non-shell runners text-match every spaced word, which bypasses the shell parse and refuses data.** `sudo`, `doas`, `mise`, `uv`, `find` and a language given a script file all take the `ghWrites` branch at [`command.ts:1685-1686`](https://github.com/oakoss/claude-plugins/blob/f51269970e53039d6f936c2a1abc52562f701723/plugins/review-cycle/hooks/base/shell/command.ts#L1685-L1686), and that branch runs before the loop reaches the shell they wrap. I probed these:\n  - `mise exec -- bash -c 'gh pr merge --help'` reads as `unread`, while `bash -c 'gh pr merge --help'` reads as nothing.\n  - `find . -name '*.md' -exec grep -l 'gh pr merge' {} +` reads as `unread`.\n  - `python3 scripts/check.py --pattern 'gh pr comment'` reads as `unread`.\n  - `sudo git commit -m 'note: run gh pr merge after approval'` is refused.\n\n  This fails closed, but it contradicts the changeset's claim that a `rg 'gh pr merge'`-style data word runs. One fix: when a later word is itself a runner, stop at the runner that wraps it; another: apply the text match only to the code argument (`-c`/`-e`), not to every word that holds a space.\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix all ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/467?action=fix&review_id=6200252520) ｜ [Fix 👍s ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/467?action=fix-approved&review_id=6200252520) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47474650769/job/145531111946) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcZkb1g",
           "author": {
             "__typename": "User",
             "login": "jbabin91"
@@ -4384,6 +4419,7 @@
           "body": ""
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcZk5nw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4415,14 +4451,22 @@
                   "__typename": "Bot",
                   "login": "pullfrog"
                 },
-                "createdAt": "2026-12-05T03:43:53Z"
+                "createdAt": "2026-12-05T03:43:53Z",
+                "body": "<a href=\"https://pullfrog.com/docs/pr-reviews#severity\"><img align=\"absmiddle\" alt=\"P1\" src=\"https://pullfrog.com/badges/p1.svg\"></a> `scriptless` covers only `SHELLS`, so a language reading its code from standard input is never checked. I probed both of these with `readCommand`, and both read as `none []` and run without asking:\n\n- `python3 - <<'EOF'` followed by `subprocess.run(['gh','pr','merge','1'])`\n- `echo \"import os; os.system('gh pr merge 1')\" | python3`\n\nA `python3` heredoc is how agents usually run multi-line Python, and its `python3 -c` sibling is now refused.\n\n<details><summary>Technical details</summary>\n\n````markdown\n# A language given code on stdin escapes ghInCode\n\n## Affected sites\n- plugins/review-cycle/hooks/base/shell/command.ts:1687-1689: `scriptless` requires `SHELLS.has(name)`, so `python3 -`, `python3 <<EOF`, `… | node` and `… | ruby` never reach `ghWrites(text)`.\n\n## Required outcome\n- A `runsLanguage` program given no code argument (no words, or only `-` / flags) text-matches the statement's text (its heredoc or piped input) with `ghWrites`, as a scriptless shell does.\n- Spec cases: `python3 - <<'EOF'\\nimport subprocess\\nsubprocess.run(['gh','pr','merge','1'])\\nEOF` and `echo \"import os; os.system('gh pr merge 1')\" | python3` → `['unread']`.\n\n## Open questions for the human\n- Should `python3 -c` count as scriptless? The `x.text !== '-c'` exclusion is shell-specific; `node -e` and `ruby -e` need their own flag.\n````\n\n</details>",
+                "pullRequestReview": {
+                  "id": "PRR_kwDOSZ4o288AAAABcZBYaA"
+                }
               },
               {
                 "author": {
                   "__typename": "User",
                   "login": "jbabin91"
                 },
-                "createdAt": "2026-12-05T05:34:20Z"
+                "createdAt": "2026-12-05T05:34:20Z",
+                "body": "Fixed in 421ebd5d: a language run with no script (no words but `-`) now has its heredoc or pipe text-matched, so both of your examples read as `unread`, as does `doas python3 - <<EOF`. It applies only where the language is the program run, so `nvm use node && gh pr create` still asks as usual. On the non-blocking note: sudo, doas, find and uv are now passed by, so `sudo bash -c 'gh pr merge --help'` and `find … -exec grep -l 'gh pr merge'` run; mise keeps the text check because `mise exec -c` runs shell code in every option form. A script file's arguments that only mention a gh write (`python3 check.py --pattern 'gh pr comment'`) stay refused, matching the gate's settled rule for git, and the changeset no longer claims otherwise.",
+                "pullRequestReview": {
+                  "id": "PRR_kwDOSZ4o288AAAABcZkb1g"
+                }
               }
             ]
           }
@@ -4531,6 +4575,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcZwHmg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4748,6 +4793,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcdE4aQ",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4757,6 +4803,7 @@
           "body": "> ℹ️ No blocking issues. One non-blocking finding below.\n\n**Approach:** sound. Only the checks that *narrow* a decision (the settings `READERS` exemption and the edit note's `runsScript`) use the new `programAt`. The refusing checks still read every word, so a wrong entry in the wrapper table can only exempt a reader. It cannot hide a writer behind a wrapper the gate doesn't know.\n\n**Reviewed changes**\n\nI reviewed the whole diff: the new `programAt` helper, its two call sites, and the oracle and spec additions.\n\n- **`programAt`:** a new pure helper in `hooks/base/shell/positions.ts`. It skips assignments, reserved words and known wrappers, along with their value options and their own words (`timeout`'s duration, `uv run`, `pnpm exec`). It returns `null` when `uv` or `pnpm` runs without a listed subcommand. Every pass through the loop either advances or returns, so it always ends.\n- **Settings check:** `writes` replaces `PASS_THROUGH` with `programAt`, so `timeout 5 grep … settings.json` is now allowed. When a wrapper's value option is missing from the table, its value lands at the program position. That value is never a reader, so the check fails toward refusal, which is what `main` does today.\n- **Edit note:** `runsScript` now checks both the first command word and the word at `programAt`, so it measures `timeout 60 ./x.sh`.\n- **Oracles:** the three oracles gain `runit`, a pass-through that no list names. The gh oracle also covers gh spelled as a path, and the settings oracle covers `python-file` and `script`. `script` is left out of the switch oracle, with CPL-556 named in its limits.\n\n<!--\nPullfrog review metadata. These findings were written against 767d2d7;\nif commits have landed on fix/program-positions since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 11\n- Commits reviewed: 2\n- Base: main (3099ab3)\n- Head: fix/program-positions (767d2d7)\n- Reviewed commits:\n  - d1ec887 — fix(review-cycle): find the program a command runs past its wrappers\n  - 767d2d7 — test(review-cycle): add wrapper forms to the settings, gh and commit-push oracles\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **The wrapper table lists only short forms for some value options, so the long forms still refuse reads.** `sudo --user bob grep -c install ~/.claude/settings.json` and `xargs --max-args 1 cat …` take `bob` or `1` as the program. That is not a reader, so the command is refused just as on `main`. This is safe, but it leaves part of the false refusal this PR fixes. Adding `--user`, `--group` and `--chdir` to `sudo`, and `--max-args`, `--replace` and `--max-procs` to `xargs`, would close it ([`positions.ts#L23`](https://github.com/oakoss/claude-plugins/blob/767d2d7a743cab02291b879c888ac98dc038f61f/plugins/review-cycle/hooks/base/shell/positions.ts#L23), [`#L33`](https://github.com/oakoss/claude-plugins/blob/767d2d7a743cab02291b879c888ac98dc038f61f/plugins/review-cycle/hooks/base/shell/positions.ts#L33)).\n\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/469?action=fix&review_id=6204504169) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47545323803/job/145752550256) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcdGc4Q",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -4890,6 +4937,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcd6dxw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -5030,6 +5078,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcfMqrw",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -5247,6 +5296,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcgBzXg",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -5256,6 +5306,7 @@
           "body": "> ℹ️ No blocking issues. Two small notes below.\n\n**Approach:** sound. The PR adds a second oracle that tests the `DATA` skips in `gitCallsIn` and `runsGit` from the over-refusal side. It also adds a `\"$GIT\"` wrap that exercises `runsGit`'s dynamic-word branch, and documents the option-before-subcommand gap as a limit instead of hardening against it. That matches the threat model in AGENTS.md.\n\n**Reviewed changes**: one test file, `plugins/review-cycle/spec/node/commit-push.oracle.spec.ts`, across both commits.\n\n- **Variable git wrap.** `wrap: 'variable'` renders `nice \"$GIT\" <tail>`, and the sandbox now sets `GIT=git`. Subs whose step rides on a git option are excluded through `PAST_VARIABLE_UNREAD`, and a fixed history pins the variable commit as `commits` + `refused`.\n- **`commit-push-no-needless-refusal`.** `echo`/`printf`/`grep`/`rg`/`wc` are given git's words, either alone or after read-only git. If no ref moves, the law requires that the verdict is neither `refuse` nor `alias`. It has one calibration.\n\n<!--\nPullfrog review metadata. These findings were written against fff8814;\nif commits have landed on test/commit-push-needless-refusal since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 1\n- Commits reviewed: 2\n- Base: main (3c4d955)\n- Head: test/commit-push-needless-refusal (fff8814)\n- Reviewed commits:\n  - 5e46eff — test(review-cycle): hold the gate to refusing nothing a data command says\n  - fff8814 — test(review-cycle): run git named in a variable through the commit-push oracle\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **Skipped variable histories still count toward reach coverage.** In `commit-push-unchecked`, a history with `eligible: false` still runs real git and records `commits`/`pushes`/`inert` in the [driver](https://github.com/oakoss/claude-plugins/blob/fff881433ba28529ef6b9701da8790a9dc1d3438/plugins/review-cycle/spec/node/commit-push.oracle.spec.ts#L510-L521), but its check always [passes](https://github.com/oakoss/claude-plugins/blob/fff881433ba28529ef6b9701da8790a9dc1d3438/plugins/review-cycle/spec/node/commit-push.oracle.spec.ts#L523). A state can therefore look covered when only a skipped history reached it. `commit-push-ordinary-gated` avoids this by recording a `skipped` state listed under `measured` and returning early. Doing the same here would also save the git run for each skipped history.\n- **The new oracle's `owns` leaves out the alias check its law covers.** The law says \"neither the classification nor the alias check refuses it\", and `verdictOf` returns `alias` from `committingAlias`. Yet [`owns`](https://github.com/oakoss/claude-plugins/blob/fff881433ba28529ef6b9701da8790a9dc1d3438/plugins/review-cycle/spec/node/commit-push.oracle.spec.ts#L698) lists only `classify`. `commit-push-unchecked` also lists `#possibleAliases` and `#committingAlias`.\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/472?action=fix&review_id=6207599454) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47595308534/job/145910786462) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcgEPLA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -5473,6 +5524,7 @@
     "reviews": {
       "nodes": [
         {
+          "id": "PRR_kwDOSZ4o288AAAABcgQ8TA",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"
@@ -5482,6 +5534,7 @@
           "body": "> ℹ️ No blocking issues — one non-blocking finding below.\n\n**Approach:** sound. The sweep matches trust links by target with `find -lname`, against both the path as given and its real path, so it removes only the trust `copy-tree.sh`'s `mise -C \"$dest\" trust` granted and leaves the user's other dangling links alone.\n\n**Reviewed changes**\n\nThis run reviewed the whole PR: one commit across five files.\n\n- **`untrust` in `sweep.ts`.** It deletes links in mise's `trusted-configs` whose targets lie under the scratch directory or its realpath. Glob metacharacters in the path are escaped, and `-H` follows a trust directory that is itself a symlink. It runs after the `spareInUse` early return, so a directory another session still holds keeps its trust.\n- **`miseTrustDir`.** It finds the directory with mise's own lookup order (`MISE_STATE_DIR`, then `XDG_STATE_HOME/mise`, then `~/.local/state/mise`). An empty variable counts as unset, which matches how `TMPDIR` is handled.\n- **realpath hoisted.** The realpath lookup moved out of the `mbx` block so `untrust` and `mbx clean` share `root`. When `realpath` cannot be spawned, the sweep now falls back to the path as given. Before this change, the same `try` also skipped `mbx clean`.\n- **Specs.** They run on real files, with an optional run against real `mise trust`. They cover prefix siblings, a symlinked trust directory, no `realpath`, and a missing trust directory. A table test pins the lookup order.\n\n<!--\nPullfrog review metadata. These findings were written against 8988a0b;\nif commits have landed on fix/sweep-mise-trust since, treat every specific bug, file, or\nline callout as POTENTIALLY STALE and re-diff before acting on it.\n\n- Mode: Review (initial)\n- Files reviewed: 5\n- Commits reviewed: 1\n- Base: main (bb2b179)\n- Head: fix/sweep-mise-trust (8988a0b)\n- Reviewed commits:\n  - 8988a0b — fix(review-cycle): remove the mise trust of what a sweep removes\n- Prior pullfrog review: none\n-->\n\n### Non-blocking\n\n- **A missing trust directory is detected by matching English text in `find`'s error.** `find` inherits the session's locale, so under a non-C `LANG` (German, for example: `Datei oder Verzeichnis nicht gefunden`) the [`'No such file'` check](https://github.com/oakoss/claude-plugins/blob/8988a0be67e678280f8bdb383b0d2bdebfca69c3/plugins/review-cycle/hooks/review/sweep.ts#L96) misses. Every sweep would then report `removing mise trust failed` for users who have never trusted anything with mise. A locale-independent check would avoid this, either running `find` under `LC_ALL=C` or checking that the directory exists first. The PR already pins `ps` to `LC_ALL=C` for the same reason in `scratch.ts`.\n\n<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup><a href=\"https://pullfrog.com\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://pullfrog.com/logos/frog-squircle-18px.png\"><img src=\"https://pullfrog.com/logos/frog-green-full-18px.png\" width=\"9px\" height=\"9px\" style=\"vertical-align: middle; \" alt=\"Pullfrog\"></picture></a>&nbsp;&nbsp;｜ [Fix it ➔](https://pullfrog.com/trigger/oakoss/claude-plugins/473?action=fix&review_id=6207847500) ｜ [View workflow run](https://github.com/oakoss/claude-plugins/actions/runs/47599379355/job/145923830599) ｜ Using `claude-opus-5-5` ｜ [𝕏](https://x.com/pullfrogai)</sup>"
         },
         {
+          "id": "PRR_kwDOSZ4o288AAAABcgSZ5A",
           "author": {
             "__typename": "Bot",
             "login": "pullfrog"

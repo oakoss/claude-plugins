@@ -27,9 +27,11 @@ const QUERY = `query($owner: String!, $name: String!, $cursor: String) {
             ... on CheckRun { name conclusion }
             ... on StatusContext { context state }
           } } } } } }
-        reviews(first: 50) { nodes { author { __typename login } state submittedAt body } }
+        reviews(first: 50) { nodes { id author { __typename login } state submittedAt body } }
         comments(first: 50) { nodes { author { __typename login } createdAt } }
-        reviewThreads(first: 50) { nodes { comments(first: 50) { nodes { author { __typename login } createdAt } } } }
+        reviewThreads(first: 50) { nodes { comments(first: 50) { nodes {
+          author { __typename login } createdAt body pullRequestReview { id }
+        } } } }
       }
     }
   }
@@ -104,9 +106,10 @@ if (values.json) {
 } else {
   const of = (n) => `${n}/${r.pulls}`;
   console.log(`merged pull requests: ${r.pulls} (${r.left} release or bot left out)`);
+  console.log(`escapes:                           ${r.escapes} (blocking, or merged unanswered)`);
   console.log(`a fix commit pushed after opening: ${of(r.later)}`);
   console.log(
-    `a bot review with notes:           ${of(r.noted)} (${r.findings} findings, ${r.answered} answered before merge, ${r.answeredLater} after)`,
+    `a bot review with notes:           ${of(r.noted)} (${r.blocking} blocking; ${r.findings} non-blocking, ${r.answered} answered before merge, ${r.answeredLater} after)`,
   );
   console.log(`a CI check that failed:            ${of(r.failing)}`);
   console.log(`a human review:                    ${of(r.human)}`);
@@ -118,7 +121,7 @@ if (values.json) {
     if (row.later) console.log(`  ${row.later} commit(s) after opening`);
     for (const n of row.notes) {
       console.log(
-        `  notes (${n.findings}, ${n.answered ? 'answered' : n.answeredLater ? 'answered after merge' : 'UNANSWERED'}): ${n.opening}`,
+        `  notes (${n.blocking ? `${n.blocking} blocking, ` : ''}${n.findings}, ${n.answered ? 'answered' : n.answeredLater ? 'answered after merge' : 'UNANSWERED'}): ${n.opening}`,
       );
     }
     if (row.failing.length > 0) console.log(`  failed: ${row.failing.join(', ')}`);

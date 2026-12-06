@@ -8,6 +8,11 @@ const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'ERROR', 'STARTUP_FAILURE']);
 // of its reviews); any other review with a body has notes.
 const CLEAN = /^>\s*✅\s+No new issues found/;
 const REVIEWER_CHECK = /^pullfrog/i;
+// Pullfrog's severities (https://pullfrog.com/docs/pr-reviews#severity): P0 and P1
+// block its approval; P2 is a bullet in a review's Non-blocking list.
+// Before badges (#447), a blocking review opened [!IMPORTANT] or [!CAUTION].
+const IMPORTANT = /^\[!(IMPORTANT|CAUTION)\]/;
+const BLOCKING_BADGE = /alt="P[01]"/g;
 // GraphQL drops an app's `[bot]` suffix from its login; its type still says Bot.
 const isBot = (author) => author?.__typename === 'Bot';
 const isRelease = (pr) => /version-packages|^renovate\/|^dependabot\//.test(pr.headRefName);
@@ -22,12 +27,12 @@ export function openingOf(body) {
   return line ?? '';
 }
 
-// The findings a review lists: bullets under a findings heading.
+// The non-blocking findings a review lists: bullets under a findings heading.
 export function findingsOf(body) {
   return (body ?? '')
     .split(/^#{2,4} /m)
     .slice(1)
-    .filter((section) => /^(Blocking|Non-blocking|Important|Issues?|Findings?)\b/i.test(section))
+    .filter((section) => /^(Non-blocking|Issues?|Findings?)\b/i.test(section))
     .flatMap((section) => section.match(/^- \*\*[^*]+\*\*/gm) ?? [])
     .map((b) => b.slice(4, -2));
 }
@@ -56,11 +61,9 @@ export function escapesOf(pr) {
   // what it was when it shipped; one given later is told apart.
   const merged = Date.parse(pr.mergedAt);
   const between = (t, from) => t > from && t <= merged;
+  const inline = (pr.reviewThreads?.nodes ?? []).flatMap((t) => t.comments.nodes);
   // A reply on a review's inline thread answers it as much as a top-level one.
-  const replies = [
-    ...pr.comments.nodes,
-    ...(pr.reviewThreads?.nodes ?? []).flatMap((t) => t.comments.nodes),
-  ].filter((c) => !isBot(c.author));
+  const replies = [...pr.comments.nodes, ...inline].filter((c) => !isBot(c.author));
   const notes = pr.reviews.nodes
     .filter((r) => isBot(r.author) && openingOf(r.body) !== '' && !CLEAN.test(r.body ?? ''))
     .map((r) => {
@@ -68,11 +71,19 @@ export function escapesOf(pr) {
       const commitAfter = commits.some((c) => between(Date.parse(c.committedDate), at));
       const replyAfter = replies.some((c) => between(Date.parse(c.createdAt), at));
       const afterMerge = replies.some((c) => Date.parse(c.createdAt) > Math.max(at, merged));
-      // A review with notes but no bullets states its finding as prose (#461's
-      // [!IMPORTANT]), which counts once.
+      const own = inline.filter((c) => isBot(c.author) && c.pullRequestReview?.id === r.id);
+      // A blocking review badges each P0 or P1 finding, in its body or its inline
+      // comments; one with no badge counts once.
+      const badges = [r.body, ...own.map((c) => c.body)]
+        .map((b) => (b ?? '').match(BLOCKING_BADGE)?.length ?? 0)
+        .reduce((n, k) => n + k, 0);
+      const blocking = IMPORTANT.test(openingOf(r.body)) ? Math.max(1, badges) : 0;
+      // A note with no bullets gives its findings inline, or as prose, which counts once.
+      const listed = findingsOf(r.body).length;
       return {
         opening: openingOf(r.body),
-        findings: Math.max(1, findingsOf(r.body).length),
+        blocking,
+        findings: listed || (blocking ? 0 : Math.max(1, own.length)),
         answered: commitAfter || replyAfter,
         answeredLater: !(commitAfter || replyAfter) && afterMerge,
       };
@@ -96,16 +107,23 @@ export function escapesOf(pr) {
 export function ratesOf(prs) {
   const all = prs.map((pr) => escapesOf(pr));
   const work = all.filter((r) => !r.release);
-  const findings = work.flatMap((r) => r.notes);
+  const notes = work.flatMap((r) => r.notes);
   const count = (f) => work.filter((r) => f(r)).length;
+  const sum = (key, f = () => true) => notes.filter((n) => f(n)).reduce((t, n) => t + n[key], 0);
+  const findings = sum('findings');
+  const answered = sum('findings', (n) => n.answered);
+  const blocking = sum('blocking');
   return {
     pulls: work.length,
     left: all.length - work.length,
     later: count((r) => r.later > 0),
     noted: count((r) => r.notes.length > 0),
-    findings: findings.reduce((n, f) => n + f.findings, 0),
-    answered: findings.filter((f) => f.answered).reduce((n, f) => n + f.findings, 0),
-    answeredLater: findings.filter((f) => f.answeredLater).reduce((n, f) => n + f.findings, 0),
+    blocking,
+    findings,
+    answered,
+    answeredLater: sum('findings', (n) => n.answeredLater),
+    // What got past review: every blocking finding, and a non-blocking one merged unanswered.
+    escapes: blocking + findings - answered,
     failing: count((r) => r.failing.length > 0),
     human: count((r) => r.human > 0),
     reverts: count((r) => r.revert),
