@@ -630,6 +630,114 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   ],
 });
 
+const NO_NEEDLESS = 'a command that runs no git is not refused';
+
+// A data command given git's words as its own arguments, as an agent writes
+// when it searches or prints them; none runs what it is given.
+type Data = {
+  program: 'echo' | 'printf' | 'grep' | 'rg' | 'wc';
+  sub: 'commit' | 'push-new' | 'revert' | 'alias-commit' | 'send-pack' | 'variable';
+  chain: 'none' | 'and-status' | 'semi-log';
+};
+
+const dataShape: fc.Arbitrary<Data> = fc.record({
+  program: fc.constantFrom('echo', 'printf', 'grep', 'rg', 'wc'),
+  sub: fc.constantFrom('commit', 'push-new', 'revert', 'alias-commit', 'send-pack', 'variable'),
+  chain: fc.constantFrom('none', 'and-status', 'semi-log'),
+});
+
+function renderData(d: Data): string {
+  const words = {
+    commit: 'git commit -m x',
+    'push-new': 'git push origin HEAD:refs/heads/fresh',
+    revert: 'git revert HEAD',
+    'alias-commit': 'git -c alias.ci=commit ci -m x',
+    'send-pack': 'git send-pack ../remote.git main:sent',
+    variable: '"$GIT" commit -m x',
+  }[d.sub];
+  const run = {
+    echo: `echo ${words}`,
+    printf: `printf '%s ' ${words}`,
+    grep: `grep -c ${words} a.txt`,
+    rg: `rg -c ${words} a.txt`,
+    wc: `wc -l ${words}`,
+  }[d.program];
+  return {
+    none: run,
+    'and-status': `git status -s && ${run}`,
+    'semi-log': `git log -1 >/dev/null; ${run}`,
+  }[d.chain];
+}
+
+oracleProperty<Data, null, { command: string }>({
+  id: 'commit-push-no-needless-refusal',
+  owns: ['hooks/base/shell/command.ts#classify'],
+  law: {
+    statement:
+      "For every command in the grammar, a data command given git's words as its arguments, alone or beside read-only git, running it changes no ref and neither the classification nor the alias check refuses it.",
+    authority:
+      'hooks/base/shell/command.ts, DATA: "A data command\'s words are never run", the rule gitCallsIn and runsGit apply before reading words as git.',
+    limits:
+      'Text handed to an interpreter (bash -c, eval, a pipe into a shell) is left out: the gate reads it as a command and refuses one naming a commit or push by design. Only DATA programs at the head of a statement are generated.',
+  },
+  histories: {
+    arbitrary: dataShape,
+    runs: 30,
+    fixedSeeds: [545],
+    states: ['unchanged', 'read'],
+    constructed: [
+      {
+        name: 'echo naming a push',
+        enters: ['unchanged', 'read'],
+        build: (): Data => ({ program: 'echo', sub: 'push-new', chain: 'none' }),
+      },
+      {
+        name: 'grep for a commit beside git status',
+        enters: ['unchanged', 'read'],
+        build: (): Data => ({ program: 'grep', sub: 'commit', chain: 'and-status' }),
+      },
+    ],
+  },
+  resolve: (d) => ({ command: renderData(d) }),
+  model: () => null,
+  driver: ({ command }, observe) => {
+    const verdict = verdictOf(command);
+    const effect = effectOf(command);
+    observe('verdict', verdict);
+    observe('effect', effect);
+    if (!effect.commits && !effect.pushes) observe('reach', 'unchanged');
+    if (verdict !== 'refuse' && verdict !== 'alias') observe('reach', 'read');
+  },
+  check: ({ command }, observations) => {
+    const verdict = observations.find((o) => o.checkpoint === 'verdict')?.value;
+    const effect = observations.find((o) => o.checkpoint === 'effect')?.value as
+      | { commits: boolean; pushes: boolean }
+      | undefined;
+    if (effect === undefined)
+      return violation('effect', 'the driver recorded no effect', NO_NEEDLESS);
+    // A committing alias is refused by hooks/bash.ts, as a refusal is.
+    if (!effect.commits && !effect.pushes && (verdict === 'refuse' || verdict === 'alias')) {
+      return violation(
+        'verdict',
+        `\`${command}\` runs no git but the gate refuses it`,
+        NO_NEEDLESS,
+        { actual: verdict, expected: 'neither refuse nor alias' },
+      );
+    }
+    return pass;
+  },
+  calibrations: [
+    {
+      name: 'echo refused',
+      law: NO_NEEDLESS,
+      history: { constructed: 'echo naming a push' },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === 'verdict' ? { ...o, value: 'refuse' } : o)),
+    },
+  ],
+  timeout: 300_000,
+});
+
 const NO_THROW = 'no throw on any command';
 
 // Shell-shaped text: a rendered command with a few characters spliced in, so
