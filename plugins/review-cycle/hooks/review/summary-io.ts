@@ -1,5 +1,5 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
-import { headOf, headTreeOf, messageOf } from '../base/git';
+import { headOf, messageOf, treeOf } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
 import { keepReview } from './keep';
@@ -51,11 +51,14 @@ async function recordSummary($: $, text: string): Promise<string | null> {
   const at = (cyclesAt = Math.max(now, cyclesAt + 1));
   // HEAD names the commit Phase 10 made, or the one before when it made none;
   // unread, the cycle is kept without one.
-  const head = await headOf(gitOf($), root.top).then(
-    (h) => (h === EMPTY_TREE ? null : h.slice(0, 12)),
+  const commit = await headOf(gitOf($), root.top).then(
+    (h) => (h === EMPTY_TREE ? null : h),
     () => null,
   );
-  const tree = await headTreeOf(gitOf($), root.top).catch(() => null);
+  const head = commit?.slice(0, 12) ?? null;
+  // The tree of that commit, not HEAD's again, so a commit made meanwhile
+  // cannot pair one commit with another's tree.
+  const tree = commit === null ? null : await treeOf(gitOf($), root.top, commit).catch(() => null);
   const cycle = { ...cycleOf(text, new Date(now).toISOString().slice(0, 10), head), tree };
   // Taken with no await between, so a summary running beside this one cannot
   // count the same legs, and put back if the cycle is not kept.

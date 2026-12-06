@@ -710,7 +710,7 @@ describe('the summary tool', () => {
   });
   test('keeps a cycle whose tree it could not read, without one', async ($, on) => {
     const store = fakeStore(on);
-    fakeWorld(on, { fail: (a) => a.includes('HEAD^{tree}') });
+    fakeWorld(on, { fail: (a) => a.includes('^{tree}') });
     await ($ as any).session.start({ source: 'startup' });
     expect(await summarize($, FULL)).toBe(FULL);
     const [key] = cycleKeys(store);
