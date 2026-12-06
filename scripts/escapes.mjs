@@ -21,14 +21,15 @@ const QUERY = `query($owner: String!, $name: String!, $cursor: String) {
     pullRequests(states: MERGED, last: 50, before: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasPreviousPage startCursor }
       nodes {
-        number title createdAt mergedAt headRefName author { login }
+        number title createdAt mergedAt headRefName author { __typename login }
         commits(first: 100) { nodes { commit { oid committedDate
           statusCheckRollup { contexts(first: 50) { nodes {
             ... on CheckRun { name conclusion }
             ... on StatusContext { context state }
           } } } } } }
-        reviews(first: 50) { nodes { author { login } state submittedAt body } }
-        comments(first: 50) { nodes { author { login } createdAt } }
+        reviews(first: 50) { nodes { author { __typename login } state submittedAt body } }
+        comments(first: 50) { nodes { author { __typename login } createdAt } }
+        reviewThreads(first: 50) { nodes { comments(first: 50) { nodes { author { __typename login } createdAt } } } }
       }
     }
   }

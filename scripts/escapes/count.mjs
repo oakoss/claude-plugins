@@ -8,7 +8,8 @@ const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'ERROR', 'STARTUP_FAILURE']);
 // of its reviews); any other review with a body has notes.
 const CLEAN = /^>\s*✅\s+No new issues found/;
 const REVIEWER_CHECK = /^pullfrog/i;
-const isBot = (login) => /\[bot\]$|^pullfrog$|^github-actions$/i.test(login ?? '');
+// GraphQL drops an app's `[bot]` suffix from its login; its type still says Bot.
+const isBot = (author) => author?.__typename === 'Bot';
 const isRelease = (pr) => /version-packages|^renovate\/|^dependabot\//.test(pr.headRefName);
 
 // A review's first line of text, its quote marker and comments off.
@@ -55,12 +56,16 @@ export function escapesOf(pr) {
   // what it was when it shipped; one given later is told apart.
   const merged = Date.parse(pr.mergedAt);
   const between = (t, from) => t > from && t <= merged;
+  // A reply on a review's inline thread answers it as much as a top-level one.
+  const replies = [
+    ...pr.comments.nodes,
+    ...(pr.reviewThreads?.nodes ?? []).flatMap((t) => t.comments.nodes),
+  ].filter((c) => !isBot(c.author));
   const notes = pr.reviews.nodes
-    .filter((r) => isBot(r.author?.login) && openingOf(r.body) !== '' && !CLEAN.test(r.body ?? ''))
+    .filter((r) => isBot(r.author) && openingOf(r.body) !== '' && !CLEAN.test(r.body ?? ''))
     .map((r) => {
       const at = Date.parse(r.submittedAt);
       const commitAfter = commits.some((c) => between(Date.parse(c.committedDate), at));
-      const replies = pr.comments.nodes.filter((c) => !isBot(c.author?.login));
       const replyAfter = replies.some((c) => between(Date.parse(c.createdAt), at));
       const afterMerge = replies.some((c) => Date.parse(c.createdAt) > Math.max(at, merged));
       // A review with notes but no bullets states its finding as prose (#461's
@@ -73,7 +78,7 @@ export function escapesOf(pr) {
       };
     });
   const human = pr.reviews.nodes.filter(
-    (r) => !isBot(r.author?.login) && r.author?.login !== pr.author?.login,
+    (r) => !isBot(r.author) && r.author?.login !== pr.author?.login,
   ).length;
   return {
     number: pr.number,

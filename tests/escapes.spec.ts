@@ -33,7 +33,7 @@ const pr = (over: object) => ({
   createdAt: '2026-12-01T00:00:00Z',
   mergedAt: '2026-12-01T05:00:00Z',
   headRefName: 'fix/x',
-  author: { login: 'me' },
+  author: { __typename: 'User', login: 'me' },
   commits: { nodes: [] },
   reviews: { nodes: [] },
   comments: { nodes: [] },
@@ -47,7 +47,7 @@ const commit = (date: string, contexts: object[] = []) => ({
   },
 });
 const review = (body: string, submittedAt = '2026-12-01T01:00:00Z') => ({
-  author: { login: 'pullfrog' },
+  author: { __typename: 'Bot', login: 'pullfrog' },
   state: 'APPROVED',
   submittedAt,
   body,
@@ -100,25 +100,34 @@ describe('the traps the baseline found', () => {
     });
     expect(escapesOf(prose).notes[0]?.findings).toBe(1);
   });
-  test('a later commit or a non-bot reply answers notes; a bot comment does not', () => {
+  test('a non-bot reply answers notes, inline or not; an app’s comment does not', () => {
     const noted = review('> ℹ️ One note.');
-    const reply = pr({
+    const me = { author: { __typename: 'User', login: 'me' }, createdAt: '2026-12-01T02:00:00Z' };
+    expect(
+      escapesOf(pr({ reviews: { nodes: [noted] }, comments: { nodes: [me] } })).notes[0]?.answered,
+    ).toBe(true);
+    const inline = pr({
       reviews: { nodes: [noted] },
-      comments: { nodes: [{ author: { login: 'me' }, createdAt: '2026-12-01T02:00:00Z' }] },
+      reviewThreads: { nodes: [{ comments: { nodes: [me] } }] },
     });
-    expect(escapesOf(reply).notes[0]?.answered).toBe(true);
-    const bot = pr({
+    expect(escapesOf(inline).notes[0]?.answered).toBe(true);
+    // GraphQL names an app `oakoss`, not `oakoss[bot]`.
+    const app = pr({
       reviews: { nodes: [noted] },
       comments: {
-        nodes: [{ author: { login: 'github-actions' }, createdAt: '2026-12-01T02:00:00Z' }],
+        nodes: [
+          { author: { __typename: 'Bot', login: 'oakoss' }, createdAt: '2026-12-01T02:00:00Z' },
+        ],
       },
     });
-    expect(escapesOf(bot).notes[0]?.answered).toBe(false);
+    expect(escapesOf(app).notes[0]?.answered).toBe(false);
   });
   test('an answer after the merge is told apart, so a past count stays as shipped', () => {
     const late = pr({
       reviews: { nodes: [review('> ℹ️ One note.')] },
-      comments: { nodes: [{ author: { login: 'me' }, createdAt: '2026-12-02T00:00:00Z' }] },
+      comments: {
+        nodes: [{ author: { __typename: 'User', login: 'me' }, createdAt: '2026-12-02T00:00:00Z' }],
+      },
     });
     expect(escapesOf(late).notes[0]).toMatchObject({ answered: false, answeredLater: true });
   });

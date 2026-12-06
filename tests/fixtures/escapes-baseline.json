@@ -6,6 +6,7 @@
     "mergedAt": "2026-12-02T15:21:00Z",
     "headRefName": "feat/pr-kit-pr-watch-publish-gate",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -151,6 +152,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -163,11 +165,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-02T08:26:09Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -177,6 +183,7 @@
     "mergedAt": "2026-12-02T22:08:13Z",
     "headRefName": "refactor/review-cycle-split-gates",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -403,6 +410,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -415,11 +423,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-02T21:32:16Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -429,6 +441,7 @@
     "mergedAt": "2026-12-02T22:08:15Z",
     "headRefName": "feat/review-cycle-gate-switches",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -616,6 +629,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -628,11 +642,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-02T21:32:44Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -642,6 +660,7 @@
     "mergedAt": "2026-12-03T01:19:56Z",
     "headRefName": "fix/review-cycle-publish-gate-choice",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -753,6 +772,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -765,11 +785,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-02T22:33:39Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -779,6 +803,7 @@
     "mergedAt": "2026-12-03T02:03:41Z",
     "headRefName": "oakum/version-packages",
     "author": {
+      "__typename": "Bot",
       "login": "oakoss"
     },
     "commits": {
@@ -869,6 +894,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -877,6 +903,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -887,6 +914,9 @@
     },
     "comments": {
       "nodes": []
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -896,6 +926,7 @@
     "mergedAt": "2026-12-03T15:48:40Z",
     "headRefName": "feat/review-cycle-consent-by-reading",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1154,6 +1185,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -1162,6 +1194,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1174,23 +1207,29 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T15:33:30Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-03T16:28:06Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-06T03:11:34Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1200,6 +1239,7 @@
     "mergedAt": "2026-12-03T15:48:41Z",
     "headRefName": "feat/pr-kit-act-on",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1344,6 +1384,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -1356,11 +1397,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T15:33:46Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1370,6 +1415,7 @@
     "mergedAt": "2026-12-03T17:23:47Z",
     "headRefName": "fix/review-cycle-comment-follows-setting",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1576,6 +1622,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1584,6 +1631,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1596,11 +1644,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T17:04:11Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1610,6 +1662,7 @@
     "mergedAt": "2026-12-03T17:32:41Z",
     "headRefName": "fix/review-cycle-description",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1704,6 +1757,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1716,11 +1770,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T17:29:10Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1730,6 +1788,7 @@
     "mergedAt": "2026-12-03T17:34:09Z",
     "headRefName": "fix/pr-watch-cancelled-duplicate",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1824,6 +1883,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1836,11 +1896,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T17:31:11Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1850,6 +1914,7 @@
     "mergedAt": "2026-12-03T17:49:41Z",
     "headRefName": "fix/ci-oakum-retry",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -1944,6 +2009,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -1956,11 +2022,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T17:46:01Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -1970,6 +2040,7 @@
     "mergedAt": "2026-12-03T19:27:20Z",
     "headRefName": "feat/pr-watch-event-streams",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -2078,6 +2149,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2090,11 +2162,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T19:24:25Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -2104,6 +2180,7 @@
     "mergedAt": "2026-12-03T23:00:20Z",
     "headRefName": "fix/review-cycle-restructure-on-hold",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -2282,6 +2359,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2290,6 +2368,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2302,11 +2381,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T20:06:14Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -2316,6 +2399,7 @@
     "mergedAt": "2026-12-03T23:16:44Z",
     "headRefName": "feat/review-cycle-below-bar-counted",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -2410,6 +2494,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2422,11 +2507,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-03T23:11:48Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -2436,6 +2525,7 @@
     "mergedAt": "2026-12-04T02:08:19Z",
     "headRefName": "oakum/version-packages",
     "author": {
+      "__typename": "Bot",
       "login": "oakoss"
     },
     "commits": {
@@ -2530,6 +2620,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -2538,6 +2629,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2546,6 +2638,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2556,6 +2649,9 @@
     },
     "comments": {
       "nodes": []
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -2565,6 +2661,7 @@
     "mergedAt": "2026-12-04T04:41:08Z",
     "headRefName": "test/reviewer-recall-eval",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -2834,6 +2931,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2842,6 +2940,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2850,6 +2949,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2862,17 +2962,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-04T04:12:51Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-04T04:34:16Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -2882,6 +2987,7 @@
     "mergedAt": "2026-12-04T04:41:23Z",
     "headRefName": "fix/comment-check-reads-written-lines",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -2983,6 +3089,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -2995,11 +3102,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T04:27:28Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3009,6 +3120,7 @@
     "mergedAt": "2026-12-04T05:37:18Z",
     "headRefName": "fix/act-on-stop-word-in-quote",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -3194,6 +3306,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -3202,6 +3315,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3214,17 +3328,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T05:05:59Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-04T05:32:44Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3234,6 +3353,7 @@
     "mergedAt": "2026-12-04T17:25:19Z",
     "headRefName": "test/reviewer-recall-v1",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -3328,6 +3448,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3340,11 +3461,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T16:36:55Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3354,6 +3479,7 @@
     "mergedAt": "2026-12-04T19:11:36Z",
     "headRefName": "test/oracle-commit-push-classifier",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -3539,6 +3665,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3551,11 +3678,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T18:46:46Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3565,6 +3696,7 @@
     "mergedAt": "2026-12-04T20:05:29Z",
     "headRefName": "fix/git-program-options",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -3666,6 +3798,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3678,11 +3811,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T20:01:10Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3692,6 +3829,7 @@
     "mergedAt": "2026-12-04T21:34:53Z",
     "headRefName": "test/oracle-edit-settings-checks",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -3877,6 +4015,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3885,6 +4024,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -3897,11 +4037,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T21:20:47Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -3911,6 +4055,7 @@
     "mergedAt": "2026-12-04T21:41:44Z",
     "headRefName": "chore/plugin-icons",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4005,6 +4150,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4017,11 +4163,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-04T21:37:54Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -4031,6 +4181,7 @@
     "mergedAt": "2026-12-05T05:53:53Z",
     "headRefName": "test/oracle-gh-commands",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4216,6 +4367,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "COMMENTED",
@@ -4224,6 +4376,7 @@
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "state": "COMMENTED",
@@ -4232,6 +4385,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4244,9 +4398,34 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-05T03:41:53Z"
+        }
+      ]
+    },
+    "reviewThreads": {
+      "nodes": [
+        {
+          "comments": {
+            "nodes": [
+              {
+                "author": {
+                  "__typename": "Bot",
+                  "login": "pullfrog"
+                },
+                "createdAt": "2026-12-05T03:43:53Z"
+              },
+              {
+                "author": {
+                  "__typename": "User",
+                  "login": "jbabin91"
+                },
+                "createdAt": "2026-12-05T05:34:20Z"
+              }
+            ]
+          }
         }
       ]
     }
@@ -4258,6 +4437,7 @@
     "mergedAt": "2026-12-05T06:24:48Z",
     "headRefName": "fix/gh-language-behind-wrappers",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4352,6 +4532,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4364,11 +4545,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-05T06:14:38Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -4378,6 +4563,7 @@
     "mergedAt": "2026-12-05T17:14:14Z",
     "headRefName": "fix/program-positions",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4563,6 +4749,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4571,6 +4758,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4583,17 +4771,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-05T17:01:23Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-05T17:08:19Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -4603,6 +4796,7 @@
     "mergedAt": "2026-12-05T21:48:15Z",
     "headRefName": "fix/variable-command-refusal",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4697,6 +4891,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4709,17 +4904,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-05T19:07:50Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-06T03:11:35Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -4729,6 +4929,7 @@
     "mergedAt": "2026-12-05T23:27:57Z",
     "headRefName": "test/oracle-gap-baseline",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -4830,6 +5031,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -4842,11 +5044,15 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-05T23:06:29Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -4856,6 +5062,7 @@
     "mergedAt": "2026-12-06T02:24:50Z",
     "headRefName": "test/commit-push-needless-refusal",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -5041,6 +5248,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -5049,6 +5257,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -5061,17 +5270,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-06T01:52:48Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-06T01:58:12Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   },
   {
@@ -5081,6 +5295,7 @@
     "mergedAt": "2026-12-06T02:49:58Z",
     "headRefName": "fix/sweep-mise-trust",
     "author": {
+      "__typename": "User",
       "login": "jbabin91"
     },
     "commits": {
@@ -5259,6 +5474,7 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -5267,6 +5483,7 @@
         },
         {
           "author": {
+            "__typename": "Bot",
             "login": "pullfrog"
           },
           "state": "APPROVED",
@@ -5279,17 +5496,22 @@
       "nodes": [
         {
           "author": {
+            "__typename": "Bot",
             "login": "oakoss"
           },
           "createdAt": "2026-12-06T02:40:10Z"
         },
         {
           "author": {
+            "__typename": "User",
             "login": "jbabin91"
           },
           "createdAt": "2026-12-06T02:45:43Z"
         }
       ]
+    },
+    "reviewThreads": {
+      "nodes": []
     }
   }
 ]
