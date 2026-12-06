@@ -296,6 +296,20 @@ export default defineConfig({
       },
     },
     {
+      // A repository script is a command line: printing is its output.
+      files: ['scripts/**/*.mjs'],
+      rules: {
+        'no-console': 'off',
+      },
+    },
+    {
+      // A repository spec reaches the script it pins in scripts/.
+      files: ['tests/escapes.spec.ts'],
+      rules: {
+        'import/no-relative-parent-imports': 'off',
+      },
+    },
+    {
       // A spec reaches the module it tests in the plugin's hooks/.
       files: ['plugins/*/spec/**/*.ts'],
       rules: {
