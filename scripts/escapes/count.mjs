@@ -98,6 +98,9 @@ export function escapesOf(pr) {
     later: later.length,
     failing: [...new Set(failing)],
     notes,
+    // A re-review repeats a blocking finding still open, so the most any one review
+    // reports; a new one raised after a fix is missed.
+    blocking: Math.max(0, ...notes.map((n) => n.blocking)),
     human,
     revert: /^revert/i.test(pr.title),
   };
@@ -112,7 +115,7 @@ export function ratesOf(prs) {
   const sum = (key, f = () => true) => notes.filter((n) => f(n)).reduce((t, n) => t + n[key], 0);
   const findings = sum('findings');
   const answered = sum('findings', (n) => n.answered);
-  const blocking = sum('blocking');
+  const blocking = work.reduce((t, r) => t + r.blocking, 0);
   return {
     pulls: work.length,
     left: all.length - work.length,

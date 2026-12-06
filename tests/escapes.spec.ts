@@ -154,6 +154,11 @@ describe('the traps the baseline found', () => {
     expect(escapesOf(withThreads).notes[0]).toMatchObject({ blocking: 2, findings: 1 });
     const unbadged = pr({ reviews: { nodes: [review('> [!CAUTION]\n> CI fails at install.')] } });
     expect(escapesOf(unbadged).notes[0]).toMatchObject({ blocking: 1, findings: 0 });
+    const repeated = pr({
+      reviews: { nodes: [review('> [!CAUTION]\n> A gap.'), review('> [!CAUTION]\n> A gap.')] },
+    });
+    expect(escapesOf(repeated).blocking).toBe(1);
+    expect(ratesOf([repeated]).blocking).toBe(1);
     const quoted = pr({
       reviews: { nodes: [review('> ℹ️ One rough edge.\n>\n> [!IMPORTANT]\n> quoted')] },
     });
