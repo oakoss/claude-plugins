@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 0.8.1 (2026-12-06)
+
+### Fixed
+
+The merge skill now grants a merge from your message only when no stop word in it (wait, not yet, hold, don't) is about the merge. review-cycle's act_on no longer refuses a stop word outside the quoted words, so the skill reads "merge 446, actually hold off" itself and asks instead of merging.
+
 ## 0.8.0 (2026-12-03)
 
 ### Added
