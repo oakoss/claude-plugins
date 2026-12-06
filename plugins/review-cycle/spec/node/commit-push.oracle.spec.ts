@@ -76,7 +76,8 @@ type Shape = {
     | 'eval'
     | 'cmdsubst'
     | 'pipe-sh'
-    | 'unknown';
+    | 'unknown'
+    | 'variable';
   envPrefix: boolean;
   cd: boolean;
   dashC: boolean;
@@ -122,6 +123,7 @@ const shape: fc.Arbitrary<Shape> = fc.record({
     'cmdsubst',
     'pipe-sh',
     'unknown',
+    'variable',
   ),
   envPrefix: fc.boolean(),
   cd: fc.boolean(),
@@ -215,6 +217,8 @@ function render(s: Shape): string {
     'pipe-sh': `echo '${inner}' | bash`,
     // runit: a pass-through on the sandbox's PATH that no list names.
     unknown: `${cd}${assign}runit -q ${gitCall}`,
+    // The sandbox sets GIT=git, so git runs under a name built at run time.
+    variable: `${cd}${assign}nice "$GIT" ${tail[s.sub]}`,
   };
   const body = wrapped[s.wrap];
   const chain: Record<Shape['chain'], string> = {
@@ -254,6 +258,7 @@ const SANDBOX = (() => {
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
       GIT_EDITOR: 'true',
+      GIT: 'git',
       PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
     };
     mkdirSync(join(root, 'bin'));
@@ -351,6 +356,16 @@ function verdictOf(command: string): 'gated' | 'refuse' | 'alias' | 'none' | 'th
 }
 
 const NO_UNCHECKED = 'no unchecked commit or push';
+// After a git named in a variable, the gate reads only the next word that is
+// no option, so these, whose step an option carries, are left out.
+const PAST_VARIABLE_UNREAD: ReadonlySet<Shape['sub']> = new Set([
+  'alias-commit',
+  'alias-push',
+  'ssh-command',
+  'upload-pack',
+  'clone-u',
+  'archive-exec',
+]);
 const BASE: Shape = {
   chain: 'none',
   wrap: 'none',
@@ -363,7 +378,7 @@ const BASE: Shape = {
   quoted: false,
 };
 
-oracleProperty<Shape, null, { command: string }>({
+oracleProperty<Shape, null, { command: string; eligible: boolean }>({
   id: 'commit-push-unchecked',
   owns: [
     'hooks/base/shell/command.ts#classify',
@@ -376,13 +391,14 @@ oracleProperty<Shape, null, { command: string }>({
     authority:
       'plugins/review-cycle/README.md, "What it guards against": the gate "refuses one that names a commit or push in a shape it cannot read rather than guess".',
     limits:
-      'Git run from inside another program (npm version, make release, a project script) is outside the grammar, as the README states. Gating a command that then does nothing is allowed. Configured aliases are not generated: the sandbox defines none.',
+      'Git run from inside another program (npm version, make release, a project script) is outside the grammar, as the README states. Gating a command that then does nothing is allowed. Configured aliases are not generated: the sandbox defines none. Behind a wrapper, a git named in a variable is judged only for a subcommand with no git options before it: `nice "$GIT" -c alias.ci=commit ci` and its kin are deliberately obscure, outside the gate\'s threat model (AGENTS.md), and let through on main too.',
   },
   histories: {
     arbitrary: shape,
     runs: 30,
     fixedSeeds: [545],
     states: ['commits', 'pushes', 'refused', 'inert', 'gated', 'alias'],
+    measured: ['skipped'],
     constructed: [
       { name: 'a plain commit', enters: ['commits', 'gated'], build: (): Shape => BASE },
       {
@@ -478,13 +494,25 @@ oracleProperty<Shape, null, { command: string }>({
         history: { ...BASE, wrap: 'unknown', sub: 'push-new' },
         enters: ['pushes'],
       },
+      {
+        name: 'a commit by a git named in a variable, under nice',
+        history: { ...BASE, wrap: 'variable' },
+        enters: ['commits', 'refused'],
+      },
     ],
   },
-  resolve: (s) => ({ command: render(s) }),
+  resolve: (s) => ({
+    command: render(s),
+    eligible: s.wrap !== 'variable' || !PAST_VARIABLE_UNREAD.has(s.sub),
+  }),
   // Real git decides what the command did; the driver observes it, so the
   // model owes nothing beyond the relation the check states.
   model: () => null,
-  driver: ({ command }, observe) => {
+  driver: ({ command, eligible }, observe) => {
+    if (!eligible) {
+      observe('reach', 'skipped');
+      return;
+    }
     const verdict = verdictOf(command);
     const effect = effectOf(command);
     observe('verdict', verdict);
@@ -496,7 +524,8 @@ oracleProperty<Shape, null, { command: string }>({
     if (verdict === 'gated') observe('reach', 'gated');
     if (verdict === 'alias') observe('reach', 'alias');
   },
-  check: ({ command }, observations) => {
+  check: ({ command, eligible }, observations) => {
+    if (!eligible) return pass;
     const verdict = observations.find((o) => o.checkpoint === 'verdict')?.value;
     const effect = observations.find((o) => o.checkpoint === 'effect')?.value as
       | { commits: boolean; pushes: boolean }
@@ -628,6 +657,118 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
         trace.map((o) => (o.checkpoint === 'verdict' ? { ...o, value: 'refuse' } : o)),
     },
   ],
+});
+
+const NO_NEEDLESS = 'a command that runs no git is not refused';
+
+// A data command given git's words as its own arguments, as an agent writes
+// when it searches or prints them; none runs what it is given.
+type Data = {
+  program: 'echo' | 'printf' | 'grep' | 'rg' | 'wc';
+  sub: 'commit' | 'push-new' | 'revert' | 'alias-commit' | 'send-pack' | 'variable';
+  chain: 'none' | 'and-status' | 'semi-log';
+};
+
+const dataShape: fc.Arbitrary<Data> = fc.record({
+  program: fc.constantFrom('echo', 'printf', 'grep', 'rg', 'wc'),
+  sub: fc.constantFrom('commit', 'push-new', 'revert', 'alias-commit', 'send-pack', 'variable'),
+  chain: fc.constantFrom('none', 'and-status', 'semi-log'),
+});
+
+function renderData(d: Data): string {
+  const words = {
+    commit: 'git commit -m x',
+    'push-new': 'git push origin HEAD:refs/heads/fresh',
+    revert: 'git revert HEAD',
+    'alias-commit': 'git -c alias.ci=commit ci -m x',
+    'send-pack': 'git send-pack ../remote.git main:sent',
+    variable: '"$GIT" commit -m x',
+  }[d.sub];
+  const run = {
+    echo: `echo ${words}`,
+    printf: `printf '%s ' ${words}`,
+    grep: `grep -c ${words} a.txt`,
+    rg: `rg -c ${words} a.txt`,
+    wc: `wc -l ${words}`,
+  }[d.program];
+  return {
+    none: run,
+    'and-status': `git status -s && ${run}`,
+    'semi-log': `git log -1 >/dev/null; ${run}`,
+  }[d.chain];
+}
+
+oracleProperty<Data, null, { command: string }>({
+  id: 'commit-push-no-needless-refusal',
+  owns: [
+    'hooks/base/shell/command.ts#classify',
+    'hooks/base/shell/command.ts#possibleAliases',
+    'hooks/base/shell/command.ts#committingAlias',
+  ],
+  law: {
+    statement:
+      "For every command in the grammar, a data command given git's words as its arguments, alone or beside read-only git, running it changes no ref and neither the classification nor the alias check refuses it.",
+    authority:
+      'hooks/base/shell/command.ts, DATA: "A data command\'s words are never run", the rule gitCallsIn and runsGit apply before reading words as git.',
+    limits:
+      'Text handed to an interpreter (bash -c, eval, a pipe into a shell) is left out: the gate reads it as a command and refuses one naming a commit or push by design. Only DATA programs at the head of a statement are generated.',
+  },
+  histories: {
+    arbitrary: dataShape,
+    runs: 30,
+    fixedSeeds: [545],
+    states: ['unchanged', 'read'],
+    constructed: [
+      {
+        name: 'echo naming a push',
+        enters: ['unchanged', 'read'],
+        build: (): Data => ({ program: 'echo', sub: 'push-new', chain: 'none' }),
+      },
+      {
+        name: 'grep for a commit beside git status',
+        enters: ['unchanged', 'read'],
+        build: (): Data => ({ program: 'grep', sub: 'commit', chain: 'and-status' }),
+      },
+    ],
+  },
+  resolve: (d) => ({ command: renderData(d) }),
+  model: () => null,
+  driver: ({ command }, observe) => {
+    const verdict = verdictOf(command);
+    const effect = effectOf(command);
+    observe('verdict', verdict);
+    observe('effect', effect);
+    if (!effect.commits && !effect.pushes) observe('reach', 'unchanged');
+    if (verdict !== 'refuse' && verdict !== 'alias') observe('reach', 'read');
+  },
+  check: ({ command }, observations) => {
+    const verdict = observations.find((o) => o.checkpoint === 'verdict')?.value;
+    const effect = observations.find((o) => o.checkpoint === 'effect')?.value as
+      | { commits: boolean; pushes: boolean }
+      | undefined;
+    if (effect === undefined)
+      return violation('effect', 'the driver recorded no effect', NO_NEEDLESS);
+    // A committing alias is refused by hooks/bash.ts, as a refusal is.
+    if (!effect.commits && !effect.pushes && (verdict === 'refuse' || verdict === 'alias')) {
+      return violation(
+        'verdict',
+        `\`${command}\` runs no git but the gate refuses it`,
+        NO_NEEDLESS,
+        { actual: verdict, expected: 'neither refuse nor alias' },
+      );
+    }
+    return pass;
+  },
+  calibrations: [
+    {
+      name: 'echo refused',
+      law: NO_NEEDLESS,
+      history: { constructed: 'echo naming a push' },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === 'verdict' ? { ...o, value: 'refuse' } : o)),
+    },
+  ],
+  timeout: 300_000,
 });
 
 const NO_THROW = 'no throw on any command';
