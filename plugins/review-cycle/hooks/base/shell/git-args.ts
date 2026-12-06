@@ -260,7 +260,7 @@ export function pushSpec(args: Word[]): PushSpec | Refusal {
 }
 
 const interactive = (flag: string): Refusal => ({
-  refuse: `git commit ${flag}, which stages interactively`,
+  refuse: `git commit ${flag}, which stages interactively. Stage with \`git add <paths>\`, then run \`git commit\` without it`,
 });
 const stageFirst = (flag: string): Refusal => ({
   refuse: `git commit ${flag}. Stage with \`git add\`, then run \`git commit\` alone`,
@@ -355,20 +355,27 @@ export function commitSpec(args: Word[]): CommitSpec | Refusal {
   return 'refuse' in read ? read : spec;
 }
 
+const ADD_ALONE =
+  'Name the paths it stages (`git add src/a.ts src/b.ts`), or run the `git add` as its own command first, then commit';
+
 export function addRefusal(args: Word[]): Refusal | null {
   for (const w of args) {
     if (w.dynamic)
-      return { refuse: 'git add with an argument built from a variable or substitution' };
+      return {
+        refuse: `git add with an argument built from a variable or substitution. ${ADD_ALONE}`,
+      };
     if (w.text.includes('{') && w.pattern)
-      return { refuse: 'git add with a brace expansion; list the paths' };
+      return { refuse: `git add with a brace expansion. ${ADD_ALONE}` };
     if (
       /^(-p|-i|-e|--patch|--interactive|--edit)$/.test(w.text) ||
       /^-[a-zA-Z]*[pie][a-zA-Z]*$/.test(w.text)
     ) {
-      return { refuse: `git add ${w.text}, which stages interactively` };
+      return {
+        refuse: `git add ${w.text}, which stages interactively. Name the paths to stage instead (\`git add src/a.ts\`)`,
+      };
     }
     if (w.text.startsWith('--pathspec-from-file'))
-      return { refuse: 'git add --pathspec-from-file' };
+      return { refuse: `git add --pathspec-from-file. ${ADD_ALONE}` };
   }
   return null;
 }

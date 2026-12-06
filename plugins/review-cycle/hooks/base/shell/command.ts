@@ -219,6 +219,11 @@ type Refusal = { reason: string; remedy: string };
 
 const LITERAL_NAME =
   'Write the program by its name or path (`git push`, not `$GIT push`), so the gate can read what it runs.';
+const WRITE_ARGS =
+  'Write the arguments out (`gh pr merge 12 --squash`, not `gh pr merge "$PR" --squash`).';
+const TILDE = 'The gate reads `~` and variables as built at run time, so spell the path from `/`.';
+
+type GitRefusal = { refuse: string; remedy: string };
 
 export const basename = programName;
 
@@ -226,7 +231,7 @@ export const basename = programName;
 // options that point git at a different repository are refused. A `-C` built
 // at run time is allowed only for a subcommand that neither commits nor could
 // be an alias, which git would look up in that directory.
-function gitCall(words: Word[], first: string | null): GitCall | { refuse: string } | null {
+function gitCall(words: Word[], first: string | null): GitCall | GitRefusal | null {
   const config: string[] = [];
   const dirs: string[] = [];
   if (first !== null) return { config, dirs, sub: first, args: words.slice(1) };
@@ -236,12 +241,16 @@ function gitCall(words: Word[], first: string | null): GitCall | { refuse: strin
     if (w.dynamic)
       return {
         refuse: 'git run with an option or subcommand built from a variable or substitution',
+        remedy: 'Write git’s options and subcommand out (`git push`, not `git $OPTS push`).',
       };
     const t = w.text;
     if (t === '-C' || t === '-c') {
       const v = words[i + 1];
       if (!v || (v.dynamic && t === '-c'))
-        return { refuse: `git ${t} with a value built from a variable or substitution` };
+        return {
+          refuse: `git ${t} with a value built from a variable or substitution`,
+          remedy: `Write the value out (\`git ${t === '-C' ? '-C /path/to/repo' : '-c key=value'} …\`).`,
+        };
       dynamicDir ||= v.dynamic;
       if (t === '-C') dirs.push(v.text);
       else config.push('-c', v.text);
@@ -252,17 +261,26 @@ function gitCall(words: Word[], first: string | null): GitCall | { refuse: strin
     } else if (
       /^--(git-dir|work-tree|namespace|bare|config-env|exec-path|super-prefix)(=|$)/.test(t)
     ) {
-      return { refuse: `git ${t.split('=')[0]}, which points git at another repository` };
+      return {
+        refuse: `git ${t.split('=')[0]}, which points git at another repository`,
+        remedy: 'Run git in that repository with `git -C <path>` instead.',
+      };
     } else if (GIT_VALUE_OPTIONS.has(t)) {
       i += 2;
     } else if (t.startsWith('-')) {
       i++;
     } else if (w.pattern) {
-      return { refuse: `git ${t}, a subcommand the shell would expand` };
+      return {
+        refuse: `git ${t}, a subcommand the shell would expand`,
+        remedy: 'Write the subcommand out.',
+      };
     } else {
       const args = words.slice(i + 1);
       if (dynamicDir && !reads(t, args) && !NEUTRAL.has(t))
-        return { refuse: 'git -C with a directory built from a variable or substitution' };
+        return {
+          refuse: 'git -C with a directory built from a variable or substitution',
+          remedy: `Write the directory out as a path, \`git -C /path/to/repo …\`. ${TILDE}`,
+        };
       return { config, dirs, sub: t, args };
     }
   }
@@ -283,7 +301,12 @@ function kindOf(st: Statement): Kind {
       const value = first.text.slice(name.length + 1);
       const program = GIT_PROGRAM_ENV.test(name) && !first.dynamic && /^[\w.-]+$/.test(value);
       if (name.startsWith('GIT_') && !ALLOWED_GIT_ENV.test(name) && !program) {
-        return { kind: 'refuse', reason: `${name}, which changes what git commits` };
+        return {
+          kind: 'refuse',
+          reason: `${name}, which changes what git commits or where it pushes`,
+          remedy:
+            'Run git without it: name another repository with `git -C <path>`, and set one command’s configuration with `git -c <key>=<value>`.',
+        };
       }
       assigned = true;
     } else if (!first.dynamic && KEYWORDS.has(first.text)) {
@@ -328,7 +351,7 @@ function kindOf(st: Statement): Kind {
   if (name !== 'git' && plumbing === null) return { kind: 'other', head: name, words };
   const g = gitCall(words, plumbing);
   if (g === null) return { kind: 'other', head: name, words };
-  if ('refuse' in g) return { kind: 'refuse', reason: g.refuse, always: true };
+  if ('refuse' in g) return { kind: 'refuse', reason: g.refuse, always: true, remedy: g.remedy };
   return { kind: 'git', git: g, via };
 }
 
@@ -414,9 +437,9 @@ export function every<T = string>(
 // The git calls a command's words make after the first, as `arch -arm64 git
 // push` or `flock /tmp/l git commit` would run them. A data command's words
 // are never run.
-function gitCallsIn(words: Word[]): (GitCall | { refuse: string })[] {
+function gitCallsIn(words: Word[]): (GitCall | GitRefusal)[] {
   if (DATA.has(basename(words[0]?.text ?? ''))) return [];
-  const calls: (GitCall | { refuse: string })[] = [];
+  const calls: (GitCall | GitRefusal)[] = [];
   for (const [i, w] of words.entries()) {
     if (i === 0 || w.dynamic) continue;
     const name = basename(w.text);
@@ -483,7 +506,7 @@ function runsCode(
   mentions: boolean,
   piped: boolean,
   aliases: ShellAliases,
-): string | null {
+): string | Refusal | null {
   if (DATA.has(basename(words[0]?.text ?? ''))) return null;
   for (const [i, w] of words.entries()) {
     if (w.dynamic) continue;
@@ -499,7 +522,11 @@ function runsCode(
       // An interpreter after it runs its input as code.
       const code = words.slice(i + 1).some((x) => !x.dynamic && interprets(basename(x.text)));
       if ((code ? piped : mentions) && !DATA.has(basename(target?.text ?? ''))) {
-        return '`xargs` given a git commit or push to run';
+        return {
+          reason: '`xargs` running a command built from its input, beside a git commit or push',
+          remedy:
+            'Run the `xargs` step as its own command first; if it commits or pushes itself, write each git command out instead (`cd /path/to/repo && git push`).',
+        };
       }
       continue;
     }
@@ -575,17 +602,29 @@ function hidden(
     }
     if (k.kind === 'git') {
       const sub = k.git.sub;
-      if (REFUSED.has(sub)) return `git ${sub}, which writes commits the gate cannot judge`;
+      if (REFUSED.has(sub)) {
+        return {
+          reason: `git ${sub}, which writes commits the gate cannot judge`,
+          remedy: USER_RUNS,
+        };
+      }
       if (
         sub === 'config' &&
         !readsConfig(k.git.args) &&
         k.git.args.some((w) => /^alias\./i.test(w.text)) &&
         statements.length > 1
       ) {
-        return 'a git alias defined alongside other commands, which the gate reads only beforehand';
+        return {
+          reason:
+            'a git alias defined alongside other commands, which the gate reads only beforehand',
+          remedy: 'Run the `git config` as its own command first, then the command that uses it.',
+        };
       }
       if (sub === 'subtree' && k.git.args.some((w) => /^(push|add|merge|pull)$/.test(w.text))) {
-        return 'git subtree, which commits or pushes where the gate cannot judge it';
+        return {
+          reason: 'git subtree, which commits or pushes where the gate cannot judge it',
+          remedy: USER_RUNS,
+        };
       }
       // Of a pull's words, only `--upload-pack` runs a program and its heredoc
       // is data; a merge's run none, so a branch or message naming `git push` is data.
@@ -600,8 +639,14 @@ function hidden(
         return null;
       }
       const judged = sub === 'pull' ? heredoc : sub === 'merge' ? '' : own;
-      if (!READ_ONLY.has(sub) && (MENTION.test(judged) || runsWrite(ran))) {
+      if (!READ_ONLY.has(sub) && runsWrite(ran)) {
         return `git ${sub} running a git command that commits or pushes`;
+      }
+      if (!READ_ONLY.has(sub) && MENTION.test(judged)) {
+        return {
+          reason: `git ${sub} with words that name a git commit or push, which the gate reads as one it may run`,
+          remedy: `If they are a message or a name, word them without \`git <command>\`; if git runs them, run that command as its own step.`,
+        };
       }
       return null;
     }
@@ -652,7 +697,8 @@ type Gated = {
 export type Classification = { kind: 'none' } | { kind: 'refuse'; reason: string } | Gated;
 
 const SHAPE =
-  'Run the commit as its own command, optionally after `git add …` and read-only git commands, joined with && (for example `git add -A && git commit -m …`).';
+  'Run the commit or push as its own command, optionally after a first `cd <path>`, `git add …` and read-only git commands, joined with && (for example `git add -A && git commit -m …`, or `git push`).';
+const USER_RUNS = 'Give the user the command to run themselves.';
 
 function joinDir(base: string, dirs: string[]): string {
   let d = base;
@@ -829,7 +875,10 @@ function judge(command: string, aliases: ShellAliases): Classification {
       aliasMentionsGit(w, aliases, tokens.slice(i + 1).join(' ')),
     );
     return MENTION.test(flat) || /\bgit\b/.test(flat) || /\bgit\b/.test(parsed.text) || aliased
-      ? { kind: 'refuse', reason: `the command could not be read (${parsed.error})` }
+      ? {
+          kind: 'refuse',
+          reason: `the command could not be read (${parsed.error}). Write it so the shell can: close every quote, bracket and heredoc`,
+        }
       : { kind: 'none' };
   }
   const sts = parsed.statements;
@@ -871,11 +920,17 @@ function judge(command: string, aliases: ShellAliases): Classification {
     if (k.kind === 'refuse') return { kind: 'refuse', reason: `${k.reason}. ${k.remedy ?? SHAPE}` };
     if (k.kind === 'assign') continue;
     if (k.kind === 'cd') {
-      if (i !== 0) return { kind: 'refuse', reason: `a cd after the first command. ${SHAPE}` };
+      if (i !== 0) {
+        return {
+          kind: 'refuse',
+          reason:
+            'a cd after the first command. Use one cd, first, to the directory the git commands run in (`cd /path/to/repo/sub && git push`)',
+        };
+      }
       if (k.dir === null) {
         return {
           kind: 'refuse',
-          reason: `a cd whose directory is not a literal path, before a commit or push. ${SHAPE}`,
+          reason: `a cd whose directory is not a literal path, before a commit or push. Write the directory out as a path, \`cd /path/to/repo\`. ${TILDE}`,
         };
       }
       base = k.dir;
@@ -903,7 +958,11 @@ function judge(command: string, aliases: ShellAliases): Classification {
       };
     }
     if (dir !== null && d !== dir)
-      return { kind: 'refuse', reason: `git commands in different directories. ${SHAPE}` };
+      return {
+        kind: 'refuse',
+        reason:
+          'git commands in different directories. Run them all in one: a first `cd <path>`, or the same `git -C <path>` on each',
+      };
     dir = d;
     if (g.sub === 'add') {
       if (commit || history || push)
@@ -917,10 +976,12 @@ function judge(command: string, aliases: ShellAliases): Classification {
         };
       }
       const refused = addRefusal(g.args);
-      if (refused !== null) return { kind: 'refuse', reason: `${refused.refuse}. ${SHAPE}` };
+      if (refused !== null) return { kind: 'refuse', reason: refused.refuse };
       added = true;
     } else if (g.sub === 'push') {
-      if (push) return { kind: 'refuse', reason: `more than one push. ${SHAPE}` };
+      if (push) {
+        return { kind: 'refuse', reason: 'more than one push. Run each push as its own command' };
+      }
       const spec = pushSpec(g.args);
       if ('refuse' in spec) return { kind: 'refuse', reason: spec.refuse };
       push = {
@@ -930,10 +991,16 @@ function judge(command: string, aliases: ShellAliases): Classification {
         after: retargeted ?? history ?? commit?.finishes ?? null,
       };
     } else {
+      if (g.sub !== 'commit' && !HISTORY.has(g.sub)) {
+        return {
+          kind: 'refuse',
+          reason: `git ${g.sub} ${alongside}. Run \`git ${g.sub}\` as its own command`,
+        };
+      }
       if (commit || history || push)
         return {
           kind: 'refuse',
-          reason: `more than one command that commits, or one after a push. ${SHAPE}`,
+          reason: `more than one command that commits, or one after a push. Run each as its own command`,
         };
       if (g.sub === 'commit') {
         if (movedIndex !== null) {
@@ -949,7 +1016,10 @@ function judge(command: string, aliases: ShellAliases): Classification {
         const finishes =
           isFinishes(g.sub) && g.args.some((w) => w.text === '--continue') ? g.sub : null;
         if (added && finishes === null)
-          return { kind: 'refuse', reason: `git add before git ${g.sub}. ${SHAPE}` };
+          return {
+            kind: 'refuse',
+            reason: `git add before git ${g.sub}. Run the \`git add\` as its own command first, then git ${g.sub}`,
+          };
         if (g.sub === 'rebase' && g.args.some(execs)) {
           return {
             kind: 'refuse',
@@ -966,8 +1036,6 @@ function judge(command: string, aliases: ShellAliases): Classification {
         } else {
           commit = { all: false, amend: false, dryRun: false, config: g.config, finishes };
         }
-      } else {
-        return { kind: 'refuse', reason: `git ${g.sub} ${alongside}. ${SHAPE}` };
       }
     }
   }
@@ -1391,6 +1459,7 @@ function stackAt(words: Word[], from: number, context: GhContext, fed: boolean):
       return {
         kind: 'unread',
         why: `the arguments of \`gh stack ${v}\` are built at run time or come from its input`,
+        remedy: WRITE_ARGS,
       };
     }
     const step = v as 'push' | 'sync' | 'submit' | 'link';
@@ -1441,6 +1510,7 @@ function stackAt(words: Word[], from: number, context: GhContext, fed: boolean):
       return {
         kind: 'unread',
         why: 'the arguments of `gh stack merge` are built at run time or come from its input',
+        remedy: WRITE_ARGS,
       };
     }
     // gh-stack has no `--repo`: it merges where gh finds the repository.
@@ -1458,7 +1528,11 @@ function stackAt(words: Word[], from: number, context: GhContext, fed: boolean):
     }
     return { kind: 'stack-merge', target: Number(target.text) };
   }
-  return { kind: 'unread', why: `\`gh stack ${v}\` is not a gh-stack command the gate reads` };
+  return {
+    kind: 'unread',
+    why: `\`gh stack ${v}\` is not a gh-stack command the gate reads`,
+    remedy: '`gh stack --help` lists its commands; check the spelling.',
+  };
 }
 
 // Whether the command runs `gh stack rebase` or `gh stack sync`, which rewrite
@@ -1547,6 +1621,7 @@ function ghAt(
   const unreadArgs = {
     kind: 'unread',
     why: `the arguments of \`gh pr ${verb}\` are built at run time or come from its input`,
+    remedy: WRITE_ARGS,
   } as const;
   if (group === 'pr') {
     if (verb === 'create' || verb === 'new' || verb === 'revert') return { kind: 'pr' };
