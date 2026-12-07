@@ -41,6 +41,12 @@ test('within a window, gate messages before its first turn answer a turn outside
     Date.parse('2026-12-01'),
   );
   expect([s.turns, s.refused, Object.values(s.refusal)]).toEqual([1, 1, [1]]);
+  const untrimmed = sessionOf(
+    [turn('earlier', '2026-11-01T00:00:00Z'), refusal('review-cycle: one')],
+    Date.parse('2026-12-01'),
+    false,
+  );
+  expect(Object.values(untrimmed.refusal)).toEqual([1]);
   const inside = sessionOf(
     [turn('<task-notification>\n<task-id>a1</task-id>'), refusal('review-cycle: three')],
     Date.parse('2026-12-01'),

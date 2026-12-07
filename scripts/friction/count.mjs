@@ -54,7 +54,7 @@ const isTurn = (entry) => {
 
 // The counts for one session's entries, those before `since` left out:
 // `refused` counts the turns that met at least one refusal.
-export function sessionOf(entries, since = 0) {
+export function sessionOf(entries, since = 0, trim = true) {
   const s = { turns: 0, refused: 0, refusal: {}, note: {}, notice: {} };
   let marked = false;
   let cut = false;
@@ -69,8 +69,8 @@ export function sessionOf(entries, since = 0) {
     }
     const m = gateMessage(entry);
     // In a session the window cut into, what came before its first turn
-    // answers a turn outside it.
-    if (!m || (cut && s.turns === 0)) continue;
+    // answers a turn outside it; `trim` false counts it, where no rate is read.
+    if (!m || (trim && cut && s.turns === 0)) continue;
     s[m.kind][classOf(m.text)] = (s[m.kind][classOf(m.text)] ?? 0) + 1;
     if (m.kind === 'refusal' && !marked && s.turns > 0) {
       s.refused++;

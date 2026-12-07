@@ -54,13 +54,14 @@ const parsed = (line) => {
     return null;
   }
 };
-const read = (path) =>
+const read = (path, trim = true) =>
   sessionOf(
     readFileSync(path, 'utf8')
       .split('\n')
       .map((line) => parsed(line))
       .filter((e) => e !== null),
     since,
+    trim,
   );
 // A session's subagents, such as review legs, write their own transcripts
 // beside it: they meet the gate too, but no user turn of their own.
@@ -80,7 +81,7 @@ const {
   refusedTurns: _r,
   ...sub
 } = frictionOf(
-  subagentFiles.map((f) => read(f)),
+  subagentFiles.map((f) => read(f, false)),
   true,
 );
 
