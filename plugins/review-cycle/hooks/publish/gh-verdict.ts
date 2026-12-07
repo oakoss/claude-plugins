@@ -246,10 +246,12 @@ async function deleteTail(
   { name, repo }: { name: string; repo: string | null },
   shown: string,
 ): Promise<string> {
-  const home = repo === null ? null : await homeOf(lookups);
-  const here = repo === null || home?.repo === repo.toLowerCase().split('/').slice(-2).join('/');
-  return here
-    ? `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`
+  const ask = `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`;
+  if (repo === null) return ask;
+  const home = await homeOf(lookups);
+  if (home === null) return `The gate could not read which repository this is. ${UNREAD}`;
+  return home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
+    ? ask
     : `It deletes \`${name}\` in \`${repo}\`, which a delete question names only on \`origin\`: give the user the command to run themselves.`;
 }
 
@@ -639,7 +641,7 @@ export async function judgeGh(
         const c = await coveredAsks(lookups, ref, [], needed);
         const then = c === null || 'note' in c ? null : refusedTail(c, shown, outcome.always);
         const del =
-          'asks' in ref && ref.branch?.deletes
+          then === null && 'asks' in ref && ref.branch?.deletes
             ? await deleteTail(lookups, ref.branch, shown)
             : null;
         return refuse('push', outcome.always, null, then ?? del);

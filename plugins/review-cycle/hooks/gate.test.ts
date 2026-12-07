@@ -2887,6 +2887,16 @@ describe('the stop-before setting', () => {
     );
     expect(denied(other, '"step":"delete"')).toBe(false);
   });
+  test('a branch delete whose repository cannot be read says so', async ($, on) => {
+    const gh = github('fix/x');
+    const git = (a: string) =>
+      a.startsWith('gh repo view') && a.includes('.url') ? { exitCode: 1, stderr: 'boom' } : gh(a);
+    fakeWorld(on, { settings: { local: stops('never stop') }, git });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old');
+    expect(denied(r, 'could not read which repository this is')).toBe(true);
+    expect(denied(r, 'names only on `origin`')).toBe(false);
+  });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'fix the parser');
