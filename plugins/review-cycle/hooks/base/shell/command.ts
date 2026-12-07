@@ -1306,6 +1306,20 @@ function hiddenTarget(rest: Word[]): { why: string; remedy: string } | null {
 }
 
 const REVIEW_VALUE = new Set(['-b', '--body', '-F', '--body-file', '-R', '--repo']);
+const CLOSE_VALUE = new Set(['-c', '--comment', '-R', '--repo']);
+
+// Whether `gh pr close` deletes the branch, reading its words as gh does: the
+// word after a value option is its value, and `--` ends the options. Only a
+// literal flag counts, as for `gh release delete --cleanup-tag`.
+function closeDeletes(words: Word[]): boolean {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    if (word.text === '--') return false;
+    if (CLOSE_VALUE.has(word.text)) i++;
+    else if (flagSet([word], 'delete-branch', 'd', 'cR')) return true;
+  }
+  return false;
+}
 
 // `gh pr comment` or `gh issue comment`: `--delete-last` takes back the
 // comment rather than writing one.
@@ -1650,6 +1664,16 @@ function ghAt(
       return { kind: approves ? 'approve' : 'comment', lookup };
     }
     if (verb === 'comment') return commentOf(rest, seen.repo, context);
+    // `--delete-branch` deletes the pull request's branch on GitHub too.
+    if (verb === 'close') {
+      if (!closeDeletes([...before, ...rest])) return null;
+      const gone = asking("it deletes the pull request's branch", false, {
+        unknown: true,
+        remedy:
+          'Close it without `--delete-branch`, then delete the branch with `git push origin --delete <branch>`, which asks the user by name.',
+      });
+      return { kind: 'push', ref: gone };
+    }
     // `--undo` turns it back into a draft, which asks nobody to review it.
     if (verb === 'ready') {
       // A value built at run time may be `false`, which marks it ready.

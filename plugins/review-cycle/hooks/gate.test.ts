@@ -1791,6 +1791,15 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'git fetch && git push');
     expect(denied(r, '`git fetch` runs before it in the same command')).toBe(true);
   });
+  test('a close that deletes its branch asks at any setting, and a plain close runs', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh pr close 5 -c superseded --delete-branch');
+    expect(denied(r, "it deletes the pull request's branch, which no answer lets run")).toBe(true);
+    expect(denied(r, 'has not asked')).toBe(false);
+    expect(denied(r, 'then delete the branch with `git push origin --delete <branch>`')).toBe(true);
+    expect(ran(await bash($, 'gh pr close 5 -c superseded'))).toBe(true);
+  });
   test('a remote branch delete asks, and a grant to delete it runs it', async ($, on) => {
     const git = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
     fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));

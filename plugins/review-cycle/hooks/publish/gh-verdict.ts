@@ -618,6 +618,12 @@ export async function judgeGh(
         }
         // Asked as the push asks once covered, so a yes is not refused again.
         const c = await coveredAsks(lookups, ref, [], needed);
+        // No grant runs it, so the user's asking is not what it lacks.
+        if (c !== null && 'change' in c) {
+          return {
+            deny: `${c.change.why}, which no answer lets run as written, so nothing ran. ${c.change.fix}`,
+          };
+        }
         const then = c === null || 'note' in c ? null : refusedTail(c, shown, outcome.always);
         return refuse('push', outcome.always, null, then);
       }
