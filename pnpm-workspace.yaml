@@ -2,7 +2,6 @@ packages:
   - "plugins/*"
 
 allowBuilds:
-  '@oakoss/oakum': true
   lefthook: true
 
 # 1440 is pnpm's default since v11, so this restates the 24-hour window rather

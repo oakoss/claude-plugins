@@ -192,8 +192,8 @@ importers:
         specifier: ^21.3.0
         version: 21.3.0
       '@oakoss/oakum':
-        specifier: 0.12.1
-        version: 0.12.1
+        specifier: 0.18.0
+        version: 0.18.0
       '@tanstack/oracles':
         specifier: 0.0.1
         version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2(vite@8.4.0(jiti@2.7.0)))
@@ -355,9 +355,39 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@oakoss/oakum@0.12.1':
-    resolution: {integrity: sha512-6KdieV0j4x4KozEJ8w7hZD7aQ7AuZrcH3nbUog7AqS/GpsPR1nxM1V/+5PSTZWR+FU98XtOvYFY8fjvVwZTw/Q==}
-    engines: {node: '>=14.14', npm: '>=6'}
+  '@oakoss/oakum-darwin-arm64@0.18.0':
+    resolution: {integrity: sha512-vDwdbNfqu/xBSPbX02G+JHVEFhrT2RmpHvf+eXDw7w6BEulGFGv1z/ujC8lNqnupcSr/sesWJYAN2jKjAJaS9Q==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@oakoss/oakum-darwin-x64@0.18.0':
+    resolution: {integrity: sha512-o/tbqjXzEsvSwgwQFyTGhEKBxsubyj/GveqfxeKviYcRPKnYBP/cKFsUPaCLjQ1s2n8gaHjS+JbUNJx4b8BqMw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@oakoss/oakum-linux-arm64@0.18.0':
+    resolution: {integrity: sha512-phhlz6KcLZDtfIWLwp3GpmpPAjJuUXWUlEjoBVf7GfNy78fPCeQNQ/UloppmQ3CqXULVx1CF0QhNq0cUnob4BA==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@oakoss/oakum-linux-x64@0.18.0':
+    resolution: {integrity: sha512-0PxZkwH0VPgxcVZ3ivvnSLPmIxG/Sfz9+QwKst3vCP3EQr60axSYO0kl4QUNImwViYWBN5TkmwooEpbgP2Lh2g==}
+    cpu: [x64]
+    os: [linux]
+
+  '@oakoss/oakum-win32-arm64@0.18.0':
+    resolution: {integrity: sha512-z9W8jphWkMbSQ0UO/nvgQSolLycwnNj9Y7vOSldYAd7L2E0x6q4iI7EGu2QWMKo6ekhtiPySvESeOMsKhUrIxQ==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@oakoss/oakum-win32-x64@0.18.0':
+    resolution: {integrity: sha512-6Pz6LFnVxVfARV0qPDbModPBVVra/UvQsdynb/ha/cNFRf97cXAf9cUHLzX13BhMIAW1q5mPhqxZyjuCkwLThg==}
+    cpu: [x64]
+    os: [win32]
+
+  '@oakoss/oakum@0.18.0':
+    resolution: {integrity: sha512-IHN41meXhzUt3FxyiQs5VRISSzHdNkIolRpSawGvUYW3qWwcWfYV9gL3mZ1lzt37PYjWwhBlVqwfdSmBVSyDaQ==}
+    engines: {node: '>=14.14'}
     hasBin: true
 
   '@oxc-project/types@0.160.0':
@@ -2007,9 +2037,32 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@oakoss/oakum@0.12.1':
-    dependencies:
-      detect-libc: 2.1.2
+  '@oakoss/oakum-darwin-arm64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum-darwin-x64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum-linux-arm64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum-linux-x64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum-win32-arm64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum-win32-x64@0.18.0':
+    optional: true
+
+  '@oakoss/oakum@0.18.0':
+    optionalDependencies:
+      '@oakoss/oakum-darwin-arm64': 0.18.0
+      '@oakoss/oakum-darwin-x64': 0.18.0
+      '@oakoss/oakum-linux-arm64': 0.18.0
+      '@oakoss/oakum-linux-x64': 0.18.0
+      '@oakoss/oakum-win32-arm64': 0.18.0
+      '@oakoss/oakum-win32-x64': 0.18.0
 
   '@oxc-project/types@0.160.0': {}
 
