@@ -503,6 +503,25 @@ describe('parsePull', () => {
     expect(queryOf(pullArgs('github.com', 'o/r', 1))).toContain('submittedAt state url body');
   });
 
+  test('reads a review only in a state GitHub gives one, not a key every object inherits', () => {
+    const states = ['APPROVED', 'toString', 'constructor', '__proto__', 'hasOwnProperty'];
+    const body = JSON.parse(
+      prOutput([], {
+        comments: { nodes: [] },
+        reviews: {
+          nodes: states.map((state, i) => ({
+            author: { login: 'alice' },
+            submittedAt: `2026-10-03T21:1${i}:00Z`,
+            state,
+            url: `r/${i}`,
+          })),
+        },
+      }),
+    );
+    body.data.viewer = { login: 'me' };
+    expect(parsePull(JSON.stringify(body)).activity?.map((a) => a.did)).toEqual(['approved']);
+  });
+
   test('reads the newest comment or review in the window, the viewer’s included', () => {
     const body = JSON.parse(
       prOutput([], {
@@ -603,6 +622,8 @@ describe('parseStack', () => {
     '[{"base":{"ref":"main"}}]',
     '[{"number":236,"base":{"ref":"main"},"pull_requests":[{"number":234},{"number":"x"}]}]',
     '[{"number":236,"base":{"ref":"main"},"pull_requests":[{}]}]',
+    '[{"number":236,"base":{"ref":"main"},"pull_requests":{"0":{"number":234}}}]',
+    '[{"number":236,"base":{"ref":"main"},"pull_requests":"234"}]',
   ])('%s is no answer: a place it gives would be wrong', (stdout) => {
     expect(() => parseStack(stdout)).toThrow(
       'gh printed a stack without its number, trunk or layers',
@@ -851,6 +872,26 @@ describe('parseQuota', () => {
     expect(
       parseQuota(JSON.stringify({ data: { rateLimit: { remaining: 5, limit: 0 } } })),
     ).toBeNull();
+  });
+
+  test('is null when a count is not one', () => {
+    const resetAt = '2026-10-08T21:00:00Z';
+    // As gh prints them: JSON.parse reads 1e400 as Infinity.
+    for (const [remaining, limit] of [
+      ['-5', '5000'],
+      ['5', '1e400'],
+      ['1.5', '5000'],
+      ['5', '50.5'],
+    ]) {
+      expect(
+        parseQuota(
+          `{"data":{"rateLimit":{"remaining":${remaining},"limit":${limit},"resetAt":"${resetAt}"}}}`,
+        ),
+      ).toBeNull();
+    }
+    expect(
+      parseQuota(JSON.stringify({ data: { rateLimit: { remaining: 0, limit: 5000, resetAt } } })),
+    ).toEqual({ remaining: 0, limit: 5000, resetAt });
   });
 });
 
