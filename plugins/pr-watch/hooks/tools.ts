@@ -1,5 +1,5 @@
 import type { Watch } from '../types';
-import { at } from './github';
+import { at, str } from './read';
 import { isDraftPassed, isSettled, lineOf, untilText, verdictOf } from './watch';
 
 const TOOL_COLUMNS = 80;
@@ -32,7 +32,7 @@ export function toolInputOf(e: unknown): ToolInput | string {
   }
   return {
     pull: pull.trim(),
-    repo: typeof repo === 'string' && repo !== '' ? repo : null,
+    repo: str(repo),
     wake: wake === true,
   };
 }

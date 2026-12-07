@@ -11,6 +11,7 @@ import type {
   Stack,
   Workflow,
 } from '../types';
+import { at, id, isTime, list, str } from './read';
 
 // Whether a check is required is asked only of the head commit: the base
 // branch's runs after a merge gate nothing.
@@ -193,35 +194,6 @@ function statusOf(status: unknown): RunStatus {
   return 'queued';
 }
 
-function str(value: unknown): string | null {
-  return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function id(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
-}
-
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
-// Date.parse alone accepts almost any string, "1" included.
-function isTime(value: unknown): value is string {
-  return typeof value === 'string' && ISO_TIME.test(value) && Number.isFinite(Date.parse(value));
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-// What a value holds down a path; undefined where a step is no object.
-export function at(value: unknown, ...path: (string | number)[]): unknown {
-  let here = value;
-  for (const key of path) {
-    if (typeof here !== 'object' || here === null) return undefined;
-    here = Reflect.get(here, key);
-  }
-  return here;
-}
-
 function parse(stdout: string): unknown {
   try {
     return JSON.parse(stdout);
@@ -230,19 +202,37 @@ function parse(stdout: string): unknown {
   }
 }
 
-function jobOf(j: unknown): Job | null {
-  const name = str(at(j, 'name'));
-  if (name === null) return null;
+// A check run as GraphQL answers it, each field read once; a time that is not
+// one is null.
+type CheckRun = {
+  name: string | null;
+  status: string | null;
+  conclusion: string | null;
+  url: string;
+  isRequired: boolean;
+  startedAt: string | null;
+  completedAt: string | null;
+};
+
+function checkRunOf(node: unknown): CheckRun {
+  const startedAt = at(node, 'startedAt');
+  const completedAt = at(node, 'completedAt');
   return {
-    name,
-    status: statusOf(at(j, 'status')),
-    conclusion: str(at(j, 'conclusion')),
-    url: str(at(j, 'detailsUrl')) ?? '',
-    isRequired: at(j, 'isRequired') === true,
+    name: str(at(node, 'name')),
+    status: str(at(node, 'status')),
+    conclusion: str(at(node, 'conclusion')),
+    url: str(at(node, 'detailsUrl')) ?? '',
+    isRequired: at(node, 'isRequired') === true,
+    startedAt: isTime(startedAt) ? startedAt : null,
+    completedAt: isTime(completedAt) ? completedAt : null,
   };
 }
 
-function workflowOf(s: unknown): Workflow | null {
+function jobOf({ name, status, conclusion, url, isRequired }: CheckRun): Job | null {
+  return name === null ? null : { name, status: statusOf(status), conclusion, url, isRequired };
+}
+
+function workflowOf(s: unknown, runs: readonly CheckRun[]): Workflow | null {
   const run = at(s, 'workflowRun');
   const workflowId = id(at(run, 'workflow', 'databaseId'));
   const name = str(at(run, 'workflow', 'name'));
@@ -250,11 +240,7 @@ function workflowOf(s: unknown): Workflow | null {
   if (workflowId === null || name === null || !isTime(createdAt)) return null;
   const runId = id(at(run, 'databaseId'));
   const attempt = at(run, 'runAttempt');
-  const jobs: Job[] = [];
-  for (const node of list(at(s, 'checkRuns', 'nodes'))) {
-    const j = jobOf(node);
-    if (j) jobs.push(j);
-  }
+  const jobs = runs.flatMap((r) => jobOf(r) ?? []);
   return {
     id: workflowId,
     name,
@@ -288,10 +274,21 @@ const FAILED = new Set([
 export const failed = (conclusion: string | null) => FAILED.has(conclusion ?? '');
 
 // A check run that started before another; one not yet started is the newest.
-function isOlder(a: unknown, b: unknown): boolean {
-  const started = at(a, 'startedAt');
-  const other = at(b, 'startedAt');
-  return isTime(started) && (!isTime(other) || Date.parse(started) < Date.parse(other));
+function isOlder(a: CheckRun, b: CheckRun): boolean {
+  return (
+    a.startedAt !== null &&
+    (b.startedAt === null || Date.parse(a.startedAt) < Date.parse(b.startedAt))
+  );
+}
+
+type Kept = { app: number | null; name: string; run: CheckRun };
+
+// An App check run again keeps its earlier runs; the newest stands for it.
+// Two Apps may name a check alike, so each App's stand apart.
+function keepNewest(kept: Map<string, Kept>, app: number | null, name: string, run: CheckRun) {
+  const key = JSON.stringify([app, name]);
+  const seen = kept.get(key);
+  if (!seen || !isOlder(run, seen.run)) kept.set(key, { app, name, run });
 }
 
 // A concurrency group can cancel a duplicate run started the same second, so
@@ -309,72 +306,50 @@ function checksOf(suites: unknown): Checks {
   const newest = new Map<number, Workflow>();
   let isGated = false;
   let isRequiredPending = false;
-  // An App check run again keeps its earlier runs; the newest stands for it.
-  // Two Apps may name a check alike, so each App's stand apart.
-  const apps = new Map<string, { app: number | null; name: string; run: unknown }>();
+  const apps = new Map<string, Kept>();
   // Those not required, once started: a run with no start time may be queued
   // forever and would hide every later one, so a queued re-run leaves the run
   // it replaces showing until it starts.
-  const optional = new Map<string, { app: number | null; name: string; run: unknown }>();
+  const optional = new Map<string, Kept>();
   for (const s of list(at(suites, 'nodes'))) {
-    const required = list(at(s, 'checkRuns', 'nodes')).filter((j) => at(j, 'isRequired') === true);
+    const runs = list(at(s, 'checkRuns', 'nodes')).map((node) => checkRunOf(node));
+    const required = runs.filter((r) => r.isRequired);
     // A required check from a GitHub App gates the merge too.
     if (required.length > 0) isGated = true;
-    const w = workflowOf(s);
+    const w = workflowOf(s, runs);
     if (!w) {
-      for (const j of list(at(s, 'checkRuns', 'nodes'))) {
-        const name = str(at(j, 'name'));
-        if (at(j, 'isRequired') === true || name === null) continue;
-        const status = at(j, 'status');
-        if (status !== 'IN_PROGRESS' && status !== 'COMPLETED') continue;
-        const app = id(at(s, 'app', 'databaseId'));
-        const key = JSON.stringify([app, name]);
-        const seen = optional.get(key);
-        if (!seen || !isOlder(j, seen.run)) optional.set(key, { app, name, run: j });
+      const app = id(at(s, 'app', 'databaseId'));
+      for (const r of runs) {
+        if (r.isRequired || r.name === null) continue;
+        if (r.status !== 'IN_PROGRESS' && r.status !== 'COMPLETED') continue;
+        keepNewest(optional, app, r.name, r);
       }
-      for (const j of required) {
-        const name = str(at(j, 'name'));
-        const app = id(at(s, 'app', 'databaseId'));
-        if (name === null) {
-          if (at(j, 'status') !== 'COMPLETED') isRequiredPending = true;
+      for (const r of required) {
+        if (r.name === null) {
+          if (r.status !== 'COMPLETED') isRequiredPending = true;
           continue;
         }
-        const key = JSON.stringify([app, name]);
-        const seen = apps.get(key);
-        if (!seen || !isOlder(j, seen.run)) apps.set(key, { app, name, run: j });
+        keepNewest(apps, app, r.name, r);
       }
       continue;
     }
     const seen = newest.get(w.id);
     if (!seen || standsOver(w, seen)) newest.set(w.id, w);
   }
-  if ([...apps.values()].some(({ run }) => at(run, 'status') !== 'COMPLETED')) {
-    isRequiredPending = true;
-  }
+  if ([...apps.values()].some(({ run }) => run.status !== 'COMPLETED')) isRequiredPending = true;
   const failedApps = [...apps.values()].flatMap(({ app, name, run }) =>
-    at(run, 'status') === 'COMPLETED' && !PASSED.has(str(at(run, 'conclusion')) ?? '')
-      ? [
-          {
-            app,
-            name,
-            url: str(at(run, 'detailsUrl')) ?? '',
-            ...(at(run, 'conclusion') === 'STALE' && { stale: true as const }),
-          },
-        ]
+    run.status === 'COMPLETED' && !PASSED.has(run.conclusion ?? '')
+      ? [{ app, name, url: run.url, ...(run.conclusion === 'STALE' && { stale: true as const }) }]
       : [],
   );
   const appRuns = [...optional.values()].flatMap(({ app, name, run }): AppRun[] => {
-    const url = str(at(run, 'detailsUrl')) ?? '';
-    const status = at(run, 'status');
+    const { url, status, startedAt, completedAt, conclusion } = run;
     if (status === 'IN_PROGRESS') return [{ app, name, url, status: 'running' }];
     if (status !== 'COMPLETED') return [];
-    const startedAt = at(run, 'startedAt');
-    const completedAt = at(run, 'completedAt');
     const took =
-      isTime(startedAt) && isTime(completedAt)
+      startedAt !== null && completedAt !== null
         ? Date.parse(completedAt) - Date.parse(startedAt)
         : null;
-    const conclusion = str(at(run, 'conclusion'));
     return [
       {
         app,

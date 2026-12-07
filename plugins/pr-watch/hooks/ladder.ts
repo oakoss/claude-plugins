@@ -4,7 +4,7 @@
 // only its own plugin's files: the local file's value, else the one review-cycle
 // loaded with, made earlier by the project file's.
 
-import { at } from './github';
+import { at } from './read';
 
 const RUNGS = ['push', 'open PR', 'merge', 'release'] as const;
 type Rung = (typeof RUNGS)[number];

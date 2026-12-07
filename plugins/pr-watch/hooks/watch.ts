@@ -11,7 +11,8 @@ import type {
   Watch,
   Workflow,
 } from '../types';
-import { at, failed, PASSED, type Quota } from './github';
+import { failed, PASSED, type Quota } from './github';
+import { at, id } from './read';
 
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
 const PR_URL = new RegExp(
@@ -1021,12 +1022,11 @@ const strings = (xs: unknown): string[] =>
 export function savedFrom(p: unknown): Saved | null {
   const host = at(p, 'host');
   const repo = at(p, 'repo');
-  const number = at(p, 'number');
-  if (typeof host !== 'string' || typeof repo !== 'string') return null;
-  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+  const number = id(at(p, 'number'));
+  if (typeof host !== 'string' || typeof repo !== 'string' || number === null) return null;
   const keys = at(p, 'heard', 'keys');
   const since = at(p, 'heard', 'since');
-  const streak = at(p, 'heard', 'streak');
+  const streak = id(at(p, 'heard', 'streak'));
   const isHeard = Array.isArray(keys) && (since === null || typeof since === 'string');
   return {
     host,
@@ -1038,7 +1038,7 @@ export function savedFrom(p: unknown): Saved | null {
       heard: {
         since,
         keys: strings(keys),
-        ...(typeof streak === 'number' && Number.isSafeInteger(streak) && streak > 0 && { streak }),
+        ...(streak !== null && { streak }),
       },
     }),
   };
