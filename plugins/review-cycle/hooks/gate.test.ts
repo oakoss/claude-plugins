@@ -2872,6 +2872,31 @@ describe('the stop-before setting', () => {
     await asked($, question);
     expect(ran(await bash($, moved))).toBe(true);
   });
+  test('a branch delete through GitHub asks to delete that branch, and a yes runs it', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    const del = 'gh api -X DELETE repos/o/r/git/refs/heads/old';
+    const r = await bash($, del);
+    expect(denied(r, '{"step":"delete","branch":"old"}')).toBe(true);
+    expect(denied(r, '"step":"push"')).toBe(false);
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, del))).toBe(true);
+    const other = await bash($, 'gh api -X DELETE repos/other/r/git/refs/heads/old');
+    expect(denied(other, 'in `other/r`, which a delete question names only on `origin`')).toBe(
+      true,
+    );
+    expect(denied(other, '"step":"delete"')).toBe(false);
+  });
+  test('a branch delete whose repository cannot be read says so', async ($, on) => {
+    const gh = github('fix/x');
+    const git = (a: string) =>
+      a.startsWith('gh repo view') && a.includes('.url') ? { exitCode: 1, stderr: 'boom' } : gh(a);
+    fakeWorld(on, { settings: { local: stops('never stop') }, git });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old');
+    expect(denied(r, 'could not read which repository this is')).toBe(true);
+    expect(denied(r, 'names only on `origin`')).toBe(false);
+  });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
     await say($, 'fix the parser');

@@ -239,6 +239,22 @@ async function homeOf(
   return { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' };
 }
 
+// A delete grant, not a push grant, fits a delete (pushFits), and its question
+// names `origin`, so it is offered only for this repository's branch.
+async function deleteTail(
+  lookups: GhLookups,
+  { name, repo }: { name: string; repo: string | null },
+  shown: string,
+): Promise<string> {
+  const ask = `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`;
+  if (repo === null) return ask;
+  const home = await homeOf(lookups);
+  if (home === null) return `The gate could not read which repository this is. ${UNREAD}`;
+  return home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
+    ? ask
+    : `It deletes \`${name}\` in \`${repo}\`, which a delete question names only on \`origin\`: give the user the command to run themselves.`;
+}
+
 // The pull request a merge reaches in this repository, as GitHub resolves its
 // selector (a number, branch or URL), or why the gate cannot tell and the fix
 // (null: retry, or ask the user).
@@ -624,7 +640,11 @@ export async function judgeGh(
         // Asked as the push asks once covered, so a yes is not refused again.
         const c = await coveredAsks(lookups, ref, [], needed);
         const then = c === null || 'note' in c ? null : refusedTail(c, shown, outcome.always);
-        return refuse('push', outcome.always, null, then);
+        const del =
+          then === null && 'asks' in ref && ref.branch?.deletes
+            ? await deleteTail(lookups, ref.branch, shown)
+            : null;
+        return refuse('push', outcome.always, null, then ?? del);
       }
       case 'merge': {
         if (action.admin) {
