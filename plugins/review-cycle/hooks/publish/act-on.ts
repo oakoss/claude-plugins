@@ -180,7 +180,14 @@ export function refsFor(o: Offer): string[] {
     case 'release': {
       return (o.versions ?? []).map((v) => `refs/tags/${v}`);
     }
-    default: {
+    case 'pr':
+    case 'merge':
+    case 'merge-release':
+    case 'approve':
+    case 'comment':
+    case 'stack':
+    case 'stack-push':
+    case 'stack-submit': {
       return [];
     }
   }

@@ -281,6 +281,7 @@ export default defineConfig({
         'typescript/prefer-string-starts-ends-with': 'error',
         'typescript/require-await': 'error',
         'typescript/restrict-plus-operands': 'error',
+        'typescript/switch-exhaustiveness-check': 'error',
         'typescript/restrict-template-expressions': 'off',
         'typescript/return-await': 'error',
         'typescript/unbound-method': 'error',
