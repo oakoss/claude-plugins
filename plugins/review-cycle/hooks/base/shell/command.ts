@@ -21,6 +21,7 @@ import {
   type CommitSpec,
   type PushSpec,
 } from './git-args';
+import { programAt } from './positions';
 import { programName, runsLanguage, SHELL_RUNNERS, SHELLS, takesCode } from './programs';
 import { FROM_INPUT, PUBLISH_TEXT, publishActionsOf } from './publish';
 import {
@@ -1688,6 +1689,7 @@ function ghAt(
 }
 
 const LEADS = new Set(['!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 
 // As for git, `gh` or a publisher at any word runs unless the first word is a data command:
 // `timeout 60 gh pr create`, `sudo -u bot gh …`. Quoted text is not read, so
@@ -1706,10 +1708,18 @@ function ghActionsOf(st: Statement, alone: boolean): GhAction[] {
   if ((first === 'for' || first === 'select') && st.words[at + 2]?.text === 'in') return [];
   const found: GhAction[] = [];
   const published = publishActionsOf(st.words);
+  // `find` runs a program only after one of its actions: a path before them is
+  // a file it searches (`find ~/.config/gh -name '*.yml'`).
+  const program = programAt(st.words);
+  const runsFrom =
+    program !== null && basename(st.words[program]!.text) === 'find'
+      ? st.words.findIndex((w, i) => i > program && FIND_RUNS.test(w.text))
+      : 0;
   for (const [at, word] of st.words.entries()) {
     const publish = published.get(at);
     if (publish) found.push(publish);
     if (basename(word.text) !== 'gh') continue;
+    if (runsFrom === -1 || at < runsFrom) continue;
     const before = st.words.slice(0, at);
     const fed = before.some((w) => FROM_INPUT.has(basename(w.text)));
     // `env -C dir`, `sudo -D dir`: the merge runs where the lookup does not.
