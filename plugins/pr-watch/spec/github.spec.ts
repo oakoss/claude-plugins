@@ -807,6 +807,9 @@ describe('parseTrunk', () => {
       '2026-11-06T20:03:55Z',
     );
     expect(parsePull(prOutput([backwards])).appRuns?.[0]).toMatchObject({ took: null });
+    // Date.parse reads "2099" as a later time, so only an ISO end gives a length.
+    const unended = reviewer('COMPLETED', 'SUCCESS', '2026-11-06T20:03:55Z', '2099');
+    expect(parsePull(prOutput([unended])).appRuns?.[0]).toMatchObject({ took: null });
   });
   test('asks each check run when it started and ended', () => {
     expect(queryOf(pullArgs('github.com', 'o/r', 1))).toContain('detailsUrl startedAt completedAt');

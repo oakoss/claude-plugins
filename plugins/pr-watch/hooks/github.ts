@@ -204,7 +204,7 @@ function parse(stdout: string): unknown {
 
 // A check run as GraphQL answers it, each field read once; a time that is not
 // one is null.
-type CheckRun = {
+type CheckRun = Readonly<{
   name: string | null;
   status: string | null;
   conclusion: string | null;
@@ -212,7 +212,7 @@ type CheckRun = {
   isRequired: boolean;
   startedAt: string | null;
   completedAt: string | null;
-};
+}>;
 
 function checkRunOf(node: unknown): CheckRun {
   const startedAt = at(node, 'startedAt');
@@ -281,7 +281,7 @@ function isOlder(a: CheckRun, b: CheckRun): boolean {
   );
 }
 
-type Kept = { app: number | null; name: string; run: CheckRun };
+type Kept = Readonly<{ app: number | null; name: string; run: CheckRun }>;
 
 // An App check run again keeps its earlier runs; the newest stands for it.
 // Two Apps may name a check alike, so each App's stand apart.
