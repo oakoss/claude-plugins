@@ -6,6 +6,8 @@ import {
   bash,
   contextOf,
   denied,
+  endTurn,
+  fakeStore,
   fakeWorld,
   github,
   keptRecord,
@@ -141,12 +143,29 @@ describe('an epic mandate', () => {
     await doEpic($);
     expect(w.contexts.join('\n')).not.toContain('not an epic id');
   });
-  test('the Agent SDK starts one, and the agent is told why a step ran', async ($, on) => {
+  test(
+    "the Agent SDK starts one, and the turn's line says why a step ran",
+    { options: { unaskedNotice: true } },
+    async ($, on) => {
+      fakeStore(on);
+      const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
+      await doEpic($, 'cpl-czgp as drafts', 'sdk');
+      const r = await bash($, 'git push origin fix/x');
+      expect(ran(r)).toBe(true);
+      expect(contextOf(r).join('\n')).not.toContain('without asking');
+      await endTurn($);
+      expect((w.logs ?? []).join('\n')).toContain('raised by the user\'s typed "/pr-kit:do-epic"');
+    },
+  );
+  test('a step it lets run is journaled with the mandate as its source', async ($, on) => {
+    fakeStore(on);
     fakeWorld(on, pushing({ git: remoteSide({}) }));
-    await doEpic($, 'cpl-czgp as drafts', 'sdk');
-    const r = await bash($, 'git push origin fix/x');
-    expect(ran(r)).toBe(true);
-    expect(contextOf(r).join('\n')).toContain('raised by the user\'s typed "/pr-kit:do-epic"');
+    await doEpic($);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.unasked).toEqual([
+      expect.objectContaining({ step: 'push', setting: 'merge', source: 'mandate' }),
+    ]);
   });
   test('a prompt no person typed neither starts nor ends it', async ($, on) => {
     fakeWorld(on, pushing({ git: remoteSide({}) }));

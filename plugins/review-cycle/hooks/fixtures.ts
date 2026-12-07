@@ -758,6 +758,12 @@ export function statusOf(r: unknown) {
   return JSON.parse((r as { result: string }).result);
 }
 
+// The steps the journal kept as run unasked, oldest first.
+export async function unaskedSteps($: any): Promise<string[]> {
+  const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+  return (status.unasked as { step: string }[]).map((e) => e.step);
+}
+
 // One model response, its usage as the engine reports it beneath every hook.
 export const answered = (usage: Record<string, number> | null): any =>
   async function* (_$: unknown, e: { turnId: string; index: number }) {

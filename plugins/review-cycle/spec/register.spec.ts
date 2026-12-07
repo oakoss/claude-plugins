@@ -71,6 +71,7 @@ const CALLS = [
   ['tool.call:Write', { tool: 'Write', file_path: SETTINGS, content: ON.replace('true', 'false') }],
 ] as const;
 const edited = () => Promise.resolve({ result: 'edited' });
+const answered = () => Promise.resolve({});
 
 describe('with the gate switched off', () => {
   test('nothing is gated, an edit or write to its own switch included', () => {
@@ -153,18 +154,23 @@ describe('with the gate on', () => {
     };
     const e = { tool: 'Bash', command: 'gh pr create --fill' };
     const runs = Object.assign(() => edited(), { signal: { aborted: false } });
-    const notice = { unaskedNotice: true };
+    const turnEnd = { answer: 'done', reason: 'answer' };
+    // Outside a repository nothing is journaled, so the turn's end names the
+    // step as unkept with the notice on or off; gate.test.ts covers the notice.
+    const unkept =
+      'review-cycle: ran without asking this turn and could not keep the record of: a pull request (not in a git repository, which the record is kept by).';
     // `never stop` is a retired rung (ladder.ts RETIRED).
-    const [never] = load(true, 'never stop', notice).get('tool.call:Bash') ?? [];
-    expect(await never?.($$, e, runs)).toMatchObject({ result: 'edited' });
-    expect(logs).toEqual([
-      'review-cycle: ran a pull request without asking, since the stop-before setting is release (/config).',
-    ]);
-    // Off by default, the notice reaches the agent alone.
-    logs.length = 0;
-    const [quiet] = load(true, 'merge').get('tool.call:Bash') ?? [];
-    expect(await quiet?.($$, e, runs)).toMatchObject({ result: 'edited' });
-    expect(logs).toEqual([]);
+    for (const hooks of [load(true, 'never stop', { unaskedNotice: true }), load(true, 'merge')]) {
+      logs.length = 0;
+      const [bashHook] = hooks.get('tool.call:Bash') ?? [];
+      const told = (await bashHook?.($$, e, runs)) as { result: string; context?: string[] };
+      expect(told.result).toBe('edited');
+      expect(told.context?.join('\n') ?? '').not.toContain('without asking');
+      expect(logs).toEqual([]);
+      const [ended] = hooks.get('turn.complete:') ?? [];
+      await ended?.($$, turnEnd, answered);
+      expect(logs).toEqual([unkept]);
+    }
     const [unset] = load(true).get('tool.call:Bash') ?? [];
     expect(await unset?.($$, e, runs)).toEqual({
       deny: expect.stringContaining('has not asked for a pull request'),
