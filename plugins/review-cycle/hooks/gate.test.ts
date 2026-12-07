@@ -867,7 +867,9 @@ describe('a push the user asked for', () => {
     fakeStore(on);
     const w = fakeWorld(on, pushing({}));
     const status = async () =>
-      JSON.parse(((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result);
+      JSON.parse(
+        ((await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any).result,
+      );
     await review($);
     await review($);
     w.work = { 'a.ts': 'two' };
@@ -891,7 +893,7 @@ describe('a push the user asked for', () => {
     await review($);
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
-    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect([s.rounds, s.roundsSinceCommit]).toEqual([[], 1]);
   });
   test("a push ends the cycle its legs' drops and changes belong to", async ($, on) => {
@@ -969,7 +971,7 @@ describe('a push the user asked for', () => {
     fakeStore(on);
     const w = fakeWorld(on, pushing({}));
     const status = async () => {
-      const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
+      const r = (await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any;
       return JSON.parse(r.result);
     };
     await review($);

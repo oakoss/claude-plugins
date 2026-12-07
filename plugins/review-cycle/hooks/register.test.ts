@@ -29,6 +29,21 @@ describe('the status tool', () => {
     expect(status.error).toBe(null);
     expect(status.snapshot).toMatch(/^[0-9a-f]{64}$/);
   });
+  test('leaves the rollup out unless asked for it', async ($, on) => {
+    fakeWorld(on);
+    const read = async (input: object) =>
+      JSON.parse(
+        ((await $.tool.call({ tool: 'mcp__review-cycle__status', ...input })) as { result: string })
+          .result,
+      );
+    const brief = await read({});
+    expect([brief.rounds, brief.cycles, brief.legSpend]).toEqual([undefined, undefined, undefined]);
+    expect(brief.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
+    const full = await read({ rollup: true });
+    expect(full.legSpend).toEqual([]);
+    expect(full).toHaveProperty('rounds');
+    expect(full).toHaveProperty('cycles');
+  });
   test('reports no grant for a message without one', async ($, on) => {
     fakeWorld(on);
     await say($, 'fix the parser');

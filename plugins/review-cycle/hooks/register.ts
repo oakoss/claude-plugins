@@ -251,7 +251,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'status',
       description:
-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting (mayPush and the others), or by a standing grant act_on gave (consent.standing). `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
+        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting (mayPush and the others), or by a standing grant act_on gave (consent.standing). With rollup: true it adds rounds, cycles and legSpend, which a review does not need: `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -278,6 +278,11 @@ async function onSessionStart(
             type: 'boolean',
             description: 'True when the round was a confirmation pass, which never holds.',
           },
+          rollup: {
+            type: 'boolean',
+            description:
+              'True to add rounds, cycles and legSpend: how past pushes and review cycles went and what reviewer legs spent.',
+          },
         },
       },
     });
@@ -302,9 +307,6 @@ async function onStatus(
     reviews: reviewState.reviews.length,
     droppedReviews: reviewState.dropped.map((d) => d.text),
     cappedReviews: reviewState.capped,
-    legSpend: [...reviewState.legs].flatMap(([agentId, l]) =>
-      l.spend === undefined ? [] : [{ agentId, type: l.type, ...l.spend }],
-    ),
     reviewerChanges: reviewState.reviewerChanges,
     shellAliases: baseState.aliasError ?? baseState.shellAliases.size,
     review: gateStatus('review'),
@@ -351,22 +353,7 @@ async function onStatus(
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
     status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
-    // The newest last: how many rounds each recent push took to converge.
-    // Unreadable, it is null with the reason; the rest of the status still holds.
-    try {
-      const rounds = await within($, readRounds(storeOf($), root.common), 'reading review rounds');
-      status.rounds = rounds.slice(-10);
-    } catch (error) {
-      status.rounds = null;
-      status.roundsError = messageOf(error);
-    }
-    try {
-      const cycles = await within($, readCycles(storeOf($), root.common), 'reading review cycles');
-      status.cycles = rollupOf(cycles);
-    } catch (error) {
-      status.cycles = null;
-      status.cyclesError = messageOf(error);
-    }
+    if (e.rollup === true) await addRollup($, root.common, status);
     if (e.findings !== undefined) {
       status.ownWork = await ownWorkFor($, e.since, e.findings, e.confirmation).catch(
         (error: unknown) => ({ error: messageOf(error) }),
@@ -377,6 +364,28 @@ async function onStatus(
     status.error = error instanceof Error ? error.message : String(error);
   }
   return { result: JSON.stringify(status, null, 2) };
+}
+
+// How past pushes and cycles went and what legs spent, each null with the reason
+// when unreadable, so the rest of the status still holds.
+async function addRollup($: $, common: string, status: Record<string, unknown>): Promise<void> {
+  status.legSpend = [...reviewState.legs].flatMap(([agentId, l]) =>
+    l.spend === undefined ? [] : [{ agentId, type: l.type, ...l.spend }],
+  );
+  try {
+    const rounds = await within($, readRounds(storeOf($), common), 'reading review rounds');
+    status.rounds = rounds.slice(-10);
+  } catch (error) {
+    status.rounds = null;
+    status.roundsError = messageOf(error);
+  }
+  try {
+    const cycles = await within($, readCycles(storeOf($), common), 'reading review cycles');
+    status.cycles = rollupOf(cycles);
+  } catch (error) {
+    status.cycles = null;
+    status.cyclesError = messageOf(error);
+  }
 }
 
 // Which fields each gate enforces, so a reader can tell coverage reported from

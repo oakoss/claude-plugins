@@ -704,7 +704,7 @@ describe("a leg's spend", () => {
     await step($, id);
     await step($);
     await step($, 'not-a-leg');
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([
       {
         agentId: id,
@@ -723,7 +723,7 @@ describe("a leg's spend", () => {
     on('turn.step', answered({ ...USAGE, input_tokens: -5, output_tokens: 1.5 }));
     const id = await legUnderWay($);
     await step($, id);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([]);
   });
 
@@ -733,7 +733,7 @@ describe("a leg's spend", () => {
     const id = await legUnderWay($);
     const answer = await step($, id);
     expect(answer.stopReason).toBe('end_turn');
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([]);
   });
 });
