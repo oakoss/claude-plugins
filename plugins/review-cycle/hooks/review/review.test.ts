@@ -597,7 +597,7 @@ describe('the summary tool', () => {
     expect(r.result).toBe(block);
     expect([...store.keys()].some((k) => k.startsWith('cycles:'))).toBe(true);
     const status = JSON.parse(
-      ((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result,
+      ((await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any).result,
     );
     expect(status.cycles).toMatchObject({
       cycles: 1,
@@ -633,7 +633,7 @@ describe('the summary tool', () => {
     await finishLeg($, id, false);
     const costed = `${FULL}\nCost: iteration 1: 2 min wall-clock, 1 leg`;
     await summarize($, costed);
-    const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(first.cycles.recent.at(-1).cost).toMatchObject({
       minutes: 2,
       legs: 1,
@@ -644,7 +644,7 @@ describe('the summary tool', () => {
     });
     expect(first.legSpend).toEqual([]);
     await summarize($, costed);
-    const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(second.cycles.recent.at(-1).cost).toMatchObject({ minutes: 2, steps: null });
   });
   test('counts a finished leg once when two summaries run together', async ($, on) => {
@@ -656,7 +656,7 @@ describe('the summary tool', () => {
     await step($, id);
     await finishLeg($, id, false);
     await Promise.all([summarize($, FULL), summarize($, FULL)]);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cycles.cost.steps).toBe(1);
   });
   test('counts the Codex tokens codex_log read, once', async ($, on) => {
@@ -664,10 +664,10 @@ describe('the summary tool', () => {
     const { tokens } = await tokensWith($, on, { CODEX_HOME: '/codex' }, '/codex');
     expect(tokens.total).toBe(105);
     await summarize($, FULL);
-    const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(first.cycles.recent.at(-1).cost).toMatchObject({ codexTokens: 105 });
     await summarize($, FULL);
-    const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(second.cycles.cost.codexTokens).toBe(105);
   });
   test('keeps no block without an Iterations line, and counts a partly read one as incomplete', async ($, on) => {
@@ -682,7 +682,7 @@ describe('the summary tool', () => {
     expect(await summarize($, partial)).toBe(partial);
     expect(cycleKeys(store)).toHaveLength(1);
     const status = JSON.parse(
-      ((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result,
+      ((await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any).result,
     );
     expect([status.cycles.cycles, status.cycles.incomplete]).toEqual([1, 1]);
   });
@@ -730,7 +730,7 @@ describe('the summary tool', () => {
     await ($ as any).session.start({ source: 'startup' });
     expect(await summarize($, FULL)).toBe(FULL);
     const status = JSON.parse(
-      ((await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any).result,
+      ((await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any).result,
     );
     expect(status.cycles).toBeNull();
     expect(status.cyclesError).toContain('EIO');

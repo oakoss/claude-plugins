@@ -39,7 +39,7 @@ describe('reviews that do not count, and say so', () => {
       agentId: r.agentId,
       reason: 'aborted',
     });
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.reviews).toBe(0);
     expect((status.droppedReviews as string[]).some((d) => d.includes('did not finish'))).toBe(
       true,
@@ -675,14 +675,14 @@ describe('the review-pr window', () => {
       turnId: 't',
     });
     await review($);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
   });
   test("a subagent's review-pr does not open it", async ($, on) => {
     fakeWorld(on);
     await ($ as any).tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr', agentId: 'sub' });
     await review($);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.uncovered).toEqual([]);
   });
   test('/review-cycle:review closes it', async ($, on) => {
@@ -690,7 +690,7 @@ describe('the review-pr window', () => {
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
     await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review' });
     await review($);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.uncovered).toEqual([]);
   });
 });
@@ -704,7 +704,7 @@ describe("a leg's spend", () => {
     await step($, id);
     await step($);
     await step($, 'not-a-leg');
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([
       {
         agentId: id,
@@ -723,7 +723,7 @@ describe("a leg's spend", () => {
     on('turn.step', answered({ ...USAGE, input_tokens: -5, output_tokens: 1.5 }));
     const id = await legUnderWay($);
     await step($, id);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([]);
   });
 
@@ -733,7 +733,7 @@ describe("a leg's spend", () => {
     const id = await legUnderWay($);
     const answer = await step($, id);
     expect(answer.stopReason).toBe('end_turn');
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.legSpend).toEqual([]);
   });
 });
@@ -751,7 +751,7 @@ describe('the leg time budget', () => {
       `review-cycle: reviewer leg review-cycle:code-reviewer (agent ${id}) has run past its 30-minute budget.`,
     );
     await finishLeg($, id, true);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cappedReviews).toEqual([
       `review-cycle:code-reviewer (agent ${id}): still running after 30 minutes`,
     ]);
@@ -770,7 +770,7 @@ describe('the leg time budget', () => {
     w.timers?.[0]?.fire();
     await settle();
     expect((w.prompts ?? []).filter((p) => p.includes('budget'))).toEqual([]);
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cappedReviews).toEqual([]);
   });
   test('a refused request to stop the leg is recorded', async ($, on) => {
@@ -778,7 +778,7 @@ describe('the leg time budget', () => {
     const id = await legUnderWay($);
     w.timers?.[0]?.fire();
     await settle();
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cappedReviews).toContain(
       `review-cycle:code-reviewer (agent ${id}): the request to stop it was refused (refused)`,
     );
@@ -790,7 +790,7 @@ describe('the leg time budget', () => {
     w.timers?.[0]?.fire();
     await settle();
     await $.tool.call({ tool: 'mcp__review-cycle__scratch' });
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cappedReviews).toEqual([]);
   });
   test("a new cycle's scratch directory clears the last cycle's capped legs", async ($, on) => {
@@ -802,7 +802,7 @@ describe('the leg time budget', () => {
     w.timers?.[0]?.fire();
     await settle();
     await $.tool.call({ tool: 'mcp__review-cycle__scratch' });
-    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(status.cappedReviews).toEqual([]);
   });
 });
