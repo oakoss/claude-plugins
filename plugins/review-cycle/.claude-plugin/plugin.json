@@ -50,7 +50,7 @@
     "unaskedNotice": {
       "type": "boolean",
       "title": "Unasked-step notice",
-      "description": "Show a line on screen when a push, pull request or merge runs without your asking because Stop before allows it. The agent is told either way. Only you can change this, here in /config.",
+      "description": "At the end of a turn, show one line naming the pushes, pull requests, comments and merges that ran without your asking because Stop before allows them. The agent is not told either way; the status tool's rollup lists every such step. Only you can change this, here in /config.",
       "default": false
     }
   }

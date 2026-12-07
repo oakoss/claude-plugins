@@ -40,6 +40,7 @@ import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf, where } from './publish/ladder';
 import { prUpdatesOf } from './publish/pr-updates';
 import { answeredTurn, heardPrompt } from './publish/prompt';
+import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/push-check';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
@@ -191,6 +192,14 @@ async function keptTurnComplete(
   try {
     return await onTurnComplete($, e, next);
   } finally {
+    // A reviewer leg's turn ends inside the agent's.
+    if (!e.agentId) {
+      try {
+        await endUnaskedTurn($);
+      } catch {
+        // The turn's line is a summary; the journal and the rollup still hold the steps.
+      }
+    }
     void keep($);
   }
 }
@@ -251,7 +260,7 @@ async function onSessionStart(
     await $.tool.register({
       name: 'status',
       description:
-        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting (mayPush and the others), or by a standing grant act_on gave (consent.standing). With rollup: true it adds rounds, cycles and legSpend, which a review does not need: `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
+        "review-cycle's view of the working tree: which changed paths a reviewer has seen, which were edited after the last review or never reviewed, and whether a push or a pull request may run now: below the user's stop-before setting (mayPush and the others), or by a standing grant act_on gave (consent.standing). With rollup: true it adds rounds, cycles, unasked and legSpend, which a review does not need: `unasked` lists the newest steps the user's settings let run without their asking (step, the stop-before setting and its source, and for a push prUpdates let through, that setting and the pull request), oldest first, and `unaskedLost` how many this load could not keep; `rounds` counts the trees reviewed for each recent push, confirmation passes included; `cycles` totals the review cycles whose summaries this repository kept: their loop iterations, how they ended, the findings fixed and deferred by leg and by side of Phase 6's bar, how many later findings the cycles' own fixes caused, what the cycles that stated a cost spent (minutes, leg runs, subagent tokens, the legs' steps and token counts, Codex tokens), and the newest cycles one by one with their commit, cost and findings. `legSpend` lists each reviewer leg's model calls since the last kept summary, by agent id: its steps and the input, cache-write, cache-read and output tokens they used. Given a review round's `findings` and `since`, the tree the cycle's first round reviewed, `ownWork` counts those the cycle's own fixes caused, by the lines the fixes changed since then, and `hold` says to apply none of them. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -281,7 +290,7 @@ async function onSessionStart(
           rollup: {
             type: 'boolean',
             description:
-              'True to add rounds, cycles and legSpend: how past pushes and review cycles went and what reviewer legs spent.',
+              'True to add rounds, cycles, unasked and legSpend: how past pushes and review cycles went, which steps ran without asking, and what reviewer legs spent.',
           },
         },
       },
@@ -386,6 +395,15 @@ async function addRollup($: $, common: string, status: Record<string, unknown>):
     status.cycles = null;
     status.cyclesError = messageOf(error);
   }
+  try {
+    const unasked = await unaskedKept($, common);
+    status.unasked = unasked.slice(-20);
+  } catch (error) {
+    status.unasked = null;
+    status.unaskedError = messageOf(error);
+  }
+  const lost = unaskedLost();
+  if (lost > 0) status.unaskedLost = lost;
 }
 
 // Which fields each gate enforces, so a reader can tell coverage reported from

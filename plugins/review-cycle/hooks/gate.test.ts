@@ -31,6 +31,7 @@ import {
   startSession,
   statusOf,
   stops,
+  unaskedSteps,
   updating,
   type Run,
   type World,
@@ -1100,9 +1101,9 @@ async function mcp($: any, tool: string, args: Record<string, unknown>, extra = 
 }
 
 const RAN_PUSH =
-  'review-cycle: ran a push without asking, since the stop-before setting is open PR (.claude/settings.local.json).';
+  'review-cycle: ran without asking this turn, since the stop-before setting is open PR (.claude/settings.local.json): a push.';
 
-// The on-screen line for a step the setting runs unasked is a /config choice.
+// The turn's on-screen line for the steps the setting ran unasked is a /config choice.
 const NOTICE = { options: { unaskedNotice: true } };
 
 const OWN_PULL = {
@@ -1143,7 +1144,35 @@ describe('the prUpdates setting', () => {
     expect(contextOf(r)).toEqual([line]);
     // Shown whatever the unasked-step notice says.
     expect(w.logs).toEqual([line]);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.unasked).toEqual([
+      expect.objectContaining({
+        step: 'push',
+        setting: 'push',
+        prUpdates: 'push fixes',
+        pull: 99,
+      }),
+    ]);
+    // Its own line stands for it, so the turn's line leaves it out.
+    await endTurn($);
+    expect(w.logs).toEqual([line]);
   });
+  test(
+    'the prUpdates line is also shown with the notice on, and the turn adds none',
+    NOTICE,
+    async ($, on) => {
+      fakeStore(on);
+      const w = fakeWorld(
+        on,
+        pushing({ settings: { local: updating('push fixes') }, git: openPull([OWN_PULL]) }),
+      );
+      await say($, 'fix the failing test');
+      const r = await bash($, 'git push');
+      expect(contextOf(r)).toEqual([expect.stringContaining('to #99 without asking')]);
+      await endTurn($);
+      expect(w.logs).toEqual([expect.stringContaining('to #99 without asking')]);
+    },
+  );
   for (const level of ['push and reply', 'push, reply and resolve'] as const) {
     test(`${level} pushes fixes too, and the line names it`, async ($, on) => {
       fakeWorld(on, pushing({ settings: { local: updating(level) }, git: openPull([OWN_PULL]) }));
@@ -1350,14 +1379,44 @@ describe('a repository that pushes to its default branch', () => {
 });
 
 describe('the stop-before setting', () => {
-  test('a push below the rung runs without asking, told to the agent but not shown', async ($, on) => {
+  test('a push below the rung runs without asking, journaled, neither told nor shown', async ($, on) => {
     fakeStore(on);
     const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
     await say($, 'fix the parser');
     const r = await bash($, 'git push');
     expect(ran(r)).toBe(true);
-    expect(contextOf(r)).toEqual([RAN_PUSH]);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
+    await endTurn($);
     expect(w.logs ?? []).toEqual([]);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.unasked).toEqual([
+      {
+        id: expect.any(String),
+        at: expect.any(Number),
+        step: 'push',
+        setting: 'open PR',
+        source: 'local',
+      },
+    ]);
+  });
+  test('the rollup shows the newest 20 steps run unasked, oldest first', async ($, on) => {
+    fakeStore(on);
+    fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    for (let i = 0; i < 21; i++) await bash($, 'gh pr comment 116 --body done');
+    expect(ran(await bash($, 'gh pr merge 116'))).toBe(true);
+    const steps = await unaskedSteps($);
+    expect(steps).toHaveLength(20);
+    expect(steps.at(-1)).toBe('merge');
+  });
+  test('the rollup says why when the journal cannot be read', async ($, on) => {
+    fakeStore(on, { readFails: 'store unreadable' });
+    fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'git push'))).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.unasked).toBe(null);
+    expect(status.unaskedError).toEqual(expect.any(String));
   });
   test('a stop-before setting of commit acts as push', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('commit') } }));
@@ -1367,24 +1426,133 @@ describe('the stop-before setting', () => {
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.stopBefore.stopBefore).toBe('push');
   });
-  test('with the notice on, a push below the rung is shown too', NOTICE, async ($, on) => {
+  test(
+    'with the notice on, a push below the rung is shown at the turn end',
+    NOTICE,
+    async ($, on) => {
+      fakeStore(on);
+      const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
+      await say($, 'fix the parser');
+      const r = await bash($, 'git push');
+      expect(has(contextOf(r), 'without asking')).toBe(false);
+      expect(w.logs ?? []).toEqual([]);
+      await endTurn($);
+      expect(w.logs).toEqual([RAN_PUSH]);
+    },
+  );
+  test(
+    'with the notice on, one line names every step the turn ran unasked',
+    NOTICE,
+    async ($, on) => {
+      fakeStore(on);
+      const w = fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+      await say($, 'fix the parser');
+      for (const command of [
+        'gh pr create --fill',
+        'gh pr comment 116 --body one',
+        'gh pr merge 116',
+        'gh pr comment 116 --body two',
+      ]) {
+        const r = await bash($, command);
+        expect(ran(r), command).toBe(true);
+        expect(has(contextOf(r), 'without asking'), command).toBe(false);
+      }
+      expect(w.logs ?? []).toEqual([]);
+      await endTurn($);
+      expect(w.logs).toEqual([
+        'review-cycle: ran without asking this turn, since the stop-before setting is release (.claude/settings.local.json): a pull request, a comment on GitHub, a merge.',
+      ]);
+      // The next turn starts its own list.
+      await endTurn($);
+      expect(w.logs).toHaveLength(1);
+      expect(await unaskedSteps($)).toEqual(['pr', 'comment', 'merge', 'comment']);
+    },
+  );
+  test("a reviewer leg's turn end leaves the agent's turn line pending", NOTICE, async ($, on) => {
     fakeStore(on);
     const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
     await say($, 'fix the parser');
-    const r = await bash($, 'git push');
-    expect(contextOf(r)).toEqual([RAN_PUSH]);
+    expect(ran(await bash($, 'git push'))).toBe(true);
+    await $.turn.complete({
+      answer: RECEIPT,
+      durationMs: 1,
+      isAborted: false,
+      turnId: 'turn-x',
+      agentId: 'leg-1',
+      reason: 'answer',
+    });
+    expect(w.logs ?? []).toEqual([]);
+    await endTurn($);
     expect(w.logs).toEqual([RAN_PUSH]);
   });
+  test('a step the journal cannot keep is shown at the turn end, notice off', async ($, on) => {
+    fakeStore(on, { refuse: 'store full' });
+    const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
+    await say($, 'fix the parser');
+    const r = await bash($, 'git push');
+    expect(ran(r)).toBe(true);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
+    await endTurn($);
+    expect(w.logs).toEqual([
+      expect.stringMatching(
+        /^review-cycle: ran without asking this turn and could not keep the record of: a push \(.*store full.*\)\.$/,
+      ),
+    ]);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.unaskedLost).toBe(1);
+    // Named once: the next turn has nothing to say.
+    await endTurn($);
+    expect(w.logs).toHaveLength(1);
+  });
   test(
-    'a push a script makes below the rung is logged, not reported as unasked',
+    'with the notice on, a step kept and one lost each get their line',
     NOTICE,
     async ($, on) => {
+      // fakeStore reads `refuse` at each write.
+      const opts: { refuse?: string } = {};
+      const store = fakeStore(on, opts);
+      const w = fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
+      await say($, 'fix the parser');
+      expect(ran(await bash($, 'gh pr merge 116'))).toBe(true);
+      await unaskedSteps($);
+      opts.refuse = 'store full';
+      expect(ran(await bash($, 'gh pr comment 116 --body done'))).toBe(true);
+      await endTurn($);
+      expect(w.logs).toEqual([
+        expect.stringContaining('could not keep the record of: a comment on GitHub ('),
+        'review-cycle: ran without asking this turn, since the stop-before setting is release (.claude/settings.local.json): a merge.',
+      ]);
+      expect([...store.keys()].filter((k) => k.startsWith('unasked@'))).toHaveLength(1);
+    },
+  );
+  test('a step run outside a git repository is shown at the turn end, notice off', async ($, on) => {
+    const w = fakeWorld(on, {
+      settings: { local: stops('never stop') },
+      git: (a) =>
+        a.includes('--show-toplevel')
+          ? { exitCode: 128, stderr: 'fatal: not a git repository' }
+          : null,
+    });
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'gh -R o/r pr create --fill'))).toBe(true);
+    await endTurn($);
+    expect(w.logs).toEqual([
+      'review-cycle: ran without asking this turn and could not keep the record of: a pull request (not in a git repository, which the record is kept by).',
+    ]);
+  });
+  test(
+    'a push a script makes below the rung is journaled, not reported as unasked',
+    NOTICE,
+    async ($, on) => {
+      fakeStore(on);
       const w = fakeWorld(on, pushing({ settings: { local: stops('open PR') } }));
       await say($, 'fix the parser');
       const context = contextOf(await bash($, './release.sh'));
-      expect(has(context, RAN_PUSH)).toBe(true);
+      expect(has(context, 'without asking')).toBe(false);
       expect(has(context, 'without the user asking')).toBe(false);
-      expect(w.logs).toHaveLength(1);
+      await endTurn($);
+      expect(w.logs).toEqual([RAN_PUSH]);
+      expect(await unaskedSteps($)).toEqual(['push']);
     },
   );
   // Each dry-run output is what git 2.56 printed for that push. The last column
@@ -1776,10 +1944,13 @@ describe('the stop-before setting', () => {
     expect(w.logs ?? []).toEqual([]);
   });
   test('never stop lets a pull request run, logged', NOTICE, async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('never stop') } });
     await say($, 'fix the parser');
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
-    expect(w.logs?.[0]).toContain('ran a pull request without asking');
+    await endTurn($);
+    expect(w.logs?.[0]).toContain('ran without asking this turn');
+    expect(w.logs?.[0]).toContain(': a pull request.');
   });
   test('outside a repository a newer message still stops a pull request', async ($, on) => {
     let typed = false;
@@ -1800,18 +1971,22 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'sent a new message')).toBe(true);
     expect(w.logs ?? []).toEqual([]);
   });
-  // The note says the step ran, not that it succeeded, so it stands either way.
-  test('a pull request that failed is still noted as run', NOTICE, async ($, on) => {
+  // The record says the step ran, not that it succeeded, so it stands either way.
+  test('a pull request that failed is still recorded as run', NOTICE, async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('never stop') }, bashFails: true });
     await say($, 'fix the parser');
-    const r = await bash($, 'gh pr create --fill');
-    expect(has(contextOf(r), 'ran a pull request without asking')).toBe(true);
+    await bash($, 'gh pr create --fill');
+    expect(await unaskedSteps($)).toEqual(['pr']);
+    await endTurn($);
     expect(w.logs).toHaveLength(1);
   });
-  test('a permitted push that moved no ref is still noted as run', NOTICE, async ($, on) => {
+  test('a permitted push that moved no ref is still recorded as run', NOTICE, async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('open PR') }, git: remoteSide() });
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push'))).toBe(true);
+    await endTurn($);
     expect(w.logs).toEqual([RAN_PUSH]);
   });
   test('a failure while judging a pull request refuses it', async ($, on) => {
@@ -1848,12 +2023,14 @@ describe('the stop-before setting', () => {
     expect(denied(await bash($, other), 'not this repository')).toBe(true);
     expect(ran(await bash($, linesmith))).toBe(true);
   });
-  test('a merge below the rung runs, noted', async ($, on) => {
+  test('a merge below the rung runs, recorded', async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 116');
     expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), 'ran a merge without asking')).toBe(true);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
+    expect(await unaskedSteps($)).toEqual(['merge']);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(view?.argv).toEqual([
       'gh',
@@ -2013,14 +2190,17 @@ describe('the stop-before setting', () => {
     await asked($, 'Merge #116?');
     expect(denied(await bash($, 'gh pr review 116 --approve=true'), 'an approval')).toBe(true);
   });
-  test('an approval below the rung runs, noted as one', async ($, on) => {
+  test('an approval below the rung runs, recorded as one', async ($, on) => {
+    fakeStore(on);
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr review 116 -ab LGTM');
     expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), 'ran an approval without asking')).toBe(true);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
+    expect(await unaskedSteps($)).toEqual(['approve']);
   });
-  test('a comment runs unasked below the rung a pull request does, with a note', async ($, on) => {
+  test('a comment runs unasked below the rung a pull request does, recorded', async ($, on) => {
+    fakeStore(on);
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     for (const command of [
@@ -2030,8 +2210,9 @@ describe('the stop-before setting', () => {
     ]) {
       const r = await bash($, command);
       expect(ran(r)).toBe(true);
-      expect(has(contextOf(r), 'ran a comment on GitHub without asking')).toBe(true);
+      expect(has(contextOf(r), 'without asking')).toBe(false);
     }
+    expect(await unaskedSteps($)).toEqual(['comment', 'comment', 'comment']);
   });
   test('a comment at the rung is refused, naming the pull request it lands on', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
@@ -2491,6 +2672,7 @@ describe('the stop-before setting', () => {
     expect(view?.argv.slice(3, 6)).toEqual(['116', '--repo', 'o/r']);
   });
   test('a GitHub MCP review approves only with APPROVE', async ($, on) => {
+    fakeStore(on);
     fakeWorld(on, { settings: { local: stops('release') } });
     await say($, 'fix the parser');
     const review = { owner: 'o', repo: 'r', pullNumber: 116, method: 'create' };
@@ -2498,12 +2680,11 @@ describe('the stop-before setting', () => {
       ...review,
       event: 'APPROVE',
     });
-    expect(has(contextOf(r), 'ran an approval without asking')).toBe(true);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
     const comment = { ...review, event: 'COMMENT' };
-    const reviewed = await mcp($, 'mcp__github__pull_request_review_write', comment);
-    expect(has(contextOf(reviewed), 'ran a comment on GitHub without asking')).toBe(true);
-    const issue = await mcp($, 'mcp__github__add_issue_comment', { issue_number: 9 });
-    expect(has(contextOf(issue), 'ran a comment on GitHub without asking')).toBe(true);
+    await mcp($, 'mcp__github__pull_request_review_write', comment);
+    await mcp($, 'mcp__github__add_issue_comment', { issue_number: 9 });
+    expect(await unaskedSteps($)).toEqual(['approve', 'comment', 'comment']);
   });
   test("updating a pull request's branch asks when its head is the default branch", async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('main') });
@@ -2512,12 +2693,14 @@ describe('the stop-before setting', () => {
     const r = await mcp($, 'mcp__github__update_pull_request_branch', pr);
     expect(denied(r, 'it pushes to `main`, the default branch')).toBe(true);
   });
-  test("updating a feature pull request's branch runs below the rung, noted", async ($, on) => {
+  test("updating a feature pull request's branch runs below the rung, recorded", async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const pr = { owner: 'o', repo: 'r', pullNumber: 7 };
     const r = await mcp($, 'mcp__github__update_pull_request_branch', pr);
-    expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
+    expect(has(contextOf(r), 'without asking')).toBe(false);
+    expect(await unaskedSteps($)).toEqual(['push']);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(view?.argv.slice(3, 6)).toEqual(['7', '--repo', 'o/r']);
     const repo = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh repo view');
@@ -2540,10 +2723,12 @@ describe('the stop-before setting', () => {
     expect(denied(r, "it updates a branch in the pull request's fork")).toBe(true);
   });
   test('gh pr update-branch is a push to the pull request branch', async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr update-branch 7 -R o/r');
-    expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
+    expect(ran(r)).toBe(true);
+    expect(await unaskedSteps($)).toEqual(['push']);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(view?.argv.slice(3, 6)).toEqual(['7', '--repo', 'o/r']);
     expect(denied(await bash($, 'gh pr update-branch 7 --rebase'), 'bare force')).toBe(true);
@@ -2582,11 +2767,13 @@ describe('the stop-before setting', () => {
     }
   });
   test('a GitHub MCP branch is a push, and asks on the default branch', async ($, on) => {
+    fakeStore(on);
     const w = fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const at = { owner: 'o', repo: 'r' };
     const r = await mcp($, 'mcp__github__create_branch', { ...at, branch: 'fix/x' });
-    expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
+    expect(denied(r, 'review-cycle')).toBe(false);
+    expect(await unaskedSteps($)).toEqual(['push']);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh repo view');
     expect(view?.argv.slice(3)).toEqual([
       'o/r',
@@ -2796,11 +2983,13 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'sent a new message')).toBe(true);
     expect(w.logs ?? []).toEqual([]);
   });
-  test('a gh api push to a feature branch runs below the rung, noted', async ($, on) => {
+  test('a gh api push to a feature branch runs below the rung, recorded', async ($, on) => {
+    fakeStore(on);
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/fix/x -f sha=abc');
-    expect(has(contextOf(r), 'ran a push without asking')).toBe(true);
+    expect(ran(r)).toBe(true);
+    expect(await unaskedSteps($)).toEqual(['push']);
   });
   test('gh api writes are judged by endpoint', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });

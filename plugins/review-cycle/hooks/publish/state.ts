@@ -19,7 +19,8 @@ export type PublishState = {
   // The retired rung stopBefore was read from, as ladder.ts retiredOf names it.
   stopBeforeRetired: string | null;
   prUpdates: PrUpdates | null;
-  // The user's /config value for showing a step the setting ran unasked.
+  // The user's /config value for a line at a turn's end naming the steps the
+  // stop-before setting ran unasked.
   unaskedNotice: boolean;
   // A typed /pr-kit:do-epic raises the ladder to merge until the next turn.
   mandate: KeptPublish['mandate'];

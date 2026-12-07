@@ -480,16 +480,18 @@ async function watch(
       const after = await remoteRefs(git, root.top);
       const pushed = await pushedRefs(git, root.top, start.refs, after);
       notePushed(root, pushed);
-      // A push the gate judged was told already; one from a script was not.
+      // A push the gate judged was recorded already; one from a script was not.
       const judged = ran.some((step) => step.step === 'push');
       const asked = covers(granted, 'push') || standingPushes(pushed.map((p) => p.branch));
       if (publish && pushed.length > 0 && !asked && !judged) {
         const ladder = await ladderOf($);
-        notes.push(
-          permitted(granted, ladder).push
-            ? ranUnasked($, { step: 'push', ladder })
-            : `review-cycle: this command pushed to ${pushed.map((p) => p.name).join(', ')} without the user asking for a push. Tell the user.`,
-        );
+        if (permitted(granted, ladder).push) {
+          ranUnasked($, { step: 'push', ladder });
+        } else {
+          notes.push(
+            `review-cycle: this command pushed to ${pushed.map((p) => p.name).join(', ')} without the user asking for a push. Tell the user.`,
+          );
+        }
       }
       if (review && pushed.length > 0 && checked === 'push') {
         // Kept with the rounds' reset, not only once the call ends.
