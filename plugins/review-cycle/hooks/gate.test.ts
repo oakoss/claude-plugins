@@ -3185,11 +3185,16 @@ describe('reviewer containment', () => {
     expect(ran(r)).toBe(true);
     expect(has(r.context ?? [], 'could not check whether this command changed HEAD')).toBe(true);
   });
-  test('a background command is said to be checked only until it returns', async ($, on) => {
+  test('a background command is said to be checked only until it returns, once a leg', async ($, on) => {
     fakeWorld(on);
     const leg = await legUnderWay($);
     const r = await bash($, 'pnpm test', { agentId: leg, run_in_background: true });
     expect(has(r.context ?? [], 'runs in the background')).toBe(true);
+    const again = await bash($, 'pnpm lint', { agentId: leg, run_in_background: true });
+    expect(has(again.context ?? [], 'runs in the background')).toBe(false);
+    const other = await legUnderWay($);
+    const first = await bash($, 'pnpm test', { agentId: other, run_in_background: true });
+    expect(has(first.context ?? [], 'runs in the background')).toBe(true);
   });
   test('a detached or unborn HEAD is read, not said unreadable', async ($, on) => {
     const w = fakeWorld(on);
