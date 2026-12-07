@@ -1,7 +1,7 @@
 // A grant act_on gave, which stands across messages until each target it
 // names has run, the user takes it back, or the session ends. Pure.
 
-import type { GhAction, Unlookable } from '../base/github';
+import type { GhAction, PushRef, Unlookable } from '../base/github';
 import { isGrant, isStrings, NO_GRANT, type Grant } from './consent';
 import { OFFER_STEPS, type OfferStep } from './offers';
 
@@ -45,7 +45,12 @@ const STACK_PUSHES: ReadonlySet<OfferStep> = new Set(['stack-push', 'stack-submi
 
 const deleting = (s: StandingGrant): boolean => s.step === 'delete';
 
-function pushFits(s: StandingGrant, ref: Extract<GhAction, { kind: 'push' }>['ref']): boolean {
+// Whether pushFits can match the write: one whose words show no branch or
+// tag fits no grant, so asking the user for one cannot let it run.
+export const grantable = (ref: PushRef): boolean =>
+  !('asks' in ref) || ref.branch !== undefined || ref.tag !== undefined;
+
+function pushFits(s: StandingGrant, ref: PushRef): boolean {
   if (s.grant.push === 'none') return false;
   if ('branch' in ref && typeof ref.branch === 'string') {
     return !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`);

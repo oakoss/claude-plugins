@@ -200,14 +200,20 @@ describe('gh api', () => {
   test.each([
     [
       'gh api repos/{owner}/{repo}/git/refs -f ref=refs/notes/x -f sha=abc',
-      { asks: 'it writes `refs/notes/x`, which is no branch' },
+      {
+        asks: 'it writes `refs/notes/x`, which is no branch',
+        remedy: 'Give the user the command to run themselves.',
+      },
     ],
     [
       'gh api repos/{owner}/{repo}/merges -f base=fix/x -f head=main',
       { branch: 'fix/x', repo: null },
     ],
     ['gh api repos/o/r/merge-upstream -f branch=main', { branch: 'main', repo: 'o/r' }],
-    ['gh api -X POST repos/o/r/branches/x/rename -f new_name=y', { asks: 'it renames a branch' }],
+    [
+      'gh api -X POST repos/o/r/branches/x/rename -f new_name=y',
+      { asks: 'it renames a branch', remedy: 'Give the user the command to run themselves.' },
+    ],
     [
       'gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/new -f sha=abc',
       { branch: 'new', repo: null },
@@ -353,7 +359,12 @@ describe('gh api graphql', () => {
     const plain = 'mutation { updateRef(input:{refId: "x", oid: "y"}) { x } }';
     expect(one(`gh api graphql -f query='${plain}'`)).toEqual({
       kind: 'push',
-      ref: { asks: 'the gate does not read which branch a GraphQL mutation writes', force: false },
+      ref: {
+        asks: 'the gate does not read which branch a GraphQL mutation writes',
+        force: false,
+        remedy:
+          'Make the change with `git push`, which names the branch, or give the user the command to run themselves.',
+      },
     });
     const unforced = 'mutation { updateRef(input:{refId: "x", oid: "y", force: false}) { x } }';
     expect(one(`gh api graphql -f query='${unforced}'`)).not.toMatchObject({

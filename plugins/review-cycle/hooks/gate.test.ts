@@ -40,6 +40,7 @@ import {
 // How a refusal hands the agent the act_on step that grants a push to `branch`.
 const OWN_PARAGRAPH = (branch: string) =>
   `as quote and {"step":"push","branch":"${branch}"}, then run the command again;`;
+const UPDATE = `gh api graphql -f query='mutation { updatePullRequestBranch(input: {pullRequestId: "X", updateMethod: METHOD}) { clientMutationId } }'`;
 
 describe('commands that neither commit nor push', () => {
   test('pass', async ($, on) => {
@@ -1795,7 +1796,9 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr close 5 -c superseded --delete-branch');
-    expect(denied(r, "it deletes the pull request's branch, which no answer lets run")).toBe(true);
+    expect(
+      denied(r, "no answer lets it run as written: it deletes the pull request's branch"),
+    ).toBe(true);
     expect(denied(r, 'has not asked')).toBe(false);
     expect(denied(r, 'then delete the branch with `git push origin --delete <branch>`')).toBe(true);
     expect(ran(await bash($, 'gh pr close 5 -c superseded'))).toBe(true);
@@ -2740,9 +2743,14 @@ describe('the stop-before setting', () => {
     expect(await unaskedSteps($)).toEqual(['push']);
     const view = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(view?.argv.slice(3, 6)).toEqual(['7', '--repo', 'o/r']);
-    expect(denied(await bash($, 'gh pr update-branch 7 --rebase'), 'bare force')).toBe(true);
+    const rebase = await bash($, 'gh pr update-branch 7 --rebase');
+    expect(denied(rebase, 'no answer lets it run as written')).toBe(true);
+    expect(denied(rebase, 'or run it without `--rebase` if a merge of the base will do')).toBe(
+      true,
+    );
     const moved = await bash($, 'cd ../x && gh pr update-branch 7');
     expect(denied(moved, 'the pull request it updates cannot be looked up')).toBe(true);
+    expect(denied(moved, 'Run it on its own, with `--repo`')).toBe(true);
   });
   test("a pull request named by URL is checked against its own repository's default", async ($, on) => {
     const w = fakeWorld(on, {
@@ -2755,12 +2763,14 @@ describe('the stop-before setting', () => {
     const repo = w.calls.find((c) => c.argv.slice(0, 3).join(' ') === 'gh repo view');
     expect(repo?.argv[3]).toBe('ghe.example.com/o2/r2');
   });
-  test('a GraphQL rebase of a pull request branch needs a bare force', async ($, on) => {
+  test('a GraphQL update of a pull request branch sends the agent to a command naming it', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') } });
     await say($, 'push it');
-    const rebase =
-      'gh api graphql -f query=\'mutation { updatePullRequestBranch(input: {pullRequestId: "X", updateMethod: REBASE}) { clientMutationId } }\'';
-    expect(denied(await bash($, rebase), 'bare force')).toBe(true);
+    const rebase = await bash($, UPDATE.replace('METHOD', 'REBASE'));
+    expect(denied(rebase, 'no answer lets it run as written')).toBe(true);
+    expect(denied(rebase, 'Give the user `gh pr update-branch <number> --rebase`')).toBe(true);
+    const merge = await bash($, UPDATE.replace('METHOD', 'MERGE'));
+    expect(denied(merge, 'Run `gh pr update-branch <number>` instead')).toBe(true);
   });
   test('a file committed on GitHub is refused at every setting and request', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
@@ -2883,8 +2893,13 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await mcp($, 'mcp__github__create_branch', { branch: 'fix/x' });
-    expect(denied(r, 'has not asked for a push')).toBe(true);
-    expect(denied(r, asksFor(ASK.push))).toBe(true);
+    expect(denied(r, 'no answer lets it run as written: it does not name its repository')).toBe(
+      true,
+    );
+    const named = { owner: 'o', repo: 'r', branch: 'fix/x' };
+    const asks = await mcp($, 'mcp__github__create_branch', named);
+    expect(denied(asks, 'has not asked for a push')).toBe(true);
+    expect(denied(asks, asksFor(ASK.push))).toBe(true);
   });
   test('a package publish is the release step', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') } });

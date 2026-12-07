@@ -20,7 +20,7 @@ import {
   type Needs,
   type Unnamed,
 } from './push-verdict';
-import { mergedPull, pullKey } from './standing';
+import { grantable, mergedPull, pullKey } from './standing';
 
 // `unreadable` names the settings file that could not be read, and why.
 // `retired` names a retired rung the setting in force was read from.
@@ -598,6 +598,11 @@ export async function judgeGh(
           }
           return { deny: coveredRefusal(c, shown) };
         }
+        if ('asks' in ref && !grantable(ref)) {
+          return {
+            deny: `nothing ran, and no answer lets it run as written: ${ref.asks}. ${ref.remedy ?? WRITE_OUT}`,
+          };
+        }
         const outcome = await pushOutcome(needed, may.push, () =>
           pushAsks(lookups, ref, isCore(ladder)),
         );
@@ -618,12 +623,6 @@ export async function judgeGh(
         }
         // Asked as the push asks once covered, so a yes is not refused again.
         const c = await coveredAsks(lookups, ref, [], needed);
-        // No grant runs it, so the user's asking is not what it lacks.
-        if (c !== null && 'change' in c) {
-          return {
-            deny: `${c.change.why}, which no answer lets run as written, so nothing ran. ${c.change.fix}`,
-          };
-        }
         const then = c === null || 'note' in c ? null : refusedTail(c, shown, outcome.always);
         return refuse('push', outcome.always, null, then);
       }

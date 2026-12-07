@@ -1684,11 +1684,21 @@ function ghAt(
     if (verb === 'update-branch') {
       if (fed || builtArgs(rest, new Set(['-R', '--repo']))) return unreadArgs;
       if (flagSet(rest, 'rebase', null, '')) {
-        return { kind: 'push', ref: asking("it rebases the pull request's branch", true) };
+        const remedy =
+          'Give the user the command to run themselves, or run it without `--rebase` if a merge of the base will do.';
+        return {
+          kind: 'push',
+          ref: asking("it rebases the pull request's branch", true, { remedy }),
+        };
       }
       const lookup = lookupOf(rest, seen.repo, context);
       return 'cannot' in lookup
-        ? { kind: 'push', ref: asking('the pull request it updates cannot be looked up', false) }
+        ? {
+            kind: 'push',
+            ref: asking('the pull request it updates cannot be looked up', false, {
+              remedy: 'Run it on its own, with `--repo` when it is in another repository.',
+            }),
+          }
         : { kind: 'push', ref: { head: lookup } };
     }
   }
