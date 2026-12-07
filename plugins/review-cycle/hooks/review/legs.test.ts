@@ -2,13 +2,19 @@ import { describe, expect, test } from 'claude-code/testing';
 
 import {
   answered,
+  ASK,
+  asked,
   bash,
+  contextOf,
   countSpawn,
   endTurn,
+  fakeStore,
   fakeWorld,
   finishLeg,
   legUnderWay,
+  pushing,
   queue,
+  ran,
   RECEIPT,
   review,
   say,
@@ -805,4 +811,169 @@ describe('the leg time budget', () => {
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.cappedReviews).toEqual([]);
   });
+});
+
+const notes = (r: unknown) => contextOf(r).filter((c) => c.includes('were not counted'));
+
+// The Agent call a leg's spawn ran inside, which the note rides.
+const agentCall = ($: any, extra: Record<string, unknown> = {}) =>
+  $.tool.call({
+    tool: 'Agent',
+    description: 'review',
+    prompt: 'review',
+    subagent_type: 'review-cycle:code-reviewer',
+    ...extra,
+  });
+
+async function round($: any, w: World, content: string): Promise<string[]> {
+  w.work = { 'a.ts': content };
+  await review($);
+  return notes(await agentCall($));
+}
+
+const countFindings = ($: any) =>
+  $.tool.call({ tool: 'mcp__review-cycle__status', findings: [], since: 'e'.repeat(40) });
+
+describe('the own-work note', () => {
+  test('round 3 after uncounted fixes is noted once, naming the first tree', async ($, on) => {
+    const w = fakeWorld(on);
+    expect(await round($, w, 'one')).toEqual([]);
+    const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }))
+      .lastReviewedTree as string;
+    expect(await round($, w, 'two')).toEqual([]);
+    const third = await round($, w, 'three');
+    expect(third).toHaveLength(1);
+    expect(third[0]).toContain("round 3, and round 2's findings were not counted");
+    expect(third[0]).toContain(first);
+  });
+  test('a findings count during the previous round leaves round 3 unnoted', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    await countFindings($);
+    expect(await round($, w, 'three')).toEqual([]);
+  });
+  test('a count of an earlier round does not stand for the latest', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    await countFindings($);
+    await round($, w, 'three');
+    expect(await round($, w, 'four')).toHaveLength(1);
+  });
+  test('a second leg on the same tree adds no second note', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    expect(await round($, w, 'three')).toHaveLength(1);
+    await legUnderWay($);
+    expect(notes(await agentCall($))).toEqual([]);
+  });
+  test('legs on an unchanged tree are one round', async ($, on) => {
+    const w = fakeWorld(on);
+    for (let i = 0; i < 4; i++) expect(await round($, w, 'one')).toEqual([]);
+  });
+  test('a commit between rounds does not start a new cycle', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const next = 'd'.repeat(40);
+    w.commits[next] = { 'a.ts': 'two' };
+    w.head = next;
+    expect(await round($, w, 'three')).toHaveLength(1);
+  });
+  test('a sweep starts a new cycle', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    await $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+    expect(await round($, w, 'three')).toEqual([]);
+  });
+  test('a note still undelivered when the cycle ends goes with it', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    w.work = { 'a.ts': 'three' };
+    await review($);
+    await $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+    expect(await round($, w, 'four')).toEqual([]);
+  });
+  test('a summary the store refuses does not end the cycle', async ($, on) => {
+    fakeStore(on, { refuse: 'disk full' });
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const text = 'Review cycle complete.\n\nTier: light\nIterations: 2 (converged)';
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain('may not have kept this cycle');
+    expect(await round($, w, 'three')).toHaveLength(1);
+  });
+  test('a kept summary starts a new cycle', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const text = 'Review cycle complete.\n\nTier: light\nIterations: 2 (converged)';
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text } as any)) as {
+      result: string;
+    };
+    expect(r.result).toBe(text);
+    expect(await round($, w, 'three')).toEqual([]);
+  });
+  test('a reviewer resumed by SendMessage starts a round too', async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    w.work = { 'a.ts': 'three' };
+    await ($ as any).agent.spawn({
+      tool_use_id: 'resumed',
+      subagentType: 'review-cycle:code-reviewer',
+      prompt: 'review again',
+      description: 'review',
+      background: true,
+      resume: { agentId: 'leg-t1' },
+    });
+    const r = await $.tool.call({ tool: 'SendMessage', to: 'leg-t1', message: 'review again' });
+    expect(notes(r)).toHaveLength(1);
+  });
+  test('a push the gate records starts a new cycle', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, pushing({}));
+    await round($, w, 'one');
+    await round($, w, 'two');
+    // The fake Agent call ran `pushing`'s shell too, moving origin already.
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    w.reflogs = {};
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(s.roundsSinceCommit).toBe(0);
+    expect(await round($, w, 'three')).toEqual([]);
+  });
+  test("a subagent's Agent call leaves the note for the main loop's", async ($, on) => {
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    w.work = { 'a.ts': 'three' };
+    await review($);
+    expect(notes(await agentCall($, { agentId: 'helper' }))).toEqual([]);
+    expect(notes(await agentCall($))).toHaveLength(1);
+  });
+  test('legs review-pr spawns start no round', async ($, on) => {
+    const w = fakeWorld(on);
+    await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
+    for (const content of ['one', 'two', 'three']) expect(await round($, w, content)).toEqual([]);
+  });
+  test(
+    'with the Review gate off there is no note',
+    { options: { enabled: false, publish: 'on' } },
+    async ($, on) => {
+      const w = fakeWorld(on);
+      for (const content of ['one', 'two', 'three']) {
+        expect(await round($, w, content)).toEqual([]);
+      }
+    },
+  );
 });

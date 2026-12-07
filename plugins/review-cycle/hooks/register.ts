@@ -49,7 +49,7 @@ import { readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { clearReview, keepReview, recallReview } from './review/keep';
 import { onLedger, onLedgerRecord, registerLedger } from './review/ledger/tools';
-import { onAgentSpawn, onTurnComplete } from './review/legs';
+import { onAgentCall, onAgentSpawn, onSendCall, onTurnComplete } from './review/legs';
 import {
   freshTurn,
   nudgeWanted,
@@ -364,6 +364,11 @@ async function onStatus(
     status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
     if (e.rollup === true) await addRollup($, root.common, status);
     if (e.findings !== undefined) {
+      // Counted even when ownWork errs: the error tells the agent to count by hand.
+      if (reviewState.round !== null && !reviewState.round.counted) {
+        reviewState.round.counted = true;
+        void keep($);
+      }
       status.ownWork = await ownWorkFor($, e.since, e.findings, e.confirmation).catch(
         (error: unknown) => ({ error: messageOf(error) }),
       );
@@ -535,6 +540,8 @@ export const register: Register = (on, options) => {
     onBashEdits($, e, next, (agentId) => runningLeg(agentId) !== null),
   );
   if (review) {
+    on('tool.call', { tool: 'Agent' }, onAgentCall);
+    on('tool.call', { tool: 'SendMessage' }, onSendCall);
     on('tool.call', { tool: 'Edit' }, onEditContained);
     on('tool.call', { tool: 'Write' }, onWriteContained);
   }

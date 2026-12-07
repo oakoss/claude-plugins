@@ -1,9 +1,10 @@
-import type { HookFor } from 'claude-code';
+import type { HookFor, MatchedHook, ToolCallResult } from 'claude-code';
 
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
+import { nextRound } from './rounds';
 import { drop, LEG_BUDGET_MS, reviewState, type Leg } from './state';
 import { storeReview } from './stored-reviews-io';
 import { hasReceipt, isReviewerType } from './witness';
@@ -76,8 +77,39 @@ export async function onAgentSpawn(
     reviewState.legs.set(r.agentId, leg);
     const id = r.agentId;
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
+    if (counts && spawnTree !== null && spawnTree !== reviewState.round?.tree) {
+      const { round, note } = nextRound(reviewState.round, spawnTree);
+      reviewState.round = round;
+      reviewState.roundNote = note ?? reviewState.roundNote;
+    }
   }
   return r;
+}
+
+function withRoundNote<R extends ToolCallResult>(agentId: string | undefined, r: R): R {
+  const note = reviewState.roundNote;
+  if (agentId !== undefined || r.deny !== undefined || note === null) return r;
+  reviewState.roundNote = null;
+  return { ...r, context: [...(r.context ?? []), note] };
+}
+
+type AgentCall = MatchedHook<'tool.call', { tool: 'Agent' }>;
+type SendCall = MatchedHook<'tool.call', { tool: 'SendMessage' }>;
+
+export async function onAgentCall(
+  _$: $,
+  e: Input<AgentCall>,
+  next: NextOf<AgentCall>,
+): Promise<Output<AgentCall>> {
+  return withRoundNote(e.agentId, await next(e));
+}
+
+export async function onSendCall(
+  _$: $,
+  e: Input<SendCall>,
+  next: NextOf<SendCall>,
+): Promise<Output<SendCall>> {
+  return withRoundNote(e.agentId, await next(e));
 }
 
 // A leg's completion is the review event: the tree it saw is the working tree

@@ -35,6 +35,7 @@ function source(): KeptReviewSource {
       ],
       ['finished', { ...leg(true), timer: null }],
     ]),
+    round: { tree: 't1', n: 2, first: 't0', counted: false },
     turn: { tree: 't1', nudged: true, prWindow: false },
     dropped: [{ agentId: 'x', text: 'no receipt', old: false }],
     capped: ['y'],
@@ -69,6 +70,7 @@ describe('keptReviewOf', () => {
       reviewerChanges: ['git add'],
       roundsFrom: 1,
       reviewing: '# Review cycle',
+      round: s.round,
     });
   });
 
@@ -104,6 +106,22 @@ describe('restoredReviewOf', () => {
     expect(Object.keys(restoredReviewOf(k)).toSorted()).toEqual(
       Object.keys(keptReviewOf(source())).toSorted(),
     );
+  });
+
+  test('takes back only the fields a kept round declares, both ways', () => {
+    const s = source();
+    s.round = { ...s.round!, note: 'not kept' } as never;
+    const k = keptReviewOf(s);
+    expect(k.round).toEqual({ tree: 't1', n: 2, first: 't0', counted: false });
+    const extra = { ...k, round: { ...k.round!, note: 'not kept' } };
+    expect(isKeptReview(extra)).toBe(true);
+    expect(restoredReviewOf(extra).round).toEqual(k.round);
+  });
+
+  test('takes back round 1 on its first tree', () => {
+    const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
+    k.round = { tree: 't0', n: 1, first: 't0', counted: false };
+    expect(isKeptReview(k)).toBe(true);
   });
 
   test('takes back a turn of its own, not the record’s', () => {
@@ -156,6 +174,15 @@ describe('isKeptReview', () => {
     ['a reviewer change that is a number', (k) => (k.reviewerChanges = [1])],
     ['fractional rounds', (k) => (k.roundsFrom = 0.5)],
     ['review trees that are null', (k) => (k.reviews[0].trees = null)],
+    ['no round', (k) => delete k.round],
+    ['a round numbered zero', (k) => (k.round.n = 0)],
+    ['a round tree that is a number', (k) => (k.round.tree = 1)],
+    ['a round without its first tree', (k) => delete k.round.first],
+    ['a round counted flag that is a string', (k) => (k.round.counted = 'no')],
+    ['round 1 on a tree other than its first', (k) => (k.round.n = 1)],
+    ['a round with an empty tree', (k) => (k.round.tree = '')],
+    ['a round with an empty first tree', (k) => (k.round.first = '')],
+    ['a round numbered past a safe integer', (k) => (k.round.n = 2 ** 53)],
     // A record whose lists are missing or hold null is refused, not thrown on.
     ...(['reviews', 'legs', 'dropped'] as const).flatMap((list): [string, Mutate][] => [
       [`a record without ${list}`, (k) => delete k[list]],
@@ -171,7 +198,7 @@ describe('isKeptReview', () => {
 
   test('takes a record with no review running', () => {
     const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
-    Object.assign(k, { reviewing: null, legs: [], roundsFrom: 0 });
+    Object.assign(k, { reviewing: null, legs: [], roundsFrom: 0, round: null });
     expect(isKeptReview(k)).toBe(true);
   });
 

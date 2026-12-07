@@ -1,11 +1,19 @@
 import type { KeptLeg, KeptReview } from '../../types';
 import { isSpend } from './spend';
 
-// The review gate's state as keptOf reads it. Leg and turn fields are copied by
-// name; the rest pass through, held to KeptReview by state.ts's Equal checks.
+// The review gate's state as keptOf reads it. Leg, turn and round fields are
+// copied by name; the rest pass through, held to KeptReview by state.ts's Equal checks.
 export type KeptReviewSource = Omit<KeptReview, 'legs'> & {
   legs: ReadonlyMap<string, KeptLeg & { timer: unknown }>;
 };
+
+type KeptRound = NonNullable<KeptReview['round']>;
+
+function roundOf(r: KeptReview['round']): KeptReview['round'] {
+  if (r === null) return null;
+  const { tree, n, first, counted } = r;
+  return { tree, n, first, counted } satisfies Record<keyof KeptRound, unknown>;
+}
 
 export function keptReviewOf(s: KeptReviewSource): KeptReview {
   const { tree, nudged, prWindow } = s.turn;
@@ -25,6 +33,7 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
         spend: l.spend,
       } satisfies Record<keyof KeptLeg, unknown>,
     ]),
+    round: roundOf(s.round),
     turn: { tree, nudged, prWindow } satisfies Record<keyof KeptReview['turn'], unknown>,
     dropped: s.dropped,
     capped: s.capped,
@@ -47,6 +56,7 @@ export function restoredReviewOf(k: KeptReview): RestoredReview {
   return {
     reviews: k.reviews,
     legs: new Map(k.legs.map(([id, leg]) => [id, { ...leg, timer: null }])),
+    round: roundOf(k.round),
     turn: { ...k.turn },
     dropped: k.dropped,
     capped: k.capped,
@@ -88,6 +98,22 @@ function isLeg(entry: unknown): boolean {
   );
 }
 
+const isFilled = (x: unknown): x is string => typeof x === 'string' && x !== '';
+
+function isRound(r: unknown): boolean {
+  return (
+    r === null ||
+    (isRecord(r) &&
+      isFilled(r.tree) &&
+      isFilled(r.first) &&
+      Number.isSafeInteger(r.n) &&
+      (r.n as number) >= 1 &&
+      // Round 1 is the cycle's first tree.
+      (r.n !== 1 || r.first === r.tree) &&
+      typeof r.counted === 'boolean')
+  );
+}
+
 // While off, a running leg finishes; a finished or capped leg is already
 // settled.
 export function offKeptReview(k: KeptReview): KeptReview {
@@ -110,6 +136,7 @@ export function isKeptReview(k: unknown): k is KeptReview {
     k.reviews.every(isReview) &&
     Array.isArray(k.legs) &&
     k.legs.every(isLeg) &&
+    isRound(k.round) &&
     (t.tree === null || typeof t.tree === 'string') &&
     flags(t, ['nudged', 'prWindow']) &&
     Array.isArray(k.dropped) &&

@@ -12,7 +12,7 @@ import { containmentReport, repoStateOf, UNREAD, type Capture } from './containm
 import { keepReview } from './keep';
 import { branchesUnreviewed, stackUnreviewed, type Coverage } from './push-coverage';
 import { recordRounds, roundsOf } from './rounds';
-import { reviewState, runningLeg } from './state';
+import { endCycle, reviewState, runningLeg } from './state';
 
 type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;
 
@@ -120,6 +120,7 @@ export async function recordPushRounds(
   const from = reviewState.roundsFrom;
   const rounds = roundsOf(reviewState.reviews.slice(from));
   reviewState.roundsFrom = reviewState.reviews.length;
+  endCycle();
   reviewState.reviewing = null;
   // What the legs dropped or changed describes the cycle this push ends,
   // unless a counted leg still runs: the review skill reads its entries once it

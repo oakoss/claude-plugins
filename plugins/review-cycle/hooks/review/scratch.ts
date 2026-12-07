@@ -2,7 +2,7 @@ import type { MatchedHook } from 'claude-code';
 
 import { run, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
-import { reviewState } from './state';
+import { endCycle, reviewState } from './state';
 import { madeByAnother, miseTrustDir, ownerOf, scratchNamed, sweep } from './sweep';
 
 type ScratchHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__scratch' }>;
@@ -128,6 +128,8 @@ export async function onSweep(
     reviewState.reviewing = null;
     reviewPr.open = false;
   }
+  // A sweep ends a cycle: the review skill sweeps once its legs are done.
+  endCycle();
   return { result: await sweepScratch($) };
 }
 
