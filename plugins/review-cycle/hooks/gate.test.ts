@@ -2868,6 +2868,7 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'gh api repos/{owner}/{repo}/merges -f head=x -f base="$B"');
     expect(denied(r, 'Write the branch and repository out in the call')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
+    expect(denied(r, 'has not asked')).toBe(false);
   });
   test('a requested pull request lets no GitHub API push through', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });

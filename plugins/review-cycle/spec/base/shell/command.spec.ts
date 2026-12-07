@@ -1727,6 +1727,7 @@ describe('gh steps', () => {
     ['gh pr close 116 --comment --delete-branch', []],
     ['gh pr close 116 -cd', []],
     ['gh pr close 116 -Rd', []],
+    ['gh pr close 116 -R --delete-branch', []],
     ['gh pr close -- -d', []],
     ['gh pr close 116 --delete-branch=false', []],
     ['gh issue close 9', []],
