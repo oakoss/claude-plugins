@@ -15,6 +15,7 @@ import {
 import type { Held, Pull, Stack, Watch, Workflow } from '../types';
 import {
   attemptArgs,
+  at,
   estimateArgs,
   parseAttemptStart,
   parseEstimate,
@@ -1314,7 +1315,7 @@ export const register: Register = (on, options) => {
       pushedAt = await $.clock.now();
       burstUntil = pushedAt + BURST_FOR_MS;
     }
-    const raw = (r.result as { stdout?: unknown } | undefined)?.stdout;
+    const raw = at(r.result, 'stdout');
     const stdout = typeof raw === 'string' ? raw : '';
     // Read even when the line failed: a push that moved one branch and had
     // another rejected exits non-zero.

@@ -4,6 +4,8 @@
 // only its own plugin's files: the local file's value, else the one review-cycle
 // loaded with, made earlier by the project file's.
 
+import { at } from './github';
+
 const RUNGS = ['push', 'open PR', 'merge', 'release'] as const;
 type Rung = (typeof RUNGS)[number];
 // Rungs earlier versions offered, read as review-cycle reads them.
@@ -36,7 +38,7 @@ export function configured(pluginConfigs: unknown): Rung | null {
   let found: Rung | null = null;
   for (const [name, entry] of Object.entries(pluginConfigs)) {
     if (!PLUGIN.test(name) || entry === null || typeof entry !== 'object') continue;
-    const options: unknown = (entry as { options?: unknown }).options;
+    const options = at(entry, 'options');
     if (options === null || typeof options !== 'object' || !('stopBefore' in options)) continue;
     const value = rungOf(options.stopBefore) ?? RUNGS[0];
     if (found === null || rank(value) < rank(found)) found = value;

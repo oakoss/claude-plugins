@@ -212,12 +212,12 @@ function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-// What gh's JSON holds down a path; undefined where a step is no object.
+// What a value holds down a path; undefined where a step is no object.
 export function at(value: unknown, ...path: (string | number)[]): unknown {
   let here = value;
   for (const key of path) {
     if (typeof here !== 'object' || here === null) return undefined;
-    here = (here as Record<string | number, unknown>)[key];
+    here = Reflect.get(here, key);
   }
   return here;
 }

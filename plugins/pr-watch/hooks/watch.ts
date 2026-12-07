@@ -273,8 +273,7 @@ export function orderedOf(list: readonly Watch[]): Watch[] {
   });
 }
 
-// The pull request `gh pr view --json url,state,mergedAt` names, with its state
-// and merge time as gh printed them.
+// The pull request `gh pr view --json url,state,mergedAt` names, with its state and merge time.
 export function viewedPull(
   stdout: string,
 ): { target: Target; state: unknown; mergedAt: unknown } | null {
@@ -1020,25 +1019,26 @@ const strings = (xs: unknown): string[] =>
 // One saved pull request rebuilt from what the store holds, or null when it
 // does not name one: the store is a file on disk, so nothing else is trusted.
 export function savedFrom(p: unknown): Saved | null {
-  const { host, repo, number, told, heard } = (p ?? {}) as Record<string, unknown>;
+  const host = at(p, 'host');
+  const repo = at(p, 'repo');
+  const number = at(p, 'number');
   if (typeof host !== 'string' || typeof repo !== 'string') return null;
-  if (!Number.isSafeInteger(number) || (number as number) <= 0) return null;
-  const h: { since?: unknown; keys?: unknown; streak?: unknown } | null =
-    typeof heard === 'object' ? heard : null;
-  const isHeard =
-    h !== null && Array.isArray(h.keys) && (h.since === null || typeof h.since === 'string');
-  const streak = isHeard && Number.isSafeInteger(h.streak) && (h.streak as number) > 0;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+  const keys = at(p, 'heard', 'keys');
+  const since = at(p, 'heard', 'since');
+  const streak = at(p, 'heard', 'streak');
+  const isHeard = Array.isArray(keys) && (since === null || typeof since === 'string');
   return {
     host,
     repo,
-    number: number as number,
+    number,
     url: `https://${host}/${repo}/pull/${number}`,
-    told: strings(told),
+    told: strings(at(p, 'told')),
     ...(isHeard && {
       heard: {
-        since: h.since as string | null,
-        keys: strings(h.keys),
-        ...(streak && { streak: h.streak as number }),
+        since,
+        keys: strings(keys),
+        ...(typeof streak === 'number' && Number.isSafeInteger(streak) && streak > 0 && { streak }),
       },
     }),
   };
@@ -1047,7 +1047,7 @@ export function savedFrom(p: unknown): Saved | null {
 // A session's entry as the store holds it: the pull requests it names, and
 // how many entries could not be read.
 export function entryOf(stored: unknown): { pulls: Saved[]; skipped: number } {
-  const pulls = (stored as { pulls?: unknown } | null)?.pulls;
+  const pulls = at(stored, 'pulls');
   if (!Array.isArray(pulls)) return { pulls: [], skipped: stored === undefined ? 0 : 1 };
   const read = pulls.map((p) => savedFrom(p));
   const found = read.filter((p): p is Saved => p !== null);
@@ -1055,7 +1055,7 @@ export function entryOf(stored: unknown): { pulls: Saved[]; skipped: number } {
 }
 
 const atOf = (v: unknown) => {
-  const t = (v as { at?: unknown } | null)?.at;
+  const t = at(v, 'at');
   return typeof t === 'number' && Number.isFinite(t) ? t : -Infinity;
 };
 

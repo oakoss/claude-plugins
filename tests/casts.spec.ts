@@ -13,9 +13,9 @@ const RULE = 'typescript(no-unsafe-type-assertion)';
 // Measured on oxlint 1.96.0 at this file's commit.
 const ALLOWED: Record<string, number> = {
   'comment-check': 0,
-  'pr-watch': 12,
+  'pr-watch': 0,
   'review-cycle': 73,
-  session: 2,
+  session: 0,
 };
 
 const TEST_CODE = /(?:\.test\.ts|\/fixtures\.ts|\/world\.ts)$/;
@@ -27,9 +27,14 @@ function castsByPlugin(): Record<string, number> {
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   if (r.error) throw r.error;
-  const { diagnostics } = JSON.parse(r.stdout) as {
-    diagnostics: { code: string; filename: string }[];
-  };
+  let diagnostics: { code: string; filename: string }[];
+  try {
+    ({ diagnostics } = JSON.parse(r.stdout) as { diagnostics: typeof diagnostics });
+  } catch {
+    throw new Error(
+      `oxlint exited ${r.status} without a JSON report: ${`${r.stdout}${r.stderr}`.slice(0, 2000)}`,
+    );
+  }
   const counts: Record<string, number> = Object.fromEntries(
     Object.keys(ALLOWED).map((p) => [p, 0]),
   );

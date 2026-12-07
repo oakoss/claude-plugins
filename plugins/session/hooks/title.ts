@@ -55,12 +55,12 @@ export function titleFor(s: Seen): string | null {
 export type Stored = { at: number; title: string };
 
 export function lastSetOf(value: unknown): string | undefined {
-  const title = (value as { title?: unknown } | null | undefined)?.title;
+  const title = typeof value === 'object' && value !== null && 'title' in value && value.title;
   return typeof title === 'string' ? title : undefined;
 }
 
 function atOf(value: unknown): number {
-  const at = (value as { at?: unknown } | null | undefined)?.at;
+  const at = typeof value === 'object' && value !== null && 'at' in value && value.at;
   return typeof at === 'number' ? at : 0;
 }
 
