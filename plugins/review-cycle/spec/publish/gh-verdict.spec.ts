@@ -315,10 +315,11 @@ describe('a push through GitHub', () => {
     expect(w.calls).toEqual(['ladder']);
   });
 
-  test('a forced update needs a bare force, which also covers the push', async () => {
+  test('a forced update naming no branch is no answer away from running, though a bare force covers it', async () => {
     const forced = push({ asks: 'it force-updates `x`', force: true });
     const r = await judge([forced], world('release'), grant({ push: 'lease' }));
-    expect(r).toMatchObject({ deny: expect.stringContaining('bare force') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('no answer lets it run') });
+    expect(r).toMatchObject({ deny: expect.not.stringContaining('bare force') });
     expect(await judge([forced], world('push'), grant({ push: 'bare' }))).toEqual({
       ran: [],
       notes: [

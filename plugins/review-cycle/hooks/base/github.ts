@@ -187,6 +187,10 @@ function readApi(words: Word[]): ApiCall {
   return call;
 }
 
+const USER_RUNS = 'Give the user the command to run themselves.';
+const GIT_PUSH =
+  'Make the change with `git push`, which names the branch, or give the user the command to run themselves.';
+
 // A branch as GitHub's ref APIs take it, or why the push it names asks: `null`
 // is a name read at run time, `undefined` none at all.
 function branchOf(
@@ -203,7 +207,7 @@ function branchOf(
     return asking('it pushes a tag', false, { tag: name.slice('refs/tags/'.length) });
   }
   if (name?.startsWith('refs/') && !name.startsWith('refs/heads/')) {
-    return asking(`it writes \`${name}\`, which is no branch`, false);
+    return asking(`it writes \`${name}\`, which is no branch`, false, { remedy: USER_RUNS });
   }
   const branch = name?.replace(/^refs\/heads\//, '');
   if (branch !== undefined && branch !== '') return branch;
@@ -327,7 +331,7 @@ function restAction(
     return push(field('branch'), 'the branch it updates is not written out');
   }
   if (/^branches\/.+\/rename$/.test(path)) {
-    return { kind: 'push', ref: asking('it renames a branch', false) };
+    return { kind: 'push', ref: asking('it renames a branch', false, { remedy: USER_RUNS }) };
   }
   if (path === 'git/refs' && method === 'POST') {
     const ref = field('ref');
@@ -487,7 +491,7 @@ function graphqlActions(call: ApiCall): GhAction[] {
         [...ops.matchAll(/\bforce\s*:\s*(\$?\w+)/g)].some((m) => forced(m[1])) ||
         [...call.fields].some(([k, v]) => /(^|\[)force\]?$/.test(k) && v !== 'false');
       const asks = 'the gate does not read which branch a GraphQL mutation writes';
-      found.push({ kind: 'push', ref: asking(asks, force) });
+      found.push({ kind: 'push', ref: asking(asks, force, { remedy: GIT_PUSH }) });
     } else if (action === 'update') {
       // A rebase rewrites the branch, as `gh pr update-branch --rebase` does.
       const method = (value: string | undefined) => {
@@ -498,7 +502,10 @@ function graphqlActions(call: ApiCall): GhAction[] {
         [...ops.matchAll(/\bupdateMethod\s*:\s*(\$?\w+)/g)].some((m) => method(m[1]) !== 'MERGE') ||
         [...call.fields].some(([k, v]) => /(^|\[)updateMethod\]?$/.test(k) && v !== 'MERGE');
       const asks = 'it names the pull request whose branch it updates by id';
-      found.push({ kind: 'push', ref: asking(asks, rebases) });
+      const remedy = rebases
+        ? `Give the user \`gh pr update-branch <number> --rebase\` to run themselves.`
+        : 'Run `gh pr update-branch <number>` instead, which names the pull request.';
+      found.push({ kind: 'push', ref: asking(asks, rebases, { remedy }) });
     } else found.push(action);
   }
   return found;
