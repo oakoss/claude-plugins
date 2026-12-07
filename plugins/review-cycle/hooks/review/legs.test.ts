@@ -844,6 +844,9 @@ describe('the own-work note', () => {
     const third = await round($, w, 'three');
     expect(third).toHaveLength(1);
     expect(third[0]).toContain("round 3, and round 2's findings were not counted");
+    expect(third[0]).toContain("as soon as a round's legs report and before fixing anything");
+    expect(third[0]).toContain('(`[]` when it had none)');
+    expect(third[0]).toContain('`confirmation: true` for a confirmation pass');
     expect(third[0]).toContain(first);
   });
   test('a findings count during the previous round leaves round 3 unnoted', async ($, on) => {
@@ -896,6 +899,20 @@ describe('the own-work note', () => {
     w.work = { 'a.ts': 'three' };
     await review($);
     await $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+    expect(await round($, w, 'four')).toEqual([]);
+  });
+  test('a note still undelivered when a push ends the cycle goes with it', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, pushing({}));
+    await round($, w, 'one');
+    await round($, w, 'two');
+    w.work = { 'a.ts': 'three' };
+    await review($);
+    // The fake Agent calls ran `pushing`'s shell too, moving origin already.
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    w.reflogs = {};
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(await round($, w, 'four')).toEqual([]);
   });
   test('a summary the store refuses does not end the cycle', async ($, on) => {

@@ -20,6 +20,23 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
     "pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings`",
   );
   expect(six).toContain('Record `iteration N: <ownWork.counted>`.');
+  // One counting rule, stated here: the gate notes a later round when one went
+  // uncounted, a clean round and a confirmation pass included.
+  expect(six).toContain(
+    "From iteration 2, as each round's legs report, pass every finding the iteration's legs reported",
+  );
+  expect(six).toContain('as `findings` (`[]` when none)');
+  expect(six).toContain(
+    '`confirmation: true`, which never holds, for a confirmation pass or any pass after the loop (Phases 8, 10, 11).',
+  );
+  const text = skillText('review-cycle', 'review');
+  expect(text.slice(text.indexOf('### Phase 10'))).toContain(
+    "outside Phase 5's ceiling rule, counted per Phase 6,",
+  );
+  expect(text).not.toContain("Phase 6's own-work count");
+  expect(text.slice(text.indexOf('### Phase 11'))).toContain(
+    "on the follow-up's delta (Phase 6 counts it)",
+  );
   expect(six).toContain(
     'When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 makes the structural fix instead of more patches.',
   );
