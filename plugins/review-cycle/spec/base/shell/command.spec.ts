@@ -1366,7 +1366,7 @@ describe('a command name the gate cannot read', () => {
       expect(r.kind).toBe('refuse');
       const reason = r.kind === 'refuse' ? r.reason : '';
       expect(reason).toContain('Write the program by its name or path');
-      expect(reason).not.toContain('Run the commit as its own command');
+      expect(reason).not.toContain('Run the commit or push as its own command');
     },
   );
   test('a path under HOME is read by its name', () => {
