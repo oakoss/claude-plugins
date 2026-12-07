@@ -16,15 +16,19 @@ import { reviewState, runningLeg } from './state';
 
 type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;
 
+// Legs told their background commands go unchecked; a reload may tell one again.
+const toldBackground = new Set<string>();
+
 // A reviewer's Bash is not refused, since it cannot be read for where it
 // writes; the repository is compared around it instead, and what changed is
 // put to the reviewer and kept for the status tool. Taken before the gate
 // judges the command; null when it is not a reviewer's, or outside a
-// repository. `report` compares after it, whether it ran or threw.
+// repository. `report` compares after it, whether it ran or threw; `delivered`
+// false when its notes cannot reach the reviewer.
 export async function reviewerCapture(
   $: $,
   e: Input<BashHook>,
-): Promise<{ report: () => Promise<string[]> } | null> {
+): Promise<{ report: (delivered?: boolean) => Promise<string[]> } | null> {
   const leg = baseState.gates.review ? runningLeg(e.agentId) : null;
   if (!leg) return null;
   let root: Repo | null = null;
@@ -44,13 +48,16 @@ export async function reviewerCapture(
     }
   };
   const before = await capture();
-  const report = async (): Promise<string[]> => {
+  const report = async (delivered = true): Promise<string[]> => {
+    const id = e.agentId;
+    const background = e.run_in_background === true && id !== undefined && !toldBackground.has(id);
+    if (background && delivered) toldBackground.add(id);
     const { notes, records } = containmentReport({
       type: leg.type,
       command: e.command,
       before,
       after: await capture(),
-      background: e.run_in_background === true,
+      background,
       capped: leg.capped,
     });
     reviewState.reviewerChanges.push(...records);

@@ -226,7 +226,7 @@ export async function onBash(
     // The gate's failure handler answers a call that threw, so no note can
     // ride along; the record still reaches the status tool. A separate hook
     // would never see this case, which is why the comparison wraps the gate.
-    await reviewer.report();
+    await reviewer.report(false);
     throw error;
   }
   if (r.deny !== undefined) return r;
