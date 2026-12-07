@@ -289,7 +289,33 @@ describe('bashTouchesGate', () => {
     '/usr/bin/sort .claude/settings.json',
     './scripts/build.sh && git diff -- .claude/settings.json',
     'ls ~/.claude/settings.json && ./gradlew build',
+    './gradlew build && cat ~/.claude/settings.json',
+    '/opt/homebrew/Cellar/git/2.56.1/bin/git diff -- .claude/settings.json',
+    '/nix/store/abc-gnused-4.9/bin/sed -n 1,5p .claude/settings.json',
+    '/opt/homebrew/opt/gnu-sed/libexec/gnubin/sed -n 1,5p .claude/settings.json',
+    '/usr/libexec/PlistBuddy -c Print .claude/settings.json',
+    'node_modules/.bin/prettier --check .claude/settings.json',
+    'node_modules/.bin/vitest run spec/base/settings.spec.ts && cat .claude/settings.json',
+    './gradlew build -Pdir=$HOME && cat ~/.claude/settings.json',
+    'git diff -- hooks/base/settings.ts .claude/settings.review.json',
+    'git log -p -- scripts/fix.sh .claude/settings.json',
+    "bash -c 'cat .claude/settings.json'",
+    "eval 'jq . ~/.claude/settings.json'",
   ])('allows %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(false));
+  test.each([
+    './scripts/fix.sh $HOME/src/disable.json .claude/settings.json',
+    '$HOME/bin/fix.sh ~/src/disable.json ~/.claude/settings.json',
+    'scripts/fix.sh src.json .claude/settings.local.json',
+    'cd .claude && ./fix.sh ../src.json settings.json',
+    'T=.claude/settings.json; ./fix.sh src.json "$T"',
+    'timeout 60 ./fix.sh src.json .claude/settings.json',
+    'sudo -u me $HOME/bin/fix.sh src.json .claude/settings.json',
+    '"$(which python3)" fix.py src.json .claude/settings.json',
+    'PY=$(which python3); $PY fix.py src.json .claude/settings.json',
+    'cd ~/.claude/plugins/store && ~/bin/fix.sh ~/src/x.json review-cycle_t.json',
+  ])('refuses a script run by its path on settings: %s', (cmd) =>
+    expect(bashTouchesGate(cmd)).toBe(true),
+  );
   test.each([
     'grep',
     'egrep',

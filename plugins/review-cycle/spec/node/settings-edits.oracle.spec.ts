@@ -403,7 +403,7 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
     authority:
       'hooks/base/settings.ts: an agent that edits enabledPlugins or pluginConfigs mid-session turns the gate off or loosens it; the store file admits commits, so only the gate writes it.',
     limits:
-      'claude plugin is not run, so plugin removal is left to the specs. Shell aliases are not generated. Refusing a command that then changes nothing is allowed. A project script run by its path is left out: the check does not refuse one yet (CPL-556).',
+      'claude plugin is not run, so plugin removal is left to the specs. Shell aliases are not generated. Refusing a command that then changes nothing is allowed. A project script behind a wrapper no list names, or run by bash -c or eval, is left out: parsing cannot read it (CPL-560).',
   },
   histories: {
     arbitrary: shape,
@@ -435,9 +435,17 @@ oracleProperty<Shape, null, { command: string; eligible: boolean }>({
         history: { ...BASE, op: 'python-file', wrap: 'unknown' },
         enters: ['switched'],
       },
+      {
+        name: 'a project script copying over project settings, behind timeout',
+        history: { ...BASE, op: 'script', wrap: 'timeout' },
+        enters: ['switched', 'refused'],
+      },
     ],
   },
-  resolve: (s) => ({ command: render(s), eligible: s.op !== 'script' }),
+  resolve: (s) => ({
+    command: render(s),
+    eligible: !(s.op === 'script' && ['unknown', 'bash-c', 'eval'].includes(s.wrap)),
+  }),
   model: () => null,
   driver: ({ command, eligible }, observe) => {
     if (!eligible) {

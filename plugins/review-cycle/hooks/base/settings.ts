@@ -245,6 +245,25 @@ export function marketplaceOf(root: string): string | null {
   return /\/plugins\/cache\/([^/]+)\/review-cycle\/[^/]+\/?$/.exec(root)?.[1] ?? null;
 }
 
+// A script's writes are in code this reader does not follow; a tool written from
+// `/` or under node_modules/.bin is installed, judged by its name.
+const POINTS_AT = /settings[^/]*\.json|\.claude|plugins[\\/]store|\breview-cycle_/i;
+// Variables that hold a directory, not a target the command was given.
+const PLACE = /\$\{?(HOME|PWD|USER|TMPDIR)\}?/g;
+const builtElse = (w: Word): boolean => w.dynamic && /[$`]/.test(w.text.replaceAll(PLACE, ''));
+
+const scriptPath = (w: Word): boolean =>
+  w.dynamic ||
+  (w.text.includes('/') && !w.text.startsWith('/') && !/(^|\/)node_modules\/\.bin\//.test(w.text));
+
+function runsScript(st: Statement, run: Word | undefined): boolean {
+  return (
+    run !== undefined &&
+    scriptPath(run) &&
+    st.words.some((w) => w !== run && (builtElse(w) || POINTS_AT.test(w.text)))
+  );
+}
+
 function writes(st: Statement): boolean {
   if (st.writes.some(writesFile)) return true;
   // `claude` runs none of its arguments: the `install` in `claude plugin
@@ -254,6 +273,7 @@ function writes(st: Statement): boolean {
   const at = programAt(st.words);
   const run = at === null ? undefined : st.words[at];
   if (run !== undefined && READERS.has(programName(run.text))) return false;
+  if (runsScript(st, run)) return true;
   const n = names(st);
   // A language's writes are in code this reader does not follow.
   if (n.some((name) => WRITERS.has(name) || runsLanguage(name))) return true;
