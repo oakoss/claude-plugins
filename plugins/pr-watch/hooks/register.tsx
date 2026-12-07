@@ -400,7 +400,7 @@ async function hold($: $, h: Held): Promise<boolean> {
 async function isOpen($: $, url: string, timeoutMs = VIEW_TIMEOUT_MS): Promise<boolean> {
   try {
     const r = await $.process.run(viewArgs(url, null), { timeoutMs });
-    const state = r.exitCode === 0 ? viewedPull(r.stdout)?.body?.state : undefined;
+    const state = r.exitCode === 0 ? viewedPull(r.stdout)?.state : undefined;
     return state === undefined || state === 'OPEN';
   } catch {
     return true;
@@ -1075,7 +1075,7 @@ async function followMerge($: $, m: Merging, startedAt: number): Promise<void> {
     }
     const id = idOf(target);
     // Not one GitHub merged later on --auto, which is news to Claude.
-    if (viewedPull(r.stdout)?.body?.state === 'MERGED') {
+    if (viewedPull(r.stdout)?.state === 'MERGED') {
       await update($, ownMerges, (ids) => [...new Set([...ids, id])]);
     }
     await update($, watches, (all) =>

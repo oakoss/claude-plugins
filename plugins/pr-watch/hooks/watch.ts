@@ -11,7 +11,7 @@ import type {
   Watch,
   Workflow,
 } from '../types';
-import { failed, PASSED, type Quota } from './github';
+import { at, failed, PASSED, type Quota } from './github';
 
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
 const PR_URL = new RegExp(
@@ -273,16 +273,22 @@ export function orderedOf(list: readonly Watch[]): Watch[] {
   });
 }
 
-// The pull request `gh pr view --json url,…` names, with the rest of its answer.
-export function viewedPull(stdout: string): { target: Target; body: any } | null {
-  let body: any;
+// The pull request `gh pr view --json url,state,mergedAt` names, with its state
+// and merge time as gh printed them.
+export function viewedPull(
+  stdout: string,
+): { target: Target; state: unknown; mergedAt: unknown } | null {
+  let body: unknown;
   try {
     body = JSON.parse(stdout);
   } catch {
     return null;
   }
-  const target = typeof body?.url === 'string' ? pullAt(body.url) : null;
-  return target === null ? null : { target, body };
+  const url = at(body, 'url');
+  const target = typeof url === 'string' ? pullAt(url) : null;
+  return target === null
+    ? null
+    : { target, state: at(body, 'state'), mergedAt: at(body, 'mergedAt') };
 }
 
 // How far GitHub's clock may run behind this machine's.
@@ -293,10 +299,10 @@ const MERGE_SKEW_MS = 2 * 60_000;
 export function mergedPullOf(stdout: string, startedAt: number): Target | 'stale' | null {
   const viewed = viewedPull(stdout);
   if (viewed === null) return null;
-  const { target, body } = viewed;
-  if (body.state === 'OPEN') return target;
-  const at = typeof body.mergedAt === 'string' ? Date.parse(body.mergedAt) : Number.NaN;
-  return body.state === 'MERGED' && at >= startedAt - MERGE_SKEW_MS ? target : 'stale';
+  const { target, state, mergedAt } = viewed;
+  if (state === 'OPEN') return target;
+  const merged = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
+  return state === 'MERGED' && merged >= startedAt - MERGE_SKEW_MS ? target : 'stale';
 }
 
 // The pull request a URL names: one line holding only the URL.
@@ -400,10 +406,12 @@ const LIMITED = /rate limit (?:already )?exceeded|secondary rate limit|\bHTTP 42
 export function isRateLimited(stdout: string, stderr: string): boolean {
   if (LIMITED.test(stderr)) return true;
   try {
-    const errors: unknown = JSON.parse(stdout)?.errors;
+    const errors = at(JSON.parse(stdout), 'errors');
     return (
       Array.isArray(errors) &&
-      errors.some((e) => e?.type === 'RATE_LIMITED' || LIMITED.test(String(e?.message)))
+      errors.some(
+        (e: unknown) => at(e, 'type') === 'RATE_LIMITED' || LIMITED.test(String(at(e, 'message'))),
+      )
     );
   } catch {
     return false;

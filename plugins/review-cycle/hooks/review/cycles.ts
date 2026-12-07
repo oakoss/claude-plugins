@@ -268,7 +268,7 @@ const isFinding = (x: unknown): x is Finding => {
   const f = x as Finding;
   return (
     Array.isArray(f.legs) &&
-    f.legs.every((l) => KNOWN_LEGS.has(l)) &&
+    f.legs.every((l: unknown) => typeof l === 'string' && KNOWN_LEGS.has(l)) &&
     new Set(f.legs).size === f.legs.length &&
     SIDES.has(f.side) &&
     (f.iteration === null || (isCount(f.iteration) && f.iteration >= 1))
