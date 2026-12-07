@@ -1888,6 +1888,20 @@ describe('gh steps', () => {
   ])('a path to gh runs it: %s', (command) => {
     expect(kinds(command)).toEqual(['merge']);
   });
+  test.each([
+    'find ~/Library/Caches/gh ~/.cache/gh -maxdepth 1',
+    'timeout 5 find ~/.config/gh -name hosts.yml',
+    'find /opt/homebrew/bin/gh -newer go.mod -delete',
+  ])('a gh path find searches runs nothing: %s', (command) => {
+    expect(kinds(command)).toEqual([]);
+  });
+  test.each([
+    String.raw`find . -name '*.md' -exec gh pr merge 1 \;`,
+    'find ~/.config/gh -execdir gh pr merge 1 {} +',
+    String.raw`sudo find /opt/homebrew/bin/gh -ok gh pr merge 1 \;`,
+  ])('gh after find’s -exec runs: %s', (command) => {
+    expect(kinds(command)).toEqual(['merge']);
+  });
   test('a path to gh behind an unknown wrapper reads stack, aliases and leading options', () => {
     expect(kinds('caffeinate /opt/homebrew/bin/gh stack sync')).toEqual(['stack']);
     expect(kinds('caffeinate /opt/homebrew/bin/gh co 1')).toEqual(['unread']);
