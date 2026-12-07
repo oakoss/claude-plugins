@@ -27,11 +27,14 @@ function castsByPlugin(): Record<string, number> {
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   if (r.error) throw r.error;
-  let diagnostics: { code: string; filename: string }[];
+  let diagnostics: { code: string; filename: string }[] | undefined;
   try {
-    ({ diagnostics } = JSON.parse(r.stdout) as { diagnostics: typeof diagnostics });
+    ({ diagnostics } = JSON.parse(r.stdout) as { diagnostics?: typeof diagnostics });
   } catch {
-    throw new Error(
+    diagnostics = undefined;
+  }
+  if (!Array.isArray(diagnostics)) {
+    throw new TypeError(
       `oxlint exited ${r.status} without a JSON report: ${`${r.stdout}${r.stderr}`.slice(0, 2000)}`,
     );
   }
@@ -52,7 +55,7 @@ test('hooks add no unchecked cast', () => {
     const allowed = ALLOWED[plugin] ?? 0;
     expect(
       n,
-      `${plugin}'s hooks have ${n} unchecked casts, ${allowed} allowed. Run oxlint -D typescript/no-unsafe-type-assertion plugins/${plugin}/hooks to find them; read the value with a check (typeof, Array.isArray, pr-watch's at()) instead of a cast`,
+      `${plugin}'s hooks have ${n} unchecked casts, ${allowed} allowed. Run oxlint -D typescript/no-unsafe-type-assertion plugins/${plugin}/hooks to find them; read the value with a check (typeof, Array.isArray, \`in\`, or the plugin's own path reader such as pr-watch's at() in hooks/read.ts) instead of a cast`,
     ).toBeLessThanOrEqual(allowed);
     expect(n, `${plugin}'s hooks have ${n} unchecked casts: lower ALLOWED to ${n}`).toBe(allowed);
   }

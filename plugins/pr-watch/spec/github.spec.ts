@@ -704,6 +704,11 @@ describe('parseTrunk', () => {
       { app: null, name: 'Vercel', url: 'https://v/FAILURE' },
     ]);
     expect(parsePull(prOutput([linked('COMPLETED', 'FAILURE', null)])).failedApps).toEqual([]);
+    // A required check with no name still holds the merge until it finishes.
+    expect(parsePull(prOutput([linked('QUEUED', null, null)])).isRequiredPending).toBe(true);
+    expect(parsePull(prOutput([linked('COMPLETED', 'SUCCESS', null)])).isRequiredPending).toBe(
+      false,
+    );
     // Run again, the newest run of a check stands for it.
     const again = [linked('COMPLETED', 'FAILURE'), linked('COMPLETED', 'SUCCESS')];
     expect(parsePull(prOutput(again)).failedApps).toEqual([]);
