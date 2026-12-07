@@ -30,6 +30,24 @@ const notice = (text: string) => ({
   content: text,
 });
 
+test('within a window, gate messages before its first turn answer a turn outside it', () => {
+  const s = sessionOf(
+    [
+      turn('earlier', '2026-11-01T00:00:00Z'),
+      refusal('review-cycle: one'),
+      turn('in the window'),
+      refusal('review-cycle: two'),
+    ],
+    Date.parse('2026-12-01'),
+  );
+  expect([s.turns, s.refused, Object.values(s.refusal)]).toEqual([1, 1, [1]]);
+  const inside = sessionOf(
+    [turn('<task-notification>\n<task-id>a1</task-id>'), refusal('review-cycle: three')],
+    Date.parse('2026-12-01'),
+  );
+  expect(Object.values(inside.refusal)).toEqual([1]);
+});
+
 test('a turn tagged with its origin counts only when a human typed it', () => {
   const typed = { ...turn('fix it'), origin: { kind: 'human' } };
   const pasted = {

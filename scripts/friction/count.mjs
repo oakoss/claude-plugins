@@ -57,14 +57,20 @@ const isTurn = (entry) => {
 export function sessionOf(entries, since = 0) {
   const s = { turns: 0, refused: 0, refusal: {}, note: {}, notice: {} };
   let marked = false;
+  let cut = false;
   for (const entry of entries) {
-    if (Date.parse(entry.timestamp ?? '') < since) continue;
+    if (Date.parse(entry.timestamp ?? '') < since) {
+      cut = true;
+      continue;
+    }
     if (isTurn(entry)) {
       s.turns++;
       marked = false;
     }
     const m = gateMessage(entry);
-    if (!m) continue;
+    // In a session the window cut into, what came before its first turn
+    // answers a turn outside it.
+    if (!m || (cut && s.turns === 0)) continue;
     s[m.kind][classOf(m.text)] = (s[m.kind][classOf(m.text)] ?? 0) + 1;
     if (m.kind === 'refusal' && !marked && s.turns > 0) {
       s.refused++;

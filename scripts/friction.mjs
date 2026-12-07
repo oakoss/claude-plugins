@@ -33,9 +33,11 @@ if (Number.isNaN(since) || !Number.isInteger(top) || top < 1) {
   process.exit(2);
 }
 
-// Claude Code names a project's directory for its path with each / and . as -.
+// Claude Code names a project's directory for its path with each character
+// other than a letter or digit as - (seen for / and .; the rest inferred).
 const dir =
-  values.dir ?? join(homedir(), '.claude', 'projects', process.cwd().replaceAll(/[/.]/g, '-'));
+  values.dir ??
+  join(homedir(), '.claude', 'projects', process.cwd().replaceAll(/[^a-zA-Z0-9]/g, '-'));
 let files;
 try {
   files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
