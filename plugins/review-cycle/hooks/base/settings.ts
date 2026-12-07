@@ -248,9 +248,14 @@ export function marketplaceOf(root: string): string | null {
 // A script's writes are in code this reader does not follow; a tool written from
 // `/` or under node_modules/.bin is installed, judged by its name.
 const POINTS_AT = /settings[^/]*\.json|\.claude|plugins[\\/]store|\breview-cycle_/i;
-// Variables that hold a directory, not a target the command was given.
-const PLACE = /\$\{?(HOME|PWD|USER|TMPDIR)\}?/g;
-const builtElse = (w: Word): boolean => w.dynamic && /[$`]/.test(w.text.replaceAll(PLACE, ''));
+// A word that is wholly a named variable (`"$T"`) may hold a settings path; one
+// that embeds one (`-Pv=$VERSION`), or a directory variable, does not.
+const WHOLE_VARIABLE = /^"?\$\{?([A-Za-z_]\w*)\}?"?$/;
+const PLACE = new Set(['HOME', 'PWD', 'USER', 'TMPDIR']);
+const heldTarget = (w: Word): boolean => {
+  const name = WHOLE_VARIABLE.exec(w.text)?.[1];
+  return w.dynamic && name !== undefined && !PLACE.has(name);
+};
 
 const scriptPath = (w: Word): boolean =>
   w.dynamic ||
@@ -260,7 +265,7 @@ function runsScript(st: Statement, run: Word | undefined): boolean {
   return (
     run !== undefined &&
     scriptPath(run) &&
-    st.words.some((w) => w !== run && (builtElse(w) || POINTS_AT.test(w.text)))
+    st.words.some((w) => w !== run && (heldTarget(w) || POINTS_AT.test(w.text)))
   );
 }
 

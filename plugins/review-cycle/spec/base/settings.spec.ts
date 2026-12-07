@@ -301,6 +301,8 @@ describe('bashTouchesGate', () => {
     'git log -p -- scripts/fix.sh .claude/settings.json',
     "bash -c 'cat .claude/settings.json'",
     "eval 'jq . ~/.claude/settings.json'",
+    './gradlew build -Pv=$VERSION && cat ~/.claude/settings.json',
+    './scripts/test.sh "$@" && cat .claude/settings.json',
   ])('allows %s', (cmd) => expect(bashTouchesGate(cmd)).toBe(false));
   test.each([
     './scripts/fix.sh $HOME/src/disable.json .claude/settings.json',
