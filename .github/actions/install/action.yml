@@ -1,8 +1,7 @@
 name: Install dependencies
 description: >
   Run `pnpm install --frozen-lockfile` after pnpm/setup ran with `install: false`,
-  trying up to three times. A postinstall that downloads from GitHub (oakum's
-  binary, from its release assets) can fail on an error a rerun clears.
+  trying up to three times. A registry fetch can fail on an error a rerun clears.
   `--frozen-lockfile` fails when no pnpm-lock.yaml exists, as `require-lockfile` did.
 
 runs:
