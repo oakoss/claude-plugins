@@ -38,9 +38,23 @@ export type Turn = {
   prWindow: boolean;
 };
 
+// Counting legs spawned or resumed on one tree. A new tree starts the next
+// round; a landed push, a sweep or a kept summary ends the cycle.
+export type Round = {
+  tree: string;
+  n: number;
+  // own-work's `since`.
+  first: string;
+  counted: boolean;
+};
+
 export type ReviewState = {
   reviews: Review[];
   legs: Map<string, Leg>;
+  round: Round | null;
+  // The own-work note for the Agent or SendMessage call a leg's spawn ran
+  // inside; agent.spawn's answer carries no context (measured on 2.1.337).
+  roundNote: string | null;
   turn: Turn;
   // The review reminder the user's next prompt owes the agent, measured from
   // `since`. Apart from `turn`, so a prompt replacing it cannot lose one.
@@ -71,6 +85,8 @@ export type ReviewState = {
 export const reviewState: ReviewState = {
   reviews: [],
   legs: new Map(),
+  round: null,
+  roundNote: null,
   // No message yet, so nothing to nudge about.
   turn: { tree: null, nudged: true, prWindow: false },
   owed: null,
@@ -87,12 +103,13 @@ export const reviewState: ReviewState = {
 
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
-type Unkept = 'owed' | 'sweepServed' | 'nudge' | 'codexRead';
+type Unkept = 'owed' | 'sweepServed' | 'nudge' | 'codexRead' | 'roundNote';
 const _keptFields: Equal<Exclude<keyof ReviewState, Unkept>, keyof KeptReview> = true;
 const _keptLeg: Equal<Omit<Leg, 'timer'>, KeptReview['legs'][number][1]> = true;
 const _keptReview: Equal<Review, KeptReview['reviews'][number]> = true;
 const _keptTurn: Equal<Turn, KeptReview['turn']> = true;
 const _keptDropped: Equal<ReviewState['dropped'][number], KeptReview['dropped'][number]> = true;
+const _keptRound: Equal<ReviewState['round'], KeptReview['round']> = true;
 // recall's Pick<ReviewState, keyof RestoredReview> annotation is what
 // type-checks the values it assigns; this keeps it from reaching state that is
 // never kept.
@@ -107,6 +124,12 @@ export function explain(c: Coverage): string {
     parts.push(`reviews not counted: ${dropped.map((d) => d.text).join('; ')}`);
   }
   return parts.join('; ');
+}
+
+// A note not yet delivered names the ended cycle's first tree, so it goes too.
+export function endCycle(): void {
+  reviewState.round = null;
+  reviewState.roundNote = null;
 }
 
 export function drop(agentId: string, text: string): void {

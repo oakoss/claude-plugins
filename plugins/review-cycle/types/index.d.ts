@@ -48,6 +48,7 @@ export type KeptGrant = Readonly<{
 export type KeptReview = {
   reviews: { type: string; trees: readonly [string, string]; reviewedPaths: readonly string[] }[];
   legs: [string, KeptLeg][];
+  round: { tree: string; n: number; first: string; counted: boolean } | null;
   // The latest message's turn, until the next message or the session ends.
   turn: {
     tree: string | null;

@@ -3,7 +3,7 @@ import { headOf, messageOf, treeOf } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
 import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
 import { keepReview } from './keep';
-import { reviewState } from './state';
+import { endCycle, reviewState } from './state';
 import { summaryText } from './summary';
 
 export async function registerSummary($: $): Promise<void> {
@@ -77,6 +77,7 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     for (const [path, n] of codex) reviewState.codexRead.set(path, n);
     throw error;
   }
+  endCycle();
   void keepReview($);
   return null;
 }
