@@ -811,7 +811,10 @@ describe("merge: the grant comes from the user's words", () => {
         'Merging the version pull request is a release, which the user must name, whatever the setting: grant it as step `release` with the pull request in `pulls`.',
         'release named',
       ],
-      ['a bare "yes" takes what it grants from that last line', 'question last'],
+      [
+        'a bare "yes", or the number alone, takes what it grants from that last line',
+        'question last',
+      ],
     ]);
   });
 });
@@ -863,7 +866,7 @@ describe('merge: only what was asked, and a stack as one', () => {
 
   test('the question names each pull request by its number, and ends the reply', () => {
     expect(text).toContain(
-      'Name each pull request in the question by its number ("merge #41 and #42?"), and end your reply on it',
+      'Name each pull request in the question by its number ("merge #41 and #42?"), one in another repository than the session\'s as `owner/name#n`, and end your reply on it',
     );
   });
 
