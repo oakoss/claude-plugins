@@ -41,19 +41,31 @@ export function effortOf(
   return { override: 'low', label: 'low' };
 }
 
+// What these do in a check depends on its shell, so only a command that holds
+// them elsewhere keeps its meaning.
+const SCRIPTED = 'a script holding the command, such as a package.json script, named in its place';
+// `;`, not `&&`: lines run on whatever the one before exits with.
+const LINES = '; between commands and a space within one, in place of each line break';
+
 // The brief rides a TOML basic string inside shell double quotes, so these end
-// or bend it.
-const UNSAFE: readonly [string, string][] = [
-  ['"', 'a double quote'],
-  ['\\', 'a backslash'],
-  ['`', 'a backtick'],
-  ['$', 'a dollar sign'],
-  ['\n', 'a line break'],
-  ['\r', 'a carriage return'],
+// or bend it. Each carries how a check, being a command, does without it while
+// keeping its meaning.
+const UNSAFE: readonly (readonly [char: string, name: string, inCheck: string])[] = [
+  ['"', 'a double quote', 'single quotes for double quotes'],
+  ['\\', 'a backslash', SCRIPTED],
+  ['`', 'a backtick', SCRIPTED],
+  ['$', 'a dollar sign', SCRIPTED],
+  ['\n', 'a line break', LINES],
+  ['\r', 'a carriage return', LINES],
 ];
 
 export function unsafeIn(brief: string): string[] {
   return UNSAFE.filter(([c]) => brief.includes(c)).map(([, name]) => name);
+}
+
+// How the checks do without each character they hold that breaks the quoting.
+function checkRemedies(checks: string): string[] {
+  return [...new Set(UNSAFE.filter(([c]) => checks.includes(c)).map((u) => u[2]))];
 }
 
 export type CodexRequest = {
@@ -90,12 +102,24 @@ export function codexCommand(
   copyTree: string,
   configured: Effort | null,
 ): { command: string; effort: string } | { refused: string } {
-  const unsafe = unsafeIn(`${req.brief} ${req.checks}`);
-  if (unsafe.length > 0) {
-    const dollar = /\$(\w+)/.exec(`${req.brief} ${req.checks}`);
-    const hint = dollar ? ` For \`${dollar[0]}\`, write ${dollar[1]}.` : '';
+  const inBrief = unsafeIn(req.brief);
+  const inChecks = unsafeIn(req.checks);
+  if (inBrief.length > 0 || inChecks.length > 0) {
+    const dollar = /\$(\w+)/.exec(req.brief);
+    const parts = [
+      ...(inBrief.length > 0
+        ? [
+            `The brief holds ${inBrief.join(', ')}: rewrite it as plain prose, naming files and identifiers bare${dollar ? ` (for \`${dollar[0]}\`, write ${dollar[1]})` : ''}`,
+          ]
+        : []),
+      ...(inChecks.length > 0
+        ? [
+            `The checks hold ${inChecks.join(', ')}: keep each command's meaning, using ${checkRemedies(req.checks).join('; ')}`,
+          ]
+        : []),
+    ];
     return {
-      refused: `the brief or checks hold ${unsafe.join(', ')}, which break the command's quoting. Rewrite them as plain prose, naming files and identifiers bare, and ask again.${hint}`,
+      refused: `${parts.join('. ')}. These break the command's quoting; ask again.`,
     };
   }
   // Single-quoted, so any revision git takes (`HEAD~2`, `feature+fix`) passes.
