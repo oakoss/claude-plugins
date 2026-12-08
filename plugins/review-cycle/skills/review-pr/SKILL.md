@@ -27,6 +27,7 @@ The cycle's comment and fix-vs-defer policies do not apply: this skill changes n
 
 - **Which PR** — a number (`42`), a full PR URL, or a head branch name; each is a valid selector for `gh pr view`. Empty → the PR associated with the current branch (`gh pr view` with no selector); if there is none, say so and stop.
 - **Whether to post** — phrases like `and post`, `post the findings`, `comment on the PR` → post mode ON. Anything else → report in conversation only. Posting is the one outward-facing action here; it never happens by default.
+- **A full review** — `full review`, `review it fully` → the full tier, whatever the tier tool reads (Phase 2).
 - **A Codex effort** — `effort medium`, `codex effort high` → the Codex leg runs at exactly that effort on either tier, raising included. Valid values are the seven literals `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; anything else → name the invalid value, list the valid set, and stop.
 
 `effort` and the seven level literals are never PR selectors, even though each is a plausible branch name: when they are the only tokens, the selector is empty (the current branch's PR). When an effort argument was parsed and the Codex leg resolves to `skipped`, say so before the fan-out and record `effort <level> requested, unused (codex skipped)` in the report — the argument affects only that leg, so a skip silently drops it.
@@ -45,7 +46,7 @@ gh pr diff <selector> --name-only
 - `state: CLOSED` → say so and ask before proceeding.
 - `isDraft: true` → proceed (the user pointed at it deliberately) and carry "draft" into the report header.
 
-**Classify the tier** from the changed files and `additions + deletions`, with the same rule as the review cycle: **light** when every changed path is prose or inert metadata (`*.md`, `*.txt`, `*.rst`, `docs/`, `LICENSE*`, `NOTICE`, `CHANGELOG*`) or the whole diff is ~25 changed lines or fewer; **full** otherwise. Markdown a tool loads as instructions tiers as code, wherever it lives: agent bodies, `SKILL.md`, commands, hook-owned markdown, `reference/` files a skill loads, and instruction files like `AGENTS.md` and `CLAUDE.md`. Under a plugin directory that leaves only `README.md`, `LICENSE*`, `CHANGELOG*`, `NOTICE`, and `tests/` as prose. The tier decides the fan-out and whether Codex's effort is capped. Decide once, name it in the report.
+**The tier** decides the fan-out and whether Codex's effort is capped. Phase 2 takes it from the `mcp__review-cycle__tier` tool once the worktree exists; decide it once and name it in the report with its reason.
 
 **Probe the Codex leg** — optional, exactly as in the review cycle:
 
@@ -62,7 +63,7 @@ codex login status 2>&1; echo "login-exit=$?"
 - `<REMOTE>` — the remote whose URL matches the PR's base repo (`git remote -v`; usually `origin`)
 - `<OWNER>/<REPO>` — parsed from the PR's `url` field (`https://github.com/<owner>/<repo>/pull/<n>`). This is the base repo that Phase 6's `gh api` calls target — for a fork PR it is not the fork.
 
-Open the report draft now — PR, tier, leg status, auth state — and update it as phases complete. Turns end and re-wake while reviewers run; these facts are not re-derivable later without re-probing.
+Open the report draft now — PR, leg status, auth state, and the tier once Phase 2 reads it — and update it as phases complete. Turns end and re-wake while reviewers run; these facts are not re-derivable later without re-probing.
 
 ## Phase 2: Fetch the PR into a disposable worktree
 
@@ -87,6 +88,8 @@ echo "TMP=$TMP"
 ```
 
 **Record `<TMP>` (printed above) and `<WT>` = `<TMP>/wt` as literals alongside the Phase 1 values, and substitute them yourself into every later command.** A live `$WT` in a later call expands to nothing — and `cd ""` succeeds silently, leaving Codex to review whatever directory it happened to inherit. None of the `<...>` placeholders below is a shell variable.
+
+**Take the tier** from `mcp__review-cycle__tier` with `dir: "<WT>"` and `base: "<REMOTE>/<baseRefName>"`, which reads the PR's diff from its merge base. A `tier` of null, or no tool, means **full**. You may raise light to full when the user asked for a full review or the PR touches security or data handling, never lower full to light.
 
 Record `<WT>` in the report draft immediately. **If the skill aborts at any point after this — any reason, any phase — run the Phase 7 cleanup before stopping**, so the worktree is removed; if cleanup itself is impossible, tell the user the `<TMP>` path.
 
@@ -156,7 +159,7 @@ Always deliver the report in conversation, whether or not posting was requested:
 ```text
 PR #<n> review — <title>  [draft]
 <url>
-Tier: light | full
+Tier: light | full (<the tool's reason, or why you raised it>)
 Coverage:
   codex — participated (effort: low | inherited | <level> (explicit)) | skipped (<reason>[; effort <level> requested, unused]) | failed (<error>)
     auth: stored session (not exercised) | no stored session | unknown (probe unsupported)

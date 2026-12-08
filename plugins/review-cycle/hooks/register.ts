@@ -66,6 +66,7 @@ import { isSpend, NO_SPEND, spentWith } from './review/spend';
 import { reviewState, runningLeg } from './review/state';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
+import { onTier, registerTier } from './review/tier-io';
 import { uncoveredOf } from './review/witness';
 
 // Each gate keeps its own record; a hook that changes either keeps both.
@@ -240,6 +241,7 @@ async function onSessionStart(
   await registerLedger($);
   await registerScratch($);
   await registerCodexLog($);
+  await registerTier($);
   await registerSummary($);
   // A new session owes no reminder for an old one's turns.
   reviewState.owed = null;
@@ -520,6 +522,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'mcp__review-cycle__sweep' }, keptSweep);
   on('tool.call', { tool: 'mcp__review-cycle__codex_log' }, onCodexLog);
   on('tool.call', { tool: 'mcp__review-cycle__codex_command' }, onCodexCommand);
+  on('tool.call', { tool: 'mcp__review-cycle__tier' }, onTier);
   on('tool.call', { tool: SUMMARY_TOOL }, onSummary);
   on('ui.render', { component: 'ToolUse' }, (_$, e, next) =>
     e.props.tool === SUMMARY_TOOL
