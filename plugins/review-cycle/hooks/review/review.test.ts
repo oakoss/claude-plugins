@@ -752,4 +752,30 @@ describe('the summary tool', () => {
     };
     expect(r.result).toBe('review-cycle summary: `text` is empty.');
   });
+  test("the status rollup totals a window of the kept cycles' UTC days", async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    await ($ as any).session.start({ source: 'startup' });
+    for (const at of ['2026-11-30T12:00:00Z', '2026-12-05T12:00:00Z', '2026-12-07T01:00:00Z']) {
+      w.now = Date.parse(at);
+      await summarize($, 'Review cycle complete.\n\nIterations: 1 (converged)');
+    }
+    const cycles = async (input: object) =>
+      JSON.parse(
+        ((await $.tool.call({ tool: 'mcp__review-cycle__status', ...input })) as { result: string })
+          .result,
+      ).cycles?.cycles;
+    expect(await cycles({ rollup: true })).toBe(3);
+    expect(await cycles({ cyclesFrom: '2026-12-01', cyclesBefore: '2026-12-07' })).toBe(1);
+    expect(await cycles({ cyclesFrom: '2026-12-07' })).toBe(1);
+    const bad = JSON.parse(
+      (
+        (await $.tool.call({ tool: 'mcp__review-cycle__status', cyclesFrom: 20_261_207 })) as {
+          result: string;
+        }
+      ).result,
+    );
+    expect([bad.cycles, bad.error]).toEqual([null, null]);
+    expect(bad.cyclesError).toContain('YYYY-MM-DD');
+  });
 });

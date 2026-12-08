@@ -459,6 +459,24 @@ function statedOf(cost: readonly IterationCost[]): Spent<number | null> & { isPa
   };
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// The cycles kept on `from` or later and before `before`, so a change to the
+// loop can be compared with the cycles before it. A cycle keeps only its UTC day.
+export function cyclesIn(
+  cycles: readonly Cycle[],
+  { from, before }: { from?: string; before?: string },
+): readonly Cycle[] {
+  for (const day of [from, before]) {
+    if (day !== undefined && !DAY.test(day)) {
+      throw new TypeError(`${JSON.stringify(day)} is no day: give it as YYYY-MM-DD`);
+    }
+  }
+  return cycles.filter(
+    (c) => (from === undefined || c.date >= from) && (before === undefined || c.date < before),
+  );
+}
+
 // Totals over the kept cycles. A finding two legs raised counts once in the
 // totals, and once for each leg in `byLeg`.
 export function rollupOf(cycles: readonly Cycle[]): Rollup {
