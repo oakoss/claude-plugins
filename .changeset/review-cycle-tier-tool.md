@@ -1,0 +1,5 @@
+---
+review-cycle: minor
+---
+
+A review's tier now comes from a tool, `mcp__review-cycle__tier`, instead of a rule the agent applied from prose, and both `/review-cycle:review` and `/review-cycle:review-pr` use it. It answers `light` or `full` with the reason that decided it, such as `14 changed lines of code` or `every path is prose: README.md`, and the summary's `Tier:` line shows that reason. A diff is light when every path is prose or its changed lines of code are 25 or fewer. A release note no longer pushes a small fix over the limit, lockfiles and files `.gitattributes` marks `linguist-generated` are left out of the count, and images and fonts no longer make a docs change full. Markdown a tool loads as instructions still counts as code. When the tier cannot be read, or the tool is missing, the review runs full; say "full review" to get the full fan-out whatever the diff. Each kept review cycle records its tier's reason, so the status rollup can show whether light cycles missed anything.
