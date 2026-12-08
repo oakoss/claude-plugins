@@ -5,7 +5,7 @@ import { reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
 import { nextRound } from './rounds';
-import { drop, LEG_BUDGET_MS, reviewState, type Leg } from './state';
+import { addRoundTree, claimChurn, drop, LEG_BUDGET_MS, reviewState, type Leg } from './state';
 import { storeReview } from './stored-reviews-io';
 import { hasReceipt, isReviewerType } from './witness';
 
@@ -77,8 +77,11 @@ export async function onAgentSpawn(
     reviewState.legs.set(r.agentId, leg);
     const id = r.agentId;
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
+    // A /clear fires no session.start, so a round checks whose cycle it joins.
+    if (counts) claimChurn(await $.session.id().catch(() => null));
     if (counts && spawnTree !== null && spawnTree !== reviewState.round?.tree) {
       const { round, note } = nextRound(reviewState.round, spawnTree);
+      addRoundTree(spawnTree);
       reviewState.round = round;
       reviewState.roundNote = note ?? reviewState.roundNote;
     }

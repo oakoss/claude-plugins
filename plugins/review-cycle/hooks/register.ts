@@ -43,6 +43,7 @@ import { answeredTurn, heardPrompt } from './publish/prompt';
 import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/push-check';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
+import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
 import { coverageOf } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
@@ -63,7 +64,7 @@ import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
-import { reviewState, runningLeg } from './review/state';
+import { churnUnread, claimChurn, reviewState, runningLeg } from './review/state';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { onTier, registerTier } from './review/tier-io';
@@ -248,6 +249,8 @@ async function onSessionStart(
   await clearOffGates($);
   if (!baseState.gates.review && !baseState.gates.publish) return next(e);
   await recallOnce($);
+  // A review cycle belongs to one session id; a reload keeps it.
+  claimChurn(await $.session.id().catch(() => null));
   // What callbacks outside a hook change (a nudge, a capped leg) is kept here.
   ticker?.cancel();
   ticker = $.clock.every(1000, () => void keep($));
@@ -374,6 +377,16 @@ async function onStatus(
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
     status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
+    if (reviewState.round !== null) {
+      const unread = churnUnread();
+      status.churn =
+        unread !== null
+          ? { error: unread }
+          : await readChurn(gitOf($), root.top, reviewState.roundTrees, tree).then(
+              (c) => ({ ...churnLines(c), fixingRounds: c.fixing, rounds: c.rounds }),
+              (error: unknown) => ({ error: messageOf(error) }),
+            );
+    }
     if (e.rollup === true || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
       const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
       await addRollup($, root.common, status, window);

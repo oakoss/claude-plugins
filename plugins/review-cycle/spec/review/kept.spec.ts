@@ -43,6 +43,8 @@ function source(): KeptReviewSource {
     reviewerChanges: ['git add'],
     roundsFrom: 1,
     reviewing: '# Review cycle',
+    roundTrees: ['t0', 't1'],
+    churnSession: 's1',
   };
 }
 
@@ -70,6 +72,8 @@ describe('keptReviewOf', () => {
       reviewerChanges: ['git add'],
       roundsFrom: 1,
       reviewing: '# Review cycle',
+      roundTrees: ['t0', 't1'],
+      churnSession: 's1',
       round: s.round,
     });
   });

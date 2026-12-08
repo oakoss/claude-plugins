@@ -1,9 +1,17 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
-import { headOf, messageOf, treeOf } from '../base/git';
+import { headOf, messageOf, treeOf, worktreeTree } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
-import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
+import { churnLines, readChurn } from './churn';
+import {
+  cycleOf,
+  isSummary,
+  measuredOf,
+  missingFields,
+  recordCycle,
+  withChurnLines,
+} from './cycles';
 import { keepReview } from './keep';
-import { endCycle, reviewState } from './state';
+import { churnUnread, endChurn, endCycle, reviewState } from './state';
 import { summaryText } from './summary';
 
 export async function registerSummary($: $): Promise<void> {
@@ -27,24 +35,63 @@ export async function registerSummary($: $): Promise<void> {
 // when it kept nothing, the reason follows the block. What it could not read
 // shows in the rollup's `incomplete`.
 export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
-  const text = summaryText(e);
-  if (text === '') return { result: 'review-cycle summary: `text` is empty.' };
+  const given = summaryText(e);
+  if (given === '') return { result: 'review-cycle summary: `text` is empty.' };
+  if (!isSummary(given)) return { result: `${given}\n\n${NOT_A_SUMMARY}` };
+  const lines = await within($, churnFor($), "reading the cycle's churn").catch((error: unknown) =>
+    unknown(messageOf(error)),
+  );
+  const text = withChurnLines(given, lines);
+  const read = !lines.churn.startsWith('unknown (');
+  const wrote =
+    text === given
+      ? []
+      : [
+          read
+            ? 'review-cycle wrote the Churn and Growth lines from the trees its review rounds were given.'
+            : 'review-cycle wrote the Churn and Growth lines as unknown: it could not read them from its review rounds.',
+        ];
+  const missing = missingFields(text);
+  if (missing.length > 0 && !reviewState.summaryWarned) {
+    reviewState.summaryWarned = true;
+    const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with those filled in, or as it is to keep it without.`;
+    return { result: [text, ...wrote, ask].join('\n\n') };
+  }
+  // The warning is spent on this pass, whether or not the cycle is kept.
+  reviewState.summaryWarned = false;
   let note: string | null;
   try {
     note = await within($, recordSummary($, text), 'recording the review cycle');
   } catch (error) {
     note = `review-cycle may not have kept this cycle for its rollup (${messageOf(error)}).`;
   }
-  return { result: note === null ? text : `${text}\n\n${note}` };
+  return { result: [text, ...wrote, ...(note === null ? [] : [note])].join('\n\n') };
+}
+
+const NOT_A_SUMMARY =
+  'review-cycle did not keep this cycle for its rollup: the block has no `Iterations:` line.';
+
+const unknown = (why: string) => ({ churn: `unknown (${why})`, growth: `unknown (${why})` });
+
+// The cycle's churn and growth from its rounds' trees to the working tree, or
+// why they could not be read.
+async function churnFor($: $): Promise<{ churn: string; growth: string }> {
+  const unread = churnUnread();
+  if (unread !== null) return unknown(unread);
+  try {
+    const root = await ensureRoot($);
+    if (!root) return unknown('not in a git repository');
+    const now = await worktreeTree(gitOf($), root.top);
+    return churnLines(await readChurn(gitOf($), root.top, reviewState.roundTrees, now));
+  } catch (error) {
+    return unknown(messageOf(error));
+  }
 }
 
 // Orders this session's cycles as `roundsAt` orders its rounds.
 let cyclesAt = 0;
 
 async function recordSummary($: $, text: string): Promise<string | null> {
-  if (!isSummary(text)) {
-    return 'review-cycle did not keep this cycle for its rollup: the block has no `Iterations:` line.';
-  }
   const root = await ensureRoot($);
   if (!root) return 'review-cycle did not keep this cycle for its rollup: not in a git repository.';
   const now = await $.clock.now();
@@ -78,6 +125,7 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     throw error;
   }
   endCycle();
+  endChurn();
   void keepReview($);
   return null;
 }

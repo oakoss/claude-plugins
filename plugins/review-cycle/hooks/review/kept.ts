@@ -41,6 +41,8 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
     reviewerChanges: s.reviewerChanges,
     roundsFrom: s.roundsFrom,
     reviewing: s.reviewing,
+    roundTrees: s.roundTrees,
+    churnSession: s.churnSession,
   };
 }
 
@@ -64,6 +66,8 @@ export function restoredReviewOf(k: KeptReview): RestoredReview {
     reviewerChanges: k.reviewerChanges,
     roundsFrom: k.roundsFrom,
     reviewing: k.reviewing,
+    roundTrees: k.roundTrees,
+    churnSession: k.churnSession,
   } satisfies Record<keyof RestoredReview, unknown>;
 }
 
@@ -153,6 +157,8 @@ export function isKeptReview(k: unknown): k is KeptReview {
     Number.isInteger(k.roundsFrom) &&
     (k.roundsFrom as number) >= 0 &&
     (k.roundsFrom as number) <= k.reviews.length &&
-    (k.reviewing === null || typeof k.reviewing === 'string')
+    (k.reviewing === null || typeof k.reviewing === 'string') &&
+    isStrings(k.roundTrees) &&
+    (k.churnSession === null || typeof k.churnSession === 'string')
   );
 }

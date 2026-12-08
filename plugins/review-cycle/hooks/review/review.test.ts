@@ -538,6 +538,12 @@ const row = (tool: string, input: unknown) => ({
   isInterrupted: false,
 });
 
+// The lines the summary tool fills when no review round ran in the test.
+const NO_CHURN = [
+  'Churn: unknown (no review round kept for this cycle)',
+  'Growth: unknown (no review round kept for this cycle)',
+].join('\n');
+
 const summarize = async ($: any, text: string) =>
   ((await $.tool.call({ tool: 'mcp__review-cycle__summary', text })) as { result: string }).result;
 const cycleKeys = (store: Map<string, unknown>) =>
@@ -585,6 +591,7 @@ describe('the summary tool', () => {
       'Iterations: 2 (converged)',
       "Convergence: iteration 2: 1 of 2 from this cycle's fixes",
       'Cost: iteration 1: 12 min wall-clock, 5 legs, 253086 subagent tokens, 1812691 Codex tokens, iteration 2: 3 min wall-clock, 1 leg, 36458 subagent tokens',
+      NO_CHURN,
       'Findings fixed inline: 2',
       '  - a.ts:1 — misses the empty case (code-reviewer, above)',
       '  - a.spec.ts — no test for it (pr-test-analyzer, below)',
@@ -615,7 +622,7 @@ describe('the summary tool', () => {
       { tier: 'full', iterations: 2, fixed: 2, deferred: 0, cost: { ...spent, isPartial: false } },
     ]);
   });
-  const FULL = `${BLOCK}\nIterations: 1 (converged)\nConvergence: iteration 1 only\nFindings fixed inline: 0\nFindings deferred: 0`;
+  const FULL = `${BLOCK}\nIterations: 1 (converged)\nConvergence: iteration 1 only\nCost: iteration 1: 1 min wall-clock, 1 leg\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
   test('keeps two cycles summarized at once as two', async ($, on) => {
     const store = fakeStore(on);
     fakeWorld(on);
@@ -631,7 +638,7 @@ describe('the summary tool', () => {
     const id = await legUnderWay($);
     await step($, id);
     await finishLeg($, id, false);
-    const costed = `${FULL}\nCost: iteration 1: 2 min wall-clock, 1 leg`;
+    const costed = FULL.replace(/^Cost:.*$/m, 'Cost: iteration 1: 2 min wall-clock, 1 leg');
     await summarize($, costed);
     const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(first.cycles.recent.at(-1).cost).toMatchObject({
@@ -678,7 +685,11 @@ describe('the summary tool', () => {
       `${BLOCK}\n\nreview-cycle did not keep this cycle for its rollup: the block has no \`Iterations:\` line.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
-    const partial = `${BLOCK}\nIterations: 2 (converged)\nFindings fixed inline: 0\nFindings deferred: 0`;
+    const partial = `${BLOCK}\nIterations: 2 (converged)\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
+    expect(await summarize($, partial)).toBe(
+      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Cost:\`. Pass the summary again with those filled in, or as it is to keep it without.`,
+    );
+    expect(cycleKeys(store)).toHaveLength(0);
     expect(await summarize($, partial)).toBe(partial);
     expect(cycleKeys(store)).toHaveLength(1);
     const status = JSON.parse(
@@ -699,6 +710,22 @@ describe('the summary tool', () => {
       `${FULL}\n\nreview-cycle did not keep this cycle for its rollup: not in a git repository.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
+  });
+  test('a warned summary that is not kept still spends the warning, and unread lines say so', async ($, on) => {
+    fakeStore(on);
+    fakeWorld(on, {
+      git: (a) =>
+        a.includes('--show-toplevel')
+          ? { exitCode: 128, stderr: 'fatal: not a git repository' }
+          : null,
+    });
+    await ($ as any).session.start({ source: 'startup' });
+    const partial = `${BLOCK}\nIterations: 1 (converged)\nChurn: none\nGrowth: none\nFindings fixed inline: 0\nFindings deferred: 0`;
+    const first = await summarize($, partial);
+    expect(first).toContain('review-cycle wrote the Churn and Growth lines as unknown');
+    expect(first).toContain('it needs `Cost:`');
+    expect(await summarize($, partial)).toContain('not in a git repository');
+    expect(await summarize($, partial)).toContain('it needs `Cost:`');
   });
   test("keeps a cycle with its commit's tree", async ($, on) => {
     const store = fakeStore(on);
@@ -758,7 +785,7 @@ describe('the summary tool', () => {
     await ($ as any).session.start({ source: 'startup' });
     for (const at of ['2026-11-30T12:00:00Z', '2026-12-05T12:00:00Z', '2026-12-07T01:00:00Z']) {
       w.now = Date.parse(at);
-      await summarize($, 'Review cycle complete.\n\nIterations: 1 (converged)');
+      await summarize($, FULL);
     }
     const cycles = async (input: object) =>
       JSON.parse(

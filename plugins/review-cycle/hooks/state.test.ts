@@ -41,6 +41,41 @@ const SHIP_FIX = {
   held: false,
 };
 
+describe("a cycle's churn across a reload", () => {
+  const trees = ['a'.repeat(40), 'b'.repeat(40)];
+  const churnAfter = async ($: any, on: any, session: string, owner: string | null = 's1') => {
+    fakeWorld(on, {
+      git: (a) =>
+        a.startsWith('git diff --shortstat')
+          ? { stdout: ' 1 file changed, 2 insertions(+)\n' }
+          : null,
+    });
+    on('session.id', () => ({ value: session }));
+    reloadInto(
+      on,
+      keptRecord({
+        round: { tree: trees[1], n: 2, first: trees[0], counted: true },
+        roundTrees: trees,
+        churnSession: owner,
+      }),
+    );
+    await startSession($);
+    return statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' })).churn;
+  };
+
+  test('a reload in the same session keeps its rounds', async ($, on) => {
+    expect(await churnAfter($, on, 's1')).toMatchObject({ rounds: 2, growth: '+2 -0' });
+  });
+
+  test('a cycle whose session was never recorded survives a reload', async ($, on) => {
+    expect(await churnAfter($, on, 's1', null)).toMatchObject({ rounds: 2 });
+  });
+
+  test("a new session ends the last one's cycle, round and trees", async ($, on) => {
+    expect(await churnAfter($, on, 's2')).toBeUndefined();
+  });
+});
+
 describe('a reload of the module', () => {
   test('keeps what reviewers saw in the host state', async ($, on) => {
     fakeWorld(on);
@@ -55,7 +90,7 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-19');
+    expect(kept?.shape).toBe('gate-20');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
