@@ -138,7 +138,7 @@ describe('codexCommand', () => {
 
   const SCRIPTED =
     'a script holding the command, such as a package.json script, named in its place';
-  const LINES = '; between commands and a space within one, in place of each line break';
+  const LINES = '`;` between commands and a space within one, in place of each line break';
   test.each([
     ['grep "a b" f', 'a double quote', 'single quotes for double quotes'],
     [String.raw`grep a\.b f`, 'a backslash', SCRIPTED],
@@ -152,6 +152,11 @@ describe('codexCommand', () => {
   ])('the checks holding %j are told how to keep its meaning', (checks, name, fix) => {
     expect(refusal({ checks })).toBe(
       `The checks hold ${name}: keep each command's meaning, using ${fix}. These break the command's quoting; ask again.`,
+    );
+  });
+  test('two remedies read apart', () => {
+    expect(refusal({ checks: 'grep "a b" f\npnpm test' })).toBe(
+      `The checks hold a double quote, a line break: keep each command's meaning, using single quotes for double quotes; ${LINES}. These break the command's quoting; ask again.`,
     );
   });
   test.each(['HEAD~2', 'main@{u}', 'origin/feature+fix', 'origin/équipe'])(
