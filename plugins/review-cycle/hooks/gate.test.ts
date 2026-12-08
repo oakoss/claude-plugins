@@ -224,6 +224,12 @@ describe('where the commit lands', () => {
   });
 });
 
+// A second remote, `upstream`, in another repository, whose dry run deletes `old`.
+const toUpstream = (a: string) =>
+  a.includes('push --dry-run') && a.includes(DRY_FLAGS) && a.includes('upstream')
+    ? { stdout: 'To /upstream.git\n-\t:refs/heads/old\t[deleted]\nDone' }
+    : null;
+
 // Each copy here is an ancestor of the pushed tip, so it is its own merge base.
 const copyIsBase = (a: string) =>
   a.startsWith('git merge-base ') ? { stdout: `${a.split(' ').at(-1)}\n` } : null;
@@ -1811,6 +1817,15 @@ describe('the stop-before setting', () => {
     expect(denied(r, '"step":"delete"')).toBe(true);
     expect(denied(r, '`gh pr merge --delete-branch`')).toBe(true);
     await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
+  });
+  test("a delete granted on origin does not run on another remote's branch of that name", async ($, on) => {
+    const origin = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
+    const git = (a: string) => toUpstream(a) ?? origin(a);
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'git push upstream --delete old'))).toBe(false);
     expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
   });
   test("a pull request's push runs unnoted, but still asks before main", async ($, on) => {

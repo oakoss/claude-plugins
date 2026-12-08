@@ -268,17 +268,19 @@ export async function onActOn(
   const at = await $.clock.now();
   if (publishState.messages !== message) return { result: NEWER };
   const id = `${STORE_TAG}.${++granted}`;
+  const refs = refsFor(c.offer);
   const s: StandingGrant = {
     id,
     record: entryName(at, id),
     step: c.offer.step,
     grant: grantFor(c.offer),
-    refs: refsFor(c.offer),
+    refs,
     targets,
     quote: normal(quote),
     at,
     message,
     held: false,
+    ...(refs.length > 0 && { remote }),
   };
   adding = id;
   publishState.grants = [

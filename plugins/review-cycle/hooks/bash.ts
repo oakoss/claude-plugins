@@ -22,6 +22,7 @@ import {
 import { mcpAction, shownCall, type GhAction, type PushRef } from './base/github';
 import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
+import { remoteIdentity } from './base/repo-url';
 import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import { committingAlias, readCommand, shownCommand } from './base/shell/command';
@@ -70,6 +71,23 @@ export async function onGithubTool(
   spendAfter($, use, r.isError !== true, by);
   const notes = [...unaskedNotes($, gh.ran), ...(gh.notes ?? []), ...unsaved()];
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
+}
+
+// The push URLs of each remote a standing grant names; none when unread, so
+// no push fits that grant.
+async function grantRemotes($: $, root: Repo): Promise<Map<string, string[]>> {
+  const io = leaseIoOf($, root);
+  const remotes = new Map<string, string[]>();
+  const named = publishState.grants.filter((g) => g.refs.length > 0);
+  for (const name of new Set(named.map((g) => g.remote ?? 'origin'))) {
+    const urls = await io.urls(name);
+    const push = 'asks' in urls ? [] : urls.push.split('\n').filter((u) => u.trim() !== '');
+    remotes.set(
+      name,
+      push.map((u) => remoteIdentity(u)),
+    );
+  }
+  return remotes;
 }
 
 // A pull request's head resolves to a branch of whichever repository it is in.
@@ -365,7 +383,12 @@ async function judgeBash(
       const t = await pushTargets(gitOf($), root.top, push.argv);
       // A push whose words delete is read as deleting every ref, whatever its dry run shows.
       const use: Use = {
-        git: t.refs.map((ref) => ({ ref: ref.to, deletes: ref.flag === '-' || push.deletes })),
+        git: t.refs.map((ref) => ({
+          ref: ref.to,
+          deletes: ref.flag === '-' || push.deletes,
+          url: ref.url,
+        })),
+        remotes: await grantRemotes($, root),
       };
       standing = { by: null, use };
       for (const s of t.failed === null ? standingFor(use) : []) {

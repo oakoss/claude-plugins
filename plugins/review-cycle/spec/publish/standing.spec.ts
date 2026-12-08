@@ -54,6 +54,50 @@ const tagIn = (repo: string | null): GhAction => ({
 });
 const at = (a: GhAction, here: string | null) => ({ gh: [a], here });
 
+describe('a git push fits a grant only where its remote pushes', () => {
+  const del = { ...standing({ step: 'delete', branch: 'old' }), remote: 'origin' };
+  const toUpstream = { ...del, remote: 'upstream' };
+  const origin = new Map([['origin', ['github.com/o/r']]]);
+  const deleteTo = (url?: string) => ({
+    git: [{ ref: 'refs/heads/old', deletes: true, ...(url === undefined ? {} : { url }) }],
+    remotes: origin,
+  });
+
+  test.each([
+    ['the same repository by SSH', 'git@github.com:o/r.git', true],
+    ['the same repository by HTTPS', 'https://github.com/o/r', true],
+    ['a fork of the same name', 'git@github.com:me/r.git', false],
+    ['another repository', 'https://github.com/other/x', false],
+  ])('a delete to %s', (_name, url, want) => {
+    expect(fits(del, deleteTo(url))).toBe(want);
+  });
+
+  test('a local path matches itself', () => {
+    const local = {
+      git: deleteTo('/remote.git').git,
+      remotes: new Map([['origin', ['/remote.git']]]),
+    };
+    expect(fits(del, local)).toBe(true);
+  });
+
+  test('a remote whose URLs could not be read fits nothing', () => {
+    const unread = { ...deleteTo('git@github.com:o/r.git'), remotes: new Map([['origin', []]]) };
+    expect(fits(del, unread)).toBe(false);
+  });
+
+  test("a grant names its remote: origin's push does not fit a grant on upstream", () => {
+    expect(fits(toUpstream, deleteTo('git@github.com:o/r.git'))).toBe(false);
+  });
+
+  test('a grant on another remote than origin fits no GitHub write', () => {
+    expect(fits(toUpstream, at(deleteIn(null), 'o/r'))).toBe(false);
+  });
+
+  test('a push the gate did not judge carries no URL and is checked by its branch', () => {
+    expect(fits(del, deleteTo())).toBe(true);
+  });
+});
+
 describe('a GitHub write fits a grant only in this repository', () => {
   const del = standing({ step: 'delete', branch: 'old' });
   const tagDel = standing({ step: 'force-push-tag', version: 'v1' });
