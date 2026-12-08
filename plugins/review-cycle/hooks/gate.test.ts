@@ -2887,6 +2887,13 @@ describe('the stop-before setting', () => {
     );
     expect(denied(other, '"step":"delete"')).toBe(false);
   });
+  test("a delete granted on origin does not run in another repository's branch of that name", async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'gh api -X DELETE repos/other/r/git/refs/heads/old'))).toBe(false);
+    expect(ran(await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old'))).toBe(true);
+  });
   test('a branch delete whose repository cannot be read says so', async ($, on) => {
     const gh = github('fix/x');
     const git = (a: string) =>

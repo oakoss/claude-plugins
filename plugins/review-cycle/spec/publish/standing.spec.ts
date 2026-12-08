@@ -44,6 +44,45 @@ const updates = (...refs: string[]) => ({ git: refs.map((ref) => ({ ref, deletes
 const deletes = (ref: string) => ({ git: [{ ref, deletes: true }] });
 const approve = (...lookup: string[]): GhAction => ({ kind: 'approve', lookup });
 
+const deleteIn = (repo: string | null): GhAction => ({
+  kind: 'push',
+  ref: { asks: 'it deletes', force: false, branch: { name: 'old', repo, deletes: true } },
+});
+const tagIn = (repo: string | null): GhAction => ({
+  kind: 'push',
+  ref: { asks: 'it force-updates the tag', force: true, tag: 'v1', tagRepo: repo },
+});
+const at = (a: GhAction, here: string | null) => ({ gh: [a], here });
+
+describe('a GitHub write fits a grant only in this repository', () => {
+  const del = standing({ step: 'delete', branch: 'old' });
+  const tagDel = standing({ step: 'force-push-tag', version: 'v1' });
+
+  test.each([
+    ['the current repository by placeholder', null, 'o/r', true],
+    ['this repository by name', 'o/r', 'o/r', true],
+    ['this repository in another case', 'O/R', 'o/r', true],
+    ['this repository with its host', 'github.com/o/r', 'o/r', true],
+    ['another repository', 'other/r', 'o/r', false],
+    ['a fork of the same name', 'fork/r', 'o/r', false],
+    ['a named repository with this one unread', 'o/r', null, false],
+  ])('a delete in %s', (_name, repo, here, want) => {
+    expect(fits(del, at(deleteIn(repo), here))).toBe(want);
+  });
+
+  test('a tag write in another repository does not fit', () => {
+    expect(fits(tagDel, at(tagIn('o/r'), 'o/r'))).toBe(true);
+    expect(fits(tagDel, at(tagIn('other/r'), 'o/r'))).toBe(false);
+  });
+
+  test('the same owner and name on two hosts are two repositories', () => {
+    const ghe = { kind: 'push', ref: { branch: 'old', repo: 'ghe.example/o/r' } } as const;
+    const push = standing({ step: 'push', branch: 'old' });
+    expect(fits(push, at(ghe, 'github.com/o/r'))).toBe(false);
+    expect(fits(push, at(ghe, 'o/r'))).toBe(true);
+  });
+});
+
 describe('fits', () => {
   test('a push only to the refs it names', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });

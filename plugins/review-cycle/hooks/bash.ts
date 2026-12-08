@@ -19,7 +19,7 @@ import {
   type Refs,
   type Repo,
 } from './base/git';
-import { mcpAction, shownCall, type GhAction } from './base/github';
+import { mcpAction, shownCall, type GhAction, type PushRef } from './base/github';
 import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
 import { marketplaceOf } from './base/settings';
@@ -72,8 +72,14 @@ export async function onGithubTool(
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
 
+// A pull request's head resolves to a branch of whichever repository it is in.
+const repoNamed = (ref: PushRef): boolean =>
+  'asks' in ref
+    ? (ref.branch?.repo ?? ref.tagRepo ?? null) !== null
+    : 'head' in ref || ref.repo !== null;
+
 // What a GitHub step does, with this repository read only when a standing
-// grant may need a pull request it names told apart from another's.
+// grant may need a pull request or a ref it names told apart from another's.
 // `resolved` fills in as merges and reviews named by branch are looked up.
 async function ghUse(
   $: $,
@@ -82,8 +88,9 @@ async function ghUse(
   const resolved = new Map<string, string>();
   const named = actions.some(
     (a) =>
-      (a.kind === 'merge' || a.kind === 'approve' || a.kind === 'comment') &&
-      Array.isArray(a.lookup),
+      ((a.kind === 'merge' || a.kind === 'approve' || a.kind === 'comment') &&
+        Array.isArray(a.lookup)) ||
+      ((a.kind === 'push' || a.kind === 'unreviewed') && repoNamed(a.ref)),
   );
   if (!named || publishState.grants.length === 0) return { gh: actions, resolved };
   const here = await sessionRepo($);

@@ -50,16 +50,40 @@ const deleting = (s: StandingGrant): boolean => s.step === 'delete';
 export const grantable = (ref: PushRef): boolean =>
   !('asks' in ref) || ref.branch !== undefined || ref.tag !== undefined;
 
-function pushFits(s: StandingGrant, ref: PushRef): boolean {
+// A grant's question names `origin`, so it fits only this repository's ref:
+// null is gh's current repository, and a named one must be `here`.
+// `owner/name` with an optional host before it; a host is compared only when
+// both sides name one.
+function sameRepo(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((r) => r.toLowerCase().split('/'));
+  if (x === undefined || y === undefined || x.slice(-2).join('/') !== y.slice(-2).join('/')) {
+    return false;
+  }
+  return x.length < 3 || y.length < 3 || x[0] === y[0];
+}
+
+const isHere = (repo: string | null | undefined, here: string | null | undefined): boolean =>
+  repo === null || repo === undefined || (typeof here === 'string' && sameRepo(repo, here));
+
+function pushFits(s: StandingGrant, ref: PushRef, here: string | null | undefined): boolean {
   if (s.grant.push === 'none') return false;
   if ('branch' in ref && typeof ref.branch === 'string') {
-    return !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`);
+    const repo = 'repo' in ref ? ref.repo : null;
+    return !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`) && isHere(repo, here);
   }
   if ('asks' in ref && ref.branch !== undefined) {
-    return ref.branch.deletes === deleting(s) && s.refs.includes(`refs/heads/${ref.branch.name}`);
+    return (
+      ref.branch.deletes === deleting(s) &&
+      s.refs.includes(`refs/heads/${ref.branch.name}`) &&
+      isHere(ref.branch.repo, here)
+    );
   }
   if ('asks' in ref && ref.tag !== undefined) {
-    return (ref.deletes === true) === deleting(s) && s.refs.includes(`refs/tags/${ref.tag}`);
+    return (
+      (ref.deletes === true) === deleting(s) &&
+      s.refs.includes(`refs/tags/${ref.tag}`) &&
+      isHere(ref.tagRepo, here)
+    );
   }
   return false;
 }
@@ -105,7 +129,7 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     // With the Review gate off, a write past every review is judged as a push.
     case 'push':
     case 'unreviewed': {
-      return pushFits(s, a.ref);
+      return pushFits(s, a.ref, where.here);
     }
     // `gh stack link` opens pull requests too, so a grant of one is judged for it.
     case 'stack': {
