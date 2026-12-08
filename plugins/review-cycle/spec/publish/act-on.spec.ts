@@ -369,6 +369,35 @@ describe("another repository's pull request", () => {
     const r = refusal({ step: 'merge', pulls: ['446'] }, 'merge other/x#446', 'merge other/x#446');
     expect(r).toContain('#446');
   });
+
+  describe('by its number alone, when the question answered named it', () => {
+    test.each([
+      ['the question named it', 'Merge other/x#446?'],
+      ['the question named it by URL', 'Merge https://github.com/other/x/pull/446?'],
+      ['the question named two', 'Merge other/x#446? Separately, release other/x#452?'],
+    ])('is named: %s', (_name, question) => {
+      expect(refusal(other, 'merge 446', 'Ok, lets merge 446', question)).toBeNull();
+    });
+
+    test('a release of another repository is named the same way', () => {
+      const release = { step: 'release', pulls: ['other/x#452'] };
+      expect(refusal(release, 'release 452', 'release 452', 'Release other/x#452?')).toBeNull();
+    });
+
+    test.each([
+      ['two repositories have that number', 'Merge other/x#446 or more/y#446?'],
+      ['this repository has it too', 'Merge #446, or other/x#446?'],
+      ['the question named another number', 'Merge other/x#447?'],
+      ['the question named that number in another repository', 'Merge more/y#446?'],
+    ])('is not named: %s', (_name, question) => {
+      expect(refusal(other, 'merge 446', 'merge 446', question)).toContain('other/x#446');
+    });
+
+    test('a number tied to another repository in the quote still names that one', () => {
+      const r = refusal(other, 'merge more/y#446', 'merge more/y#446', 'Merge other/x#446?');
+      expect(r).toContain('other/x#446');
+    });
+  });
 });
 
 describe('stopWordIn', () => {
