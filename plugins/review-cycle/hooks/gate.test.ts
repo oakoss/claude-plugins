@@ -224,6 +224,24 @@ describe('where the commit lands', () => {
   });
 });
 
+// A second remote, `upstream`, in another repository, whose dry run deletes `old`.
+const toUpstream = (a: string) => {
+  if (a === 'git remote get-url --push --all upstream') return { stdout: '/upstream.git\n' };
+  return a.includes('push --dry-run') && a.includes(DRY_FLAGS) && a.includes('upstream')
+    ? { stdout: 'To /upstream.git\n-\t:refs/heads/old\t[deleted]\nDone' }
+    : null;
+};
+
+// An origin on a GitLab subgroup: git prints its push URL without the user.
+const gitlabOrigin = (a: string) => {
+  if (a === 'git remote get-url --push --all origin') {
+    return { stdout: 'git@gitlab.example:g/sub/repo.git\n' };
+  }
+  return a.includes('push --dry-run') && a.includes(DRY_FLAGS)
+    ? { stdout: 'To gitlab.example:g/sub/repo.git\n-\t:refs/heads/old\t[deleted]\nDone' }
+    : remoteSide()(a);
+};
+
 // Each copy here is an ancestor of the pushed tip, so it is its own merge base.
 const copyIsBase = (a: string) =>
   a.startsWith('git merge-base ') ? { stdout: `${a.split(' ').at(-1)}\n` } : null;
@@ -1813,6 +1831,37 @@ describe('the stop-before setting', () => {
     await asked($, 'Delete `old` from `origin`?');
     expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
   });
+  test("a delete granted on origin does not run on another remote's branch of that name", async ($, on) => {
+    const origin = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
+    const git = (a: string) => toUpstream(a) ?? origin(a);
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'git push upstream --delete old'))).toBe(false);
+    expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
+  });
+  test('a delete granted on upstream runs there, and not on origin', async ($, on) => {
+    const origin = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
+    const git = (a: string) => toUpstream(a) ?? origin(a);
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `upstream`?');
+    expect(ran(await bash($, 'git push origin --delete old'))).toBe(false);
+    expect(ran(await bash($, 'git push upstream --delete old'))).toBe(true);
+  });
+  test("a grant whose remote's URLs cannot be read says so when it refuses", async ($, on) => {
+    const origin = remoteSide({ 'origin --delete old': ['-\t:refs/heads/old\t[deleted]'] });
+    const git = (a: string) =>
+      a.startsWith('git remote get-url')
+        ? { exitCode: 2, stderr: "error: No such remote 'origin'\n" }
+        : origin(a);
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git }));
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    const r = await bash($, 'git push origin --delete old');
+    expect(ran(r)).toBe(false);
+    expect(denied(r, "A standing grant was not applied: reading origin's URLs failed")).toBe(true);
+  });
   test("a pull request's push runs unnoted, but still asks before main", async ($, on) => {
     const w = fakeWorld(
       on,
@@ -2886,6 +2935,41 @@ describe('the stop-before setting', () => {
       true,
     );
     expect(denied(other, '"step":"delete"')).toBe(false);
+  });
+  test("a delete granted on origin does not run in another repository's branch of that name", async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: github('fix/x') });
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'gh api -X DELETE repos/other/r/git/refs/heads/old'))).toBe(false);
+    expect(ran(await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old'))).toBe(true);
+  });
+  test("with gh defaulting to upstream, a delete granted on origin runs in origin's repository", async ($, on) => {
+    const gh = github('fix/x', 'main', false, 'github.com/up/r');
+    const git = (a: string) =>
+      a === 'git remote get-url --push --all origin'
+        ? { stdout: 'git@github.com:o/r.git\n' }
+        : gh(a);
+    fakeWorld(on, { settings: { local: stops('never stop') }, git });
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    const placeholder = 'gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/old';
+    expect(ran(await bash($, placeholder))).toBe(false);
+    expect(ran(await bash($, 'gh api -X DELETE repos/up/r/git/refs/heads/old'))).toBe(false);
+    expect(ran(await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old'))).toBe(true);
+  });
+  test('on GitHub Enterprise, a delete granted on origin runs in its repository', async ($, on) => {
+    const gh = github('fix/x', 'main', false, 'ghe.example.com/o/r');
+    fakeWorld(on, { settings: { local: stops('never stop') }, git: gh });
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    const placeholder = 'gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/old';
+    expect(ran(await bash($, placeholder))).toBe(true);
+  });
+  test('a GitLab subgroup remote matches the URL its push goes to', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('never stop') }, git: gitlabOrigin }));
+    await say($, 'fix the parser');
+    await asked($, 'Delete `old` from `origin`?');
+    expect(ran(await bash($, 'git push origin --delete old'))).toBe(true);
   });
   test('a branch delete whose repository cannot be read says so', async ($, on) => {
     const gh = github('fix/x');

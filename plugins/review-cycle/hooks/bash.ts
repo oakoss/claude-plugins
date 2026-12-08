@@ -26,6 +26,7 @@ import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import { committingAlias, readCommand, shownCommand } from './base/shell/command';
 import type { Finishes } from './base/shell/git-args';
+import { anonymized } from './base/shell/stack';
 import { baseState } from './base/state';
 import { spendAfter, standingFor, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
@@ -41,7 +42,7 @@ import {
   unaskedNotes,
 } from './publish/push-check';
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
-import type { StandingGrant, Use } from './publish/standing';
+import type { RemoteUrls, StandingGrant, Use } from './publish/standing';
 import { publishState } from './publish/state';
 import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
@@ -72,22 +73,55 @@ export async function onGithubTool(
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
 
+// The push URLs of each remote a standing grant names, as git prints them
+// after `To`, or why they could not be read.
+async function grantRemotes($: $, root: Repo | null): Promise<RemoteUrls> {
+  const remotes = new Map<string, string[] | { asks: string }>();
+  const named = publishState.grants.filter((g) => g.refs.length > 0);
+  if (named.length === 0) return remotes;
+  if (root === null) return new Map([['origin', { asks: 'no repository is open' }]]);
+  const io = leaseIoOf($, root);
+  for (const name of new Set(named.map((g) => g.remote ?? 'origin'))) {
+    const urls = await io.urls(name);
+    remotes.set(
+      name,
+      'asks' in urls
+        ? urls
+        : urls.push
+            .split('\n')
+            .map((u) => u.trim())
+            .filter((u) => u !== '')
+            .map((u) => anonymized(u)),
+    );
+  }
+  return remotes;
+}
+
+// Why a standing grant could not be judged, for a refusal to name.
+function unreadRemotes(remotes: RemoteUrls | undefined): string | null {
+  const why = [...(remotes ?? [])].flatMap(([, u]) => ('asks' in u ? [u.asks] : []));
+  return why.length === 0 ? null : `A standing grant was not applied: ${why.join('; ')}.`;
+}
+
 // What a GitHub step does, with this repository read only when a standing
-// grant may need a pull request it names told apart from another's.
+// grant may need a pull request or a ref it names told apart from another's.
 // `resolved` fills in as merges and reviews named by branch are looked up.
 async function ghUse(
   $: $,
   actions: readonly GhAction[],
 ): Promise<Extract<Use, { gh: unknown }> & { resolved: Map<string, string> }> {
   const resolved = new Map<string, string>();
+  if (publishState.grants.length === 0) return { gh: actions, resolved };
+  const pushes = actions.some((a) => a.kind === 'push' || a.kind === 'unreviewed');
   const named = actions.some(
     (a) =>
       (a.kind === 'merge' || a.kind === 'approve' || a.kind === 'comment') &&
       Array.isArray(a.lookup),
   );
-  if (!named || publishState.grants.length === 0) return { gh: actions, resolved };
+  if (!pushes && !named) return { gh: actions, resolved };
   const here = await sessionRepo($);
-  return { gh: actions, here, resolved };
+  if (!pushes) return { gh: actions, here, resolved };
+  return { gh: actions, here, resolved, remotes: await grantRemotes($, await ensureRoot($)) };
 }
 
 // The gh reads, each pull request looked up once for every grant the call is
@@ -181,7 +215,10 @@ async function judgedGh(
     lacks ??= mine;
   }
   const gh = await judgeGh(shown, actions, ghConsent(granted), lookups);
-  return { gh: 'deny' in gh && lacks !== null ? lacks : gh, by: null, use };
+  const refused = 'deny' in gh && lacks !== null ? lacks : gh;
+  const unread = 'gh' in use ? unreadRemotes(use.remotes) : null;
+  if (!('deny' in refused) || unread === null) return { gh: refused, by: null, use };
+  return { gh: { ...refused, deny: `${refused.deny} ${unread}` }, by: null, use };
 }
 
 // The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
@@ -358,7 +395,12 @@ async function judgeBash(
       const t = await pushTargets(gitOf($), root.top, push.argv);
       // A push whose words delete is read as deleting every ref, whatever its dry run shows.
       const use: Use = {
-        git: t.refs.map((ref) => ({ ref: ref.to, deletes: ref.flag === '-' || push.deletes })),
+        git: t.refs.map((ref) => ({
+          ref: ref.to,
+          deletes: ref.flag === '-' || push.deletes,
+          url: ref.url,
+        })),
+        remotes: await grantRemotes($, root),
       };
       standing = { by: null, use };
       for (const s of t.failed === null ? standingFor(use) : []) {
@@ -374,7 +416,11 @@ async function judgeBash(
     }
     verdict ??= await judged(granted);
     if ('deny' in verdict && lacks !== null) verdict = lacks;
-    if ('deny' in verdict) return deny(verdict.deny);
+    if ('deny' in verdict) {
+      const use = standing?.use;
+      const unread = use !== undefined && 'git' in use ? unreadRemotes(use.remotes) : null;
+      return deny(unread === null ? verdict.deny : `${verdict.deny} ${unread}`);
+    }
     // Only a push that would run is steered, so its own refusals come first.
     const layer = publish
       ? await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root))

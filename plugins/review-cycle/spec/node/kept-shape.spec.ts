@@ -11,7 +11,7 @@ import { expect, test } from 'vitest';
 
 import { REPO_ROOT } from './agents';
 
-const PINNED = { review: 'gate-19', publish: 'publish-5', contract: '4e42280a0012d6c6' };
+const PINNED = { review: 'gate-19', publish: 'publish-6', contract: '4d8c379c93fd2eae' };
 
 const read = (file: string) =>
   readFileSync(path.join(REPO_ROOT, 'plugins/review-cycle', file), 'utf8');

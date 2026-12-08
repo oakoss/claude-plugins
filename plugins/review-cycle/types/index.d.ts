@@ -95,6 +95,8 @@ export type KeptStanding = Readonly<{
   held: boolean;
   // Its top-level comment posted: it covers replies on review threads alone.
   commented?: true;
+  // The remote a push, delete or tag grant's question named.
+  remote?: string;
 }>;
 
 // What the publish gate remembers.

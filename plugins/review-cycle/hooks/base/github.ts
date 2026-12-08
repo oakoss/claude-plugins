@@ -17,6 +17,8 @@ export type Asking = {
   asks: string;
   force: boolean;
   tag?: string;
+  // The tag's repository as `owner/name`; null for the current one.
+  tagRepo?: string | null;
   deletes?: true;
   toDefault?: true;
   unknown?: true;
@@ -225,7 +227,8 @@ function pushRef(
     return asking('where it pushes is picked outside its words', false, { unknown: true });
   }
   const branch = branchOf(name, missing, toDefault);
-  if (typeof branch !== 'string') return branch;
+  if (typeof branch !== 'string')
+    return branch.tag === undefined ? branch : { ...branch, tagRepo: repo };
   if (where === 'beside' && repo === null) {
     return asking('another step in the command can change which repository it reaches', false, {
       unknown: true,
@@ -342,17 +345,24 @@ function restAction(
   if (ref) {
     const name = ref[2] ?? '';
     if (ref[1] === 'tags' && method === 'DELETE') {
-      const gone = asking(`it deletes the tag \`${name}\``, false, { tag: name, deletes: true });
+      const gone = asking(`it deletes the tag \`${name}\``, false, {
+        tag: name,
+        tagRepo: repo,
+        deletes: true,
+      });
       return { kind: 'push', ref: gone };
     }
     const force = field('force');
     const forced = force === null || (force !== undefined && force !== 'false');
     if (ref[1] === 'tags' && forced) {
-      const moved = asking(`it force-updates the tag \`${name}\``, true, { tag: name });
+      const moved = asking(`it force-updates the tag \`${name}\``, true, {
+        tag: name,
+        tagRepo: repo,
+      });
       return { kind: 'push', ref: moved };
     }
     if (ref[1] === 'tags') {
-      return { kind: 'push', ref: asking('it pushes a tag', false, { tag: name }) };
+      return { kind: 'push', ref: asking('it pushes a tag', false, { tag: name, tagRepo: repo }) };
     }
     // A repository picked outside the words, or changed by another step, has
     // a default branch the gate cannot look up.

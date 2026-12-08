@@ -220,11 +220,23 @@ describe('gh api', () => {
     ],
     [
       'gh api repos/{owner}/{repo}/git/refs -f ref=refs/tags/v1 -f sha=abc',
-      { asks: 'it pushes a tag', tag: 'v1' },
+      { asks: 'it pushes a tag', tag: 'v1', tagRepo: null },
     ],
     [
       'gh api -X PATCH repos/{owner}/{repo}/git/refs/tags/v1 -f sha=abc',
-      { asks: 'it pushes a tag', tag: 'v1' },
+      { asks: 'it pushes a tag', tag: 'v1', tagRepo: null },
+    ],
+    [
+      'gh api repos/other/r/git/refs -f ref=refs/tags/v1 -f sha=abc',
+      { asks: 'it pushes a tag', tag: 'v1', tagRepo: 'other/r' },
+    ],
+    [
+      'gh api -X DELETE repos/other/r/git/refs/tags/v1',
+      { asks: 'it deletes the tag `v1`', tag: 'v1', tagRepo: 'other/r', deletes: true },
+    ],
+    [
+      'gh api -X PATCH repos/other/r/git/refs/tags/v1 -f sha=abc -F force=true',
+      { asks: 'it force-updates the tag `v1`', force: true, tag: 'v1', tagRepo: 'other/r' },
     ],
     [
       'gh api -X PATCH repos/{owner}/{repo}/git/refs/heads/fix/x -f sha=abc',
