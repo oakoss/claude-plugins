@@ -52,45 +52,71 @@ const tagIn = (repo: string | null): GhAction => ({
   kind: 'push',
   ref: { asks: 'it force-updates the tag', force: true, tag: 'v1', tagRepo: repo },
 });
-const at = (a: GhAction, here: string | null) => ({ gh: [a], here });
+// Each grant remote's push URLs as git prints them after `To`.
+type Urls = readonly string[] | { asks: string };
+const ORIGIN: [string, Urls] = ['origin', ['github.com:o/r.git']];
+const UPSTREAM: [string, Urls] = ['upstream', ['https://github.com/up/r.git']];
+const remotesOf = (...r: [string, Urls][]) => new Map(r);
+const at = (a: GhAction, here: string | null, remotes = remotesOf(ORIGIN)) => ({
+  gh: [a],
+  here,
+  remotes,
+});
+
+const to = (ref: string, deletes: boolean, url?: string, remotes = remotesOf(ORIGIN)) => ({
+  git: [{ ref, deletes, ...(url === undefined ? {} : { url }) }],
+  remotes,
+});
+
+const deleteTo = (url?: string, remotes = remotesOf(ORIGIN)) =>
+  to('refs/heads/old', true, url, remotes);
 
 describe('a git push fits a grant only where its remote pushes', () => {
   const del = { ...standing({ step: 'delete', branch: 'old' }), remote: 'origin' };
+  const push = { ...standing({ step: 'push', branch: 'old' }), remote: 'origin' };
+  const tag = { ...standing({ step: 'push-tag', version: 'v1' }), remote: 'origin' };
   const toUpstream = { ...del, remote: 'upstream' };
-  const origin = new Map([['origin', ['github.com/o/r']]]);
-  const deleteTo = (url?: string) => ({
-    git: [{ ref: 'refs/heads/old', deletes: true, ...(url === undefined ? {} : { url }) }],
-    remotes: origin,
-  });
 
   test.each([
-    ['the same repository by SSH', 'git@github.com:o/r.git', true],
+    ['the same repository by SSH', 'github.com:o/r.git', true],
     ['the same repository by HTTPS', 'https://github.com/o/r', true],
-    ['a fork of the same name', 'git@github.com:me/r.git', false],
+    ['a fork of the same name', 'github.com:me/r.git', false],
     ['another repository', 'https://github.com/other/x', false],
+    ['no URL the dry run named', '', false],
   ])('a delete to %s', (_name, url, want) => {
     expect(fits(del, deleteTo(url))).toBe(want);
   });
 
+  test('a push or a tag to another repository does not fit', () => {
+    expect(fits(push, to('refs/heads/old', false, 'github.com:o/r.git'))).toBe(true);
+    expect(fits(push, to('refs/heads/old', false, 'github.com:me/r.git'))).toBe(false);
+    expect(fits(tag, to('refs/tags/v1', false, 'github.com:o/r.git'))).toBe(true);
+    expect(fits(tag, to('refs/tags/v1', false, 'github.com:me/r.git'))).toBe(false);
+  });
+
+  test('a GitLab subgroup URL matches as git prints it', () => {
+    const gl = remotesOf(['origin', ['gitlab.example:g/sub/repo.git']]);
+    expect(fits(del, deleteTo('gitlab.example:g/sub/repo.git', gl))).toBe(true);
+  });
+
   test('a local path matches itself', () => {
-    const local = {
-      git: deleteTo('/remote.git').git,
-      remotes: new Map([['origin', ['/remote.git']]]),
-    };
-    expect(fits(del, local)).toBe(true);
+    expect(fits(del, deleteTo('/remote.git', remotesOf(['origin', ['/remote.git']])))).toBe(true);
+  });
+
+  test('any of several push URLs', () => {
+    const two = remotesOf(['origin', ['github.com:a/r.git', 'github.com:o/r.git']]);
+    expect(fits(del, deleteTo('github.com:o/r.git', two))).toBe(true);
   });
 
   test('a remote whose URLs could not be read fits nothing', () => {
-    const unread = { ...deleteTo('git@github.com:o/r.git'), remotes: new Map([['origin', []]]) };
-    expect(fits(del, unread)).toBe(false);
+    const unread = remotesOf(['origin', { asks: 'reading failed' }]);
+    expect(fits(del, deleteTo('github.com:o/r.git', unread))).toBe(false);
   });
 
   test("a grant names its remote: origin's push does not fit a grant on upstream", () => {
-    expect(fits(toUpstream, deleteTo('git@github.com:o/r.git'))).toBe(false);
-  });
-
-  test('a grant on another remote than origin fits no GitHub write', () => {
-    expect(fits(toUpstream, at(deleteIn(null), 'o/r'))).toBe(false);
+    const both = remotesOf(ORIGIN, UPSTREAM);
+    expect(fits(toUpstream, deleteTo('github.com:o/r.git', both))).toBe(false);
+    expect(fits(toUpstream, deleteTo('https://github.com/up/r.git', both))).toBe(true);
   });
 
   test('a push the gate did not judge carries no URL and is checked by its branch', () => {
@@ -98,18 +124,19 @@ describe('a git push fits a grant only where its remote pushes', () => {
   });
 });
 
-describe('a GitHub write fits a grant only in this repository', () => {
+describe("a GitHub write fits a grant only in its remote's repository", () => {
   const del = standing({ step: 'delete', branch: 'old' });
   const tagDel = standing({ step: 'force-push-tag', version: 'v1' });
 
   test.each([
-    ['the current repository by placeholder', null, 'o/r', true],
-    ['this repository by name', 'o/r', 'o/r', true],
-    ['this repository in another case', 'O/R', 'o/r', true],
-    ['this repository with its host', 'github.com/o/r', 'o/r', true],
+    ['the placeholder, gh defaulting to it', null, 'o/r', true],
+    ['the placeholder, gh defaulting to another repository', null, 'up/r', false],
+    ['the placeholder with gh unread', null, null, false],
+    ['the repository by name, gh defaulting to another', 'o/r', 'up/r', true],
+    ['the repository in another case', 'O/R', 'o/r', true],
+    ['the repository with its host', 'github.com/o/r', 'o/r', true],
     ['another repository', 'other/r', 'o/r', false],
     ['a fork of the same name', 'fork/r', 'o/r', false],
-    ['a named repository with this one unread', 'o/r', null, false],
   ])('a delete in %s', (_name, repo, here, want) => {
     expect(fits(del, at(deleteIn(repo), here))).toBe(want);
   });
@@ -119,11 +146,24 @@ describe('a GitHub write fits a grant only in this repository', () => {
     expect(fits(tagDel, at(tagIn('other/r'), 'o/r'))).toBe(false);
   });
 
-  test('the same owner and name on two hosts are two repositories', () => {
-    const ghe = { kind: 'push', ref: { branch: 'old', repo: 'ghe.example/o/r' } } as const;
-    const push = standing({ step: 'push', branch: 'old' });
-    expect(fits(push, at(ghe, 'github.com/o/r'))).toBe(false);
-    expect(fits(push, at(ghe, 'o/r'))).toBe(true);
+  test('a grant on upstream fits writes to upstream, not to origin', () => {
+    const up = { ...del, remote: 'upstream' };
+    const both = remotesOf(ORIGIN, UPSTREAM);
+    expect(fits(up, at(deleteIn('up/r'), 'o/r', both))).toBe(true);
+    expect(fits(up, at(deleteIn('o/r'), 'o/r', both))).toBe(false);
+  });
+
+  test('a remote that names no repository, or one unread, fits no write', () => {
+    expect(fits(del, at(deleteIn('o/r'), 'o/r', remotesOf(['origin', ['/remote.git']])))).toBe(
+      false,
+    );
+    const unread = remotesOf(['origin', { asks: 'reading failed' }]);
+    expect(fits(del, at(deleteIn('o/r'), 'o/r', unread))).toBe(false);
+  });
+
+  test('a host alias in the remote URL still names its repository', () => {
+    const alias = remotesOf(['origin', ['gh-work:o/r.git']]);
+    expect(fits(del, at(deleteIn('o/r'), 'o/r', alias))).toBe(true);
   });
 });
 
@@ -186,13 +226,13 @@ describe('fits', () => {
   test('a write past review fits a push grant for its branch', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });
     const write: GhAction = { kind: 'unreviewed', why: 'x', ref: { branch: 'fix/x', repo: null } };
-    expect(fits(s, { gh: [write] })).toBe(true);
+    expect(fits(s, at(write, 'o/r'))).toBe(true);
   });
   test('a GitHub push to the branch it names', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });
-    expect(fits(s, { gh: [pushTo('fix/x')] })).toBe(true);
-    expect(fits(s, { gh: [pushTo('main')] })).toBe(false);
-    expect(fits(s, { gh: [{ kind: 'push', ref: { head: ['7'] } }] })).toBe(false);
+    expect(fits(s, at(pushTo('fix/x'), 'o/r'))).toBe(true);
+    expect(fits(s, at(pushTo('main'), 'o/r'))).toBe(false);
+    expect(fits(s, at({ kind: 'push', ref: { head: ['7'] } }, 'o/r'))).toBe(false);
   });
 });
 

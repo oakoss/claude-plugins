@@ -193,6 +193,8 @@ describe('anonymized', () => {
     ['/srv/git/r.git', '/srv/git/r.git'],
     ['file:///srv/git/r.git', 'file:///srv/git/r.git'],
     ['github.com:o/r.git', 'github.com:o/r.git'],
+    // Measured in the 2026-12-07 review.
+    ['git@gitlab.example.invalid:g/sub/repo.git', 'gitlab.example.invalid:g/sub/repo.git'],
   ])('%s prints as %s', (url, shown) => {
     expect(anonymized(url)).toBe(shown);
   });

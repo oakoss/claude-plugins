@@ -860,6 +860,9 @@ export function github(
       const update = a.includes('isCrossRepository');
       return { stdout: update ? `${fork} https://${repo}/pull/7 ${head}\n` : `${head}\n` };
     }
+    if (/^git remote get-url (?:--push )?--all origin$/.test(a)) {
+      return { stdout: `https://${repo}.git\n` };
+    }
     if (a.startsWith('gh repo view') && a.includes('.url')) return { stdout: `https://${repo}\n` };
     if (a.startsWith('gh repo view')) return { stdout: `${defaultBranch}\n` };
     return null;

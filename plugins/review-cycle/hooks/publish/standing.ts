@@ -2,7 +2,7 @@
 // names has run, the user takes it back, or the session ends. Pure.
 
 import type { GhAction, PushRef, Unlookable } from '../base/github';
-import { remoteIdentity } from '../base/repo-url';
+import { remoteIdentity, repoOf } from '../base/repo-url';
 import { isGrant, isStrings, NO_GRANT, type Grant } from './consent';
 import { OFFER_STEPS, type OfferStep } from './offers';
 
@@ -37,15 +37,18 @@ export type PushedRef = Readonly<{ ref: string; deletes: boolean; url?: string }
 // known, so `--repo owner/name` names the same pull request as none.
 // `resolved` holds what GitHub said a lookup (joined by spaces) names, as
 // `owner/name#n`, for a merge or review its words name by branch.
-// `remotes`: each grant remote's push URLs as remoteIdentity reads them, empty
-// when they could not be read.
+// `remotes`: each grant remote's push URLs as git prints them after `To`, or
+// why they could not be read.
 export type Use =
-  | { git: readonly PushedRef[]; remotes?: ReadonlyMap<string, readonly string[]> }
+  | { git: readonly PushedRef[]; remotes?: RemoteUrls }
   | {
       gh: readonly GhAction[];
       here?: string | null;
       resolved?: ReadonlyMap<string, string>;
+      remotes?: RemoteUrls;
     };
+
+export type RemoteUrls = ReadonlyMap<string, readonly string[] | { asks: string }>;
 
 const STACK_PUSHES: ReadonlySet<OfferStep> = new Set(['stack-push', 'stack-submit']);
 
@@ -56,56 +59,63 @@ const deleting = (s: StandingGrant): boolean => s.step === 'delete';
 export const grantable = (ref: PushRef): boolean =>
   !('asks' in ref) || ref.branch !== undefined || ref.tag !== undefined;
 
+type Where = {
+  here?: string | null;
+  resolved?: ReadonlyMap<string, string>;
+  remotes?: RemoteUrls;
+};
+
+const urlsOf = (s: StandingGrant, remotes: RemoteUrls | undefined): readonly string[] => {
+  const urls = remotes?.get(s.remote ?? 'origin');
+  return urls === undefined || 'asks' in urls ? [] : urls;
+};
+
 // A git push fits a grant only where the grant's remote pushes. A ref with no
 // URL is one the gate did not judge, checked by its branch alone.
-function toRemote(
-  s: StandingGrant,
-  r: PushedRef,
-  remotes: ReadonlyMap<string, readonly string[]> | undefined,
-): boolean {
+function toRemote(s: StandingGrant, r: PushedRef, remotes: RemoteUrls | undefined): boolean {
   if (r.url === undefined) return true;
-  return remotes?.get(s.remote ?? 'origin')?.includes(remoteIdentity(r.url)) === true;
+  const to = remoteIdentity(r.url);
+  return urlsOf(s, remotes).some((u) => remoteIdentity(u) === to);
 }
 
-// A grant's question names `origin`, so it fits only this repository's ref:
-// null is gh's current repository, and a named one must be `here`.
-// `owner/name` with an optional host before it; a host is compared only when
-// both sides name one.
-function sameRepo(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((r) => r.toLowerCase().split('/'));
-  if (x === undefined || y === undefined || x.slice(-2).join('/') !== y.slice(-2).join('/')) {
-    return false;
-  }
-  return x.length < 3 || y.length < 3 || x[0] === y[0];
+const ownerName = (r: string): string => r.toLowerCase().split('/').slice(-2).join('/');
+
+// A GitHub write fits a grant only in the repository the grant's remote pushes
+// to: the one it names, or `here` for gh's `{owner}/{repo}`. Owner and name are
+// compared without the host, which an SSH host alias renames.
+function inGrantRepo(s: StandingGrant, repo: string | null | undefined, where: Where): boolean {
+  const target = repo ?? where.here;
+  if (typeof target !== 'string') return false;
+  return urlsOf(s, where.remotes).some((u) => {
+    const r = repoOf(u);
+    return r !== null && ownerName(r) === ownerName(target);
+  });
 }
 
-const isHere = (repo: string | null | undefined, here: string | null | undefined): boolean =>
-  repo === null || repo === undefined || (typeof here === 'string' && sameRepo(repo, here));
-
-function pushFits(s: StandingGrant, ref: PushRef, here: string | null | undefined): boolean {
+function pushFits(s: StandingGrant, ref: PushRef, where: Where): boolean {
   if (s.grant.push === 'none') return false;
   if ('branch' in ref && typeof ref.branch === 'string') {
     const repo = 'repo' in ref ? ref.repo : null;
-    return !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`) && isHere(repo, here);
+    return (
+      !deleting(s) && s.refs.includes(`refs/heads/${ref.branch}`) && inGrantRepo(s, repo, where)
+    );
   }
   if ('asks' in ref && ref.branch !== undefined) {
     return (
       ref.branch.deletes === deleting(s) &&
       s.refs.includes(`refs/heads/${ref.branch.name}`) &&
-      isHere(ref.branch.repo, here)
+      inGrantRepo(s, ref.branch.repo, where)
     );
   }
   if ('asks' in ref && ref.tag !== undefined) {
     return (
       (ref.deletes === true) === deleting(s) &&
       s.refs.includes(`refs/tags/${ref.tag}`) &&
-      isHere(ref.tagRepo, here)
+      inGrantRepo(s, ref.tagRepo, where)
     );
   }
   return false;
 }
-
-type Where = { here?: string | null; resolved?: ReadonlyMap<string, string> };
 
 // Whether an approve or a comment names a pull request the grant names, both
 // read against this repository, so `o/r#446` in o/r is `446`.
@@ -146,7 +156,7 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     // With the Review gate off, a write past every review is judged as a push.
     case 'push':
     case 'unreviewed': {
-      return (s.remote ?? 'origin') === 'origin' && pushFits(s, a.ref, where.here);
+      return pushFits(s, a.ref, where);
     }
     // `gh stack link` opens pull requests too, so a grant of one is judged for it.
     case 'stack': {

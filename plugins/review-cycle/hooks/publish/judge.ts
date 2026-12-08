@@ -120,7 +120,10 @@ export async function sessionRepo($: $): Promise<string | null> {
     'the current repository',
     MERGE_LOOKUP_MS,
   );
-  return /github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out?.trim() ?? '')?.[1] ?? null;
+  return (
+    /^https?:\/\/[^/\s]+\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out?.trim() ?? '')?.[1] ??
+    null
+  );
 }
 
 // The gh reads GitHub judging needs, each failing into a reason to ask, and
