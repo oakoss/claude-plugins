@@ -42,18 +42,23 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
     unknown(messageOf(error)),
   );
   const text = withChurnLines(given, lines);
+  const read = !lines.churn.startsWith('unknown (');
   const wrote =
     text === given
       ? []
       : [
-          'review-cycle wrote the Churn and Growth lines from the trees its review rounds were given.',
+          read
+            ? 'review-cycle wrote the Churn and Growth lines from the trees its review rounds were given.'
+            : 'review-cycle wrote the Churn and Growth lines as unknown: it could not read them from its review rounds.',
         ];
   const missing = missingFields(text);
   if (missing.length > 0 && !reviewState.summaryWarned) {
     reviewState.summaryWarned = true;
-    const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with them filled in, or as it is to keep it without.`;
+    const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with those filled in, or as it is to keep it without.`;
     return { result: [text, ...wrote, ask].join('\n\n') };
   }
+  // The warning is spent on this pass, whether or not the cycle is kept.
+  reviewState.summaryWarned = false;
   let note: string | null;
   try {
     note = await within($, recordSummary($, text), 'recording the review cycle');
@@ -69,7 +74,7 @@ const NOT_A_SUMMARY =
 const unknown = (why: string) => ({ churn: `unknown (${why})`, growth: `unknown (${why})` });
 
 // The cycle's churn and growth from its rounds' trees to the working tree, or
-// why they could not be read; a reload empties the trees.
+// why they could not be read.
 async function churnFor($: $): Promise<{ churn: string; growth: string }> {
   const unread = churnUnread();
   if (unread !== null) return unknown(unread);

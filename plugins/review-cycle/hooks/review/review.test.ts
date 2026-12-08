@@ -687,7 +687,7 @@ describe('the summary tool', () => {
     expect(cycleKeys(store)).toHaveLength(0);
     const partial = `${BLOCK}\nIterations: 2 (converged)\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
     expect(await summarize($, partial)).toBe(
-      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Cost:\`. Pass the summary again with them filled in, or as it is to keep it without.`,
+      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Cost:\`. Pass the summary again with those filled in, or as it is to keep it without.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
     expect(await summarize($, partial)).toBe(partial);
@@ -710,6 +710,22 @@ describe('the summary tool', () => {
       `${FULL}\n\nreview-cycle did not keep this cycle for its rollup: not in a git repository.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
+  });
+  test('a warned summary that is not kept still spends the warning, and unread lines say so', async ($, on) => {
+    fakeStore(on);
+    fakeWorld(on, {
+      git: (a) =>
+        a.includes('--show-toplevel')
+          ? { exitCode: 128, stderr: 'fatal: not a git repository' }
+          : null,
+    });
+    await ($ as any).session.start({ source: 'startup' });
+    const partial = `${BLOCK}\nIterations: 1 (converged)\nChurn: none\nGrowth: none\nFindings fixed inline: 0\nFindings deferred: 0`;
+    const first = await summarize($, partial);
+    expect(first).toContain('review-cycle wrote the Churn and Growth lines as unknown');
+    expect(first).toContain('it needs `Cost:`');
+    expect(await summarize($, partial)).toContain('not in a git repository');
+    expect(await summarize($, partial)).toContain('it needs `Cost:`');
   });
   test("keeps a cycle with its commit's tree", async ($, on) => {
     const store = fakeStore(on);
