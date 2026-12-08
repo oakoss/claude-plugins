@@ -306,7 +306,11 @@ const TARGETISH = /(?<![\w.])#?\d+(?!\w)|[\w.-]+\/[\w./-]+|(?<![\w.])v\d[\w.-]*/
 // default branch: the user's "push it" or "ship it" means that one.
 const IMPLICIT: ReadonlySet<OfferStep> = new Set(['push', 'force-push', 'push-pr']);
 
-// The question a message answered: the last line of the answer before it.
+const asks = (line: string): boolean => /\?["'`)*_]*\s*$/.test(line);
+
+// The question a message answered: the last line of the answer before it. A
+// line after a question can change what a bare "yes" agrees to, so an earlier
+// question is never taken in its place.
 export const questionOf = (before: string): string =>
   normal(
     before
@@ -314,6 +318,17 @@ export const questionOf = (before: string): string =>
       .split(/\r?\n/)
       .findLast((line) => line.trim() !== '') ?? '',
   );
+
+// The question a reply asked before a last line that asks none, for a refusal
+// to name; null when its last line asks one, or no line does.
+export function buriedQuestion(before: string): string | null {
+  const lines = before
+    .trimEnd()
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '');
+  if (lines.length === 0 || asks(lines.at(-1) ?? '')) return null;
+  return lines.findLast((line) => asks(line))?.trim() ?? null;
+}
 
 const edge = (c: string | undefined): boolean => c === undefined || !/\w/.test(c);
 
@@ -421,9 +436,16 @@ export function actOnRefusal(
   if (unsaid.length > 0) {
     const where =
       ownStep || question === '' ? 'the quote' : 'the quote or the question it answered';
+    const buried = ownStep ? null : buriedQuestion(said.before);
+    // Only a question that, asked last, would supply every word the quote lacks
+    // is worth asking again.
+    const supplies = buried !== null && words.every(([, w]) => w.test(q) || w.test(normal(buried)));
+    const hint = !supplies
+      ? ''
+      : `. Your reply asked "${buried}" but did not end on it, and a line after a question can change what the answer agrees to: ask again, ending your reply on the question`;
     return hard
-      ? `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"`
-      : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")`;
+      ? `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"${hint}`
+      : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
   if (ownTarget) {
     const missed = targets.filter((t) => !namedIn(t, q, question, here));
@@ -433,7 +455,19 @@ export function actOnRefusal(
     }
     const missing = missed.map((t) => t.text);
     if (missing.length > 0) {
-      return `the quote does not name ${missing.join(', ')}; act on what it names, quoting the words that name each`;
+      // Only a pull request this repository's name, once read, would have let through.
+      const alone =
+        here === null
+          ? missed.filter(
+              (t) =>
+                t.repo !== undefined && t.number !== undefined && namedIn(t, q, question, t.repo),
+            )
+          : [];
+      const unread =
+        alone.length > 0
+          ? `, and this session's repository could not be read to tell whether ${alone.map((t) => `${t.number} alone means ${t.text}`).join(', or ')}; for a pull request of this repository, pass the number alone`
+          : '';
+      return `the quote does not name ${missing.join(', ')}${unread}; act on what it names, quoting the words that name each`;
     }
     return null;
   }

@@ -124,7 +124,7 @@ describe('codexCommand', () => {
   });
   test('refuses a brief or checks that break the quoting, naming what', () => {
     expect(codexCommand(request({ brief: 'use $HOME' }), SCRATCH, COPY, null)).toEqual({
-      refused: expect.stringContaining('a dollar sign'),
+      refused: expect.stringMatching(/a dollar sign.*For `\$HOME`, write HOME\.$/),
     });
     expect(codexCommand(request({ checks: 'pnpm "test"' }), SCRATCH, COPY, null)).toEqual({
       refused: expect.stringContaining('a double quote'),

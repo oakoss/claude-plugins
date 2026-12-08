@@ -4,6 +4,7 @@ import {
   actOnRefusal,
   grantFor,
   namesPull,
+  buriedQuestion,
   quoteRefusal,
   refsFor,
   stopWordIn,
@@ -441,6 +442,94 @@ describe("another repository's pull request", () => {
 
       test("this repository's, offered in full, is named after a bare #446", () => {
         expect(ask({ step: 'merge', pulls: ['own/repo#446'] }, 'Merge #446?')).toBeNull();
+      });
+
+      test('offered in full when the session repository could not be read, the refusal says so', () => {
+        const r = actOnRefusal(
+          offer({ step: 'merge', pulls: ['own/repo#446'] }),
+          'merge 446',
+          said('merge 446', 'Merge #446?'),
+          ON_FIX,
+          null,
+        );
+        expect(r).toContain(
+          "this session's repository could not be read to tell whether 446 alone means own/repo#446",
+        );
+        expect(r).toContain('pass the number alone');
+      });
+
+      test('a pull request the user never named is not blamed on the unread repository', () => {
+        const r = actOnRefusal(
+          offer({ step: 'merge', pulls: ['own/repo#446', 'other/x#447'] }),
+          'merge 446',
+          said('merge 446', 'Merge own/repo#446?'),
+          ON_FIX,
+          null,
+        );
+        expect(r).toContain('does not name other/x#447');
+        expect(r).not.toContain('could not be read');
+      });
+
+      test.each([
+        ['a number only the question gives', '12', 'Shall I merge #446?'],
+        ['the number in another repository', '446', 'Shall I merge other/x#446?'],
+      ])('the unread repository is not blamed for %s', (_, quote, question) => {
+        const r = actOnRefusal(
+          offer({ step: 'merge', pulls: ['own/repo#446'] }),
+          quote,
+          said(quote, question),
+          ON_FIX,
+          null,
+        );
+        expect(r).not.toBeNull();
+        expect(r).not.toContain('could not be read');
+      });
+
+      test('the hint names no question that would still be refused', () => {
+        const unrelated = answer('Want me to open a PR?\nSee https://x.dev/a?b=1');
+        expect(unrelated).not.toBeNull();
+        expect(unrelated).not.toContain('Your reply asked');
+        const release = actOnRefusal(
+          offer({ step: 'merge-release', pulls: ['446'] }),
+          'Ok, lets do that',
+          said('Ok, lets do that', 'Merge #446?\n\nThe release PR rebuilds after it.'),
+          ON_FIX,
+          here,
+        );
+        expect(release).not.toBeNull();
+        expect(release).not.toContain('Your reply asked');
+      });
+
+      const answer = (before: string) =>
+        actOnRefusal(
+          offer(own),
+          'Ok, lets do that',
+          said('Ok, lets do that', before),
+          ON_FIX,
+          here,
+        );
+
+      test.each([
+        ['a note', 'Merge #446?\n\nThe release PR rebuilds after it.'],
+        ['another step', 'Merge #446?\nFirst, I recommend rerunning the tests.'],
+      ])(
+        'a line after the question (%s) grants nothing, and the refusal names the question',
+        (_, before) => {
+          expect(answer(before)).toContain('Your reply asked "Merge #446?" but did not end on it');
+        },
+      );
+
+      test('a line after the question naming another pull request grants neither', () => {
+        expect(answer('Merge #446?\nInstead, I recommend merging #447.')).not.toBeNull();
+      });
+
+      test('only a line ending in a question mark is a question', () => {
+        expect(buriedQuestion('Merge #446?\n\nSee https://x.dev/a?b=1 for the log.')).toBe(
+          'Merge #446?',
+        );
+        expect(buriedQuestion('Release 1.2.3? Not yet: CI is red.\nI will fix it.')).toBeNull();
+        expect(buriedQuestion('Merge #446?')).toBeNull();
+        expect(buriedQuestion('CI is green.')).toBeNull();
       });
 
       test('a URL without a scheme still counts as another pull request of that number', () => {

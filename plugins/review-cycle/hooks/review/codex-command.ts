@@ -92,8 +92,10 @@ export function codexCommand(
 ): { command: string; effort: string } | { refused: string } {
   const unsafe = unsafeIn(`${req.brief} ${req.checks}`);
   if (unsafe.length > 0) {
+    const dollar = /\$(\w+)/.exec(`${req.brief} ${req.checks}`);
+    const hint = dollar ? ` For \`${dollar[0]}\`, write ${dollar[1]}.` : '';
     return {
-      refused: `the brief or checks hold ${unsafe.join(', ')}, which break the command's quoting. Rewrite them as plain prose, naming files and identifiers bare, and ask again.`,
+      refused: `the brief or checks hold ${unsafe.join(', ')}, which break the command's quoting. Rewrite them as plain prose, naming files and identifiers bare, and ask again.${hint}`,
     };
   }
   // Single-quoted, so any revision git takes (`HEAD~2`, `feature+fix`) passes.
