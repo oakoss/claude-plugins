@@ -36,7 +36,7 @@ import {
   type ConsentEntry,
   type Tally,
 } from './consent-record';
-import { SUBAGENT } from './judge';
+import { sessionRepo, SUBAGENT } from './judge';
 import { keepPublish } from './keep';
 import { offerOf, OFFER_STEPS, phraseOffer } from './offers';
 import { fits, isSpent, releases, spent, type StandingGrant, type Use } from './standing';
@@ -67,7 +67,7 @@ export async function registerActOn($: $): Promise<void> {
     await $.tool.register({
       name: 'act_on',
       description:
-        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, except that a number alone names another repository\'s pull request of that number the question named, when it named no other. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
+        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, except that a number alone names the pull request of that number the question named, in any repository, when every mention of that number there is that one. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -244,8 +244,10 @@ export async function onActOn(
   if ('error' in c) return { result: `review-cycle: nothing granted: ${c.error}` };
   const remote = typeof input.remote === 'string' ? input.remote : 'origin';
   const branches = await branchesOf($, remote);
+  // Asked of gh only when the quote may name a pull request by number alone.
+  const here = /\d/.test(quote) ? await sessionRepo($) : null;
   if (publishState.messages !== message) return { result: NEWER };
-  const why = actOnRefusal(c.offer, quote, said, branches);
+  const why = actOnRefusal(c.offer, quote, said, branches, here);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };
   const targets = targetsFor(c.offer);
   const key = `${c.offer.step}\t${targets.join('\t')}`;

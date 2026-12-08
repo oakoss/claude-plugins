@@ -30,7 +30,7 @@ import { baseState } from './base/state';
 import { spendAfter, standingFor, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
 import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
-import { ghLookups, ladderOf, leaseIoOf, overtaken, SUBAGENT } from './publish/judge';
+import { ghLookups, ladderOf, leaseIoOf, overtaken, sessionRepo, SUBAGENT } from './publish/judge';
 import { keepFailing, keepPublish } from './publish/keep';
 import {
   ghConsent,
@@ -86,8 +86,7 @@ async function ghUse(
       Array.isArray(a.lookup),
   );
   if (!named || publishState.grants.length === 0) return { gh: actions, resolved };
-  const url = await lookupsOf($).repoUrl();
-  const here = /github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out ?? '')?.[1] ?? null;
+  const here = await sessionRepo($);
   return { gh: actions, here, resolved };
 }
 

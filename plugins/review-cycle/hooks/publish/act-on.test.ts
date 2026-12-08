@@ -244,6 +244,20 @@ describe('act_on', () => {
     await actOn($, MERGE_446);
     expect(ran(await bash($, 'gh pr merge 446 --repo other/x'))).toBe(false);
   });
+  test("another repository's pull request is named by its number after a question about it", async ($, on) => {
+    fakeWorld(on, { ...merging(), git: (a) => elsewhere(a) ?? github('fix/x')(a) });
+    await endTurn($, 'answer', 'Merge other/x#446?');
+    await say($, 'merge 446');
+    const other = { step: 'merge', pulls: ['other/x#446'], quote: 'merge 446' };
+    expect(await actOn($, other)).toContain('granted by "merge 446"');
+  });
+  test("this repository's pull request is named by its number after a question giving its URL", async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Merge [#446](https://github.com/o/r/pull/446)?');
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446)).toContain('granted by "merge 446"');
+    expect(await mergeRan($)).toBe(true);
+  });
   test('the same quote and step grants once, and not again once it ran', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 446');

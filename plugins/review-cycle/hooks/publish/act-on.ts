@@ -4,6 +4,7 @@
 
 import { combine, NO_GRANT, type Grant } from './consent';
 import type { Offer, OfferStep } from './offers';
+import { HERE, mentionsOf } from './pull-mentions';
 import { pullKey } from './standing';
 
 export const normal = (text: string): string =>
@@ -194,11 +195,11 @@ export function refsFor(o: Offer): string[] {
 }
 
 // `key`: the target as a standing grant keeps it (standing.ts pullKey).
-// `number`: set for another repository's pull request, which the quote may
-// name by number alone when the question it answered named it.
-type Target = { text: string; key: string; pattern: RegExp; number?: string };
+// `repo`: set for another repository's pull request, as `owner/name`.
+type Target = { text: string; key: string; pattern: RegExp; number?: string; repo?: string };
 
-const bareNumber = (n: string): RegExp => new RegExp(String.raw`(?<![\w./#-])#?${n}(?!\w)`);
+// A number standing alone: not the start of a version such as 446.0.
+const bareNumber = (n: string): RegExp => new RegExp(String.raw`(?<![\w./#-])#?${n}(?!\w|\.\d)`);
 
 const escaped = (s: string): string => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
@@ -207,7 +208,7 @@ const escaped = (s: string): string => s.replaceAll(/[.*+?^${}()|[\]\\]/g, Strin
 const pull = (p: string): Target => {
   const at = p.lastIndexOf('#');
   const n = String(Number(p.slice(at + 1)));
-  if (at === -1) return { text: `#${n}`, key: n, pattern: bareNumber(n) };
+  if (at === -1) return { text: `#${n}`, key: n, pattern: bareNumber(n), number: n };
   const repo = p.slice(0, at);
   const [owner = '', repoName = ''] = repo.split('/');
   const short = String.raw`(?<![\w./-])(?:${escaped(owner)}\/)?${escaped(repoName)}#${n}(?!\w)`;
@@ -217,33 +218,34 @@ const pull = (p: string): Target => {
     key: pullKey(p, null),
     pattern: new RegExp(`${short}|${url}`, 'i'),
     number: n,
+    repo: repo.toLowerCase().split('/').slice(-2).join('/'),
   };
 };
 
-// The repositories `text` names a pull request numbered `n` in, by name, so
-// `owner/name#n`, `name#n` and its URL count once; '' is this repository's
-// bare `#n`.
-function reposNaming(text: string, n: string): Set<string> {
-  const repos = new Set<string>();
-  for (const m of text.matchAll(new RegExp(String.raw`(?<![\w./-])([\w./-]+)#${n}(?!\w)`, 'gi'))) {
-    repos.add(m[1]?.split('/').at(-1)?.toLowerCase() ?? '');
-  }
-  for (const m of text.matchAll(
-    new RegExp(String.raw`github\.com\/[\w.-]+\/([\w.-]+)\/pull\/${n}(?!\d)`, 'gi'),
-  )) {
-    repos.add(m[1]?.toLowerCase() ?? '');
-  }
-  if (new RegExp(String.raw`(?<![\w./-])#${n}(?!\w)`).test(text)) repos.add('');
-  return repos;
+const identityOf = (t: Target, here: string | null): string =>
+  t.repo === undefined || t.repo === here?.toLowerCase() ? HERE : t.repo;
+
+// The pull requests the answered question names by the number a quote gives
+// alone, when the quote names the target only so.
+function mentionedFor(t: Target, quote: string, question: string, here: string | null) {
+  if (t.number === undefined || !bareNumber(t.number).test(quote)) return null;
+  if (t.repo !== undefined && t.pattern.test(quote)) return null;
+  return mentionsOf(question, t.number, here);
 }
 
-// Whether the quote names the target: in its own words, or, for another
-// repository's pull request, by number alone when the question it answered
-// named that pull request and no other of that number.
-function namedIn(t: Target, quote: string, question: string): boolean {
-  if (t.pattern.test(quote)) return true;
-  if (t.number === undefined || !bareNumber(t.number).test(quote)) return false;
-  return t.pattern.test(question) && reposNaming(question, t.number).size === 1;
+// A number alone names the pull request the answered question named by it,
+// when that is the only one; with none named, this repository's.
+function namedIn(t: Target, quote: string, question: string, here: string | null): boolean {
+  const mentioned = mentionedFor(t, quote, question, here);
+  if (mentioned === null) return t.pattern.test(quote);
+  const self = identityOf(t, here);
+  return mentioned.size === 0 ? self === HERE : mentioned.size === 1 && mentioned.has(self);
+}
+
+function otherMentions(t: Target, quote: string, question: string, here: string | null) {
+  const mentioned = mentionedFor(t, quote, question, here);
+  if (mentioned === null || mentioned.size < 2 || !mentioned.has(identityOf(t, here))) return [];
+  return [...mentioned].map((r) => (r === HERE ? `#${t.number}` : `${r}#${t.number}`)).toSorted();
 }
 
 const name = (s: string): Target => ({
@@ -382,6 +384,8 @@ export function actOnRefusal(
   quote: string,
   said: Said,
   branches: Branches,
+  // The session's repository as `owner/name`; null when it could not be read.
+  here: string | null = null,
 ): string | null {
   const quoted = quoteRefusal(quote, said);
   if (quoted !== null) return quoted;
@@ -419,7 +423,12 @@ export function actOnRefusal(
       : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")`;
   }
   if (ownTarget) {
-    const missing = targets.filter((t) => !namedIn(t, q, question)).map((t) => t.text);
+    const missed = targets.filter((t) => !namedIn(t, q, question, here));
+    const mentions = [...new Set(missed.flatMap((t) => otherMentions(t, q, question, here)))];
+    if (mentions.length > 0) {
+      return `the number may mean any of ${mentions.join(', ')} in the question it answered; ask the user which one, naming each in full`;
+    }
+    const missing = missed.map((t) => t.text);
     if (missing.length > 0) {
       return `the quote does not name ${missing.join(', ')}; act on what it names, quoting the words that name each`;
     }

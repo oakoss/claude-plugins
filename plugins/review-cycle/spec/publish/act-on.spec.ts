@@ -389,8 +389,86 @@ describe("another repository's pull request", () => {
       ['this repository has it too', 'Merge #446, or other/x#446?'],
       ['the question named another number', 'Merge other/x#447?'],
       ['the question named that number in another repository', 'Merge more/y#446?'],
+      ['a fork of the same name has that number', 'Merge fork/x#446 or other/x#446?'],
+      [
+        'a fork of the same name has it, by URL',
+        'Merge https://github.com/fork/x/pull/446 or other/x#446?',
+      ],
     ])('is not named: %s', (_name, question) => {
       expect(refusal(other, 'merge 446', 'merge 446', question)).toContain('other/x#446');
+    });
+
+    test('a version that starts with the number does not name it', () => {
+      const r = refusal(
+        other,
+        'merge #447 for version 446.0',
+        'merge #447 for version 446.0',
+        'Merge other/x#446 or other/x#447?',
+      );
+      expect(r).not.toBeNull();
+    });
+
+    test('a number two pull requests share asks which one, naming each', () => {
+      const r = refusal(other, 'merge 446', 'merge 446', 'Merge fork/x#446 or other/x#446?');
+      expect(r).toContain('fork/x#446, other/x#446');
+      expect(r).toContain('ask the user which one');
+    });
+
+    test("this repository's pull request is not named after a question about another's", () => {
+      const own = { step: 'merge', pulls: ['446'] };
+      expect(refusal(own, 'merge 446', 'merge 446', 'Merge other/x#446?')).not.toBeNull();
+      expect(refusal(own, 'merge 446', 'merge 446', 'Merge #446?')).toBeNull();
+      expect(refusal(own, 'merge 446', 'merge 446')).toBeNull();
+    });
+
+    describe('in a session whose repository is own/repo', () => {
+      const here = 'own/repo';
+      const own = { step: 'merge', pulls: ['446'] };
+      const ask = (input: object, question: string) =>
+        actOnRefusal(offer(input), 'merge 446', said('merge 446', question), ON_FIX, here);
+
+      test.each([
+        'Merge [#446](https://github.com/own/repo/pull/446)?',
+        'Merge #446 (https://github.com/own/repo/pull/446)?',
+        'Merge #446? CI green on https://github.com/own/repo/pull/446/checks',
+        'Merge https://github.com/own/repo/pull/446?',
+        'Merge own/repo#446?',
+        'Merge PR#446?',
+      ])("this repository's pull request is named after %j", (question) => {
+        expect(ask(own, question)).toBeNull();
+      });
+
+      test("this repository's, offered in full, is named after a bare #446", () => {
+        expect(ask({ step: 'merge', pulls: ['own/repo#446'] }, 'Merge #446?')).toBeNull();
+      });
+
+      test('a URL without a scheme still counts as another pull request of that number', () => {
+        const r = ask(other, 'Merge other/x#446 or github.com/more/y/pull/446?');
+        expect(r).toContain('ask the user which one');
+      });
+
+      test('a question naming that number only for others does not ask which', () => {
+        const r = ask(other, 'Merge fork/x#446 or more/y#446?');
+        expect(r).toContain('other/x#446');
+        expect(r).not.toContain('ask the user which one');
+      });
+
+      test('a session repository gh gives in another case still names its own', () => {
+        const r = actOnRefusal(
+          offer(own),
+          'merge 446',
+          said('merge 446', 'Merge https://github.com/own/repo/pull/446?'),
+          ON_FIX,
+          'Own/Repo',
+        );
+        expect(r).toBeNull();
+      });
+
+      test("this repository's and another's of one number asks which, naming each", () => {
+        const r = ask(own, 'Merge #446, or other/x#446?');
+        expect(r).toContain('#446, other/x#446');
+        expect(r).toContain('ask the user which one');
+      });
     });
 
     test('a number tied to another repository in the quote still names that one', () => {
