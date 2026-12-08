@@ -59,4 +59,5 @@ test('hooks add no unchecked cast', () => {
     ).toBeLessThanOrEqual(allowed);
     expect(n, `${plugin}'s hooks have ${n} unchecked casts: lower ALLOWED to ${n}`).toBe(allowed);
   }
-});
+  // Type-aware oxlint over every plugin, which the full parallel suite slows.
+}, 60_000);
