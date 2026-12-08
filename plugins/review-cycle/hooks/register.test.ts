@@ -18,6 +18,56 @@ describe('the off switch', () => {
   });
 });
 
+// git's answers for a diff of a.ts with `added` and `deleted` lines.
+const counted = (added: number, deleted: number) => (a: string) => {
+  if (a.includes('--numstat -M')) return { stdout: `${added}\t${deleted}\ta.ts\0` };
+  if (a.includes('check-attr')) return { stdout: 'a.ts\0linguist-generated\0unspecified\0' };
+  return null;
+};
+const tier = async ($: any, input: object = {}) =>
+  JSON.parse(
+    ((await $.tool.call({ tool: 'mcp__review-cycle__tier', ...input })) as { result: string })
+      .result,
+  );
+
+describe('the tier tool', () => {
+  test('reads the paths no reviewer saw, light at 25 changed lines of code', async ($, on) => {
+    fakeWorld(on, { git: counted(20, 5) });
+    expect(await tier($)).toEqual({
+      tier: 'light',
+      reason: '25 changed lines of code',
+      lines: 25,
+    });
+  });
+  test('is full one line past the limit', async ($, on) => {
+    fakeWorld(on, { git: counted(20, 6) });
+    const t = await tier($);
+    expect(t.tier).toBe('full');
+  });
+  test('names the failed read rather than tiering light', async ($, on) => {
+    fakeWorld(on, { fail: (a) => a.includes('--numstat') });
+    const t = await tier($);
+    expect(t.tier).toBe(null);
+    expect(t.error).toContain('git diff-tree --numstat failed');
+  });
+  test('reads everything since the merge base of a ref it is given', async ($, on) => {
+    const seen: string[] = [];
+    const answers = counted(30, 0);
+    fakeWorld(on, {
+      git: (a) => {
+        seen.push(a);
+        return a.startsWith('git merge-base') ? { stdout: 'b'.repeat(40) } : answers(a);
+      },
+    });
+    const t = await tier($, { base: 'origin/main' });
+    expect(t.tier).toBe('full');
+    expect(seen).toContain(`git merge-base --end-of-options origin/main HEAD`);
+    expect(seen.some((a) => a.includes(`diff-tree -r -z --numstat -M ${'b'.repeat(40)}`))).toBe(
+      true,
+    );
+  });
+});
+
 describe('the status tool', () => {
   test('reports uncovered paths and the push the user asked for', async ($, on) => {
     fakeWorld(on);

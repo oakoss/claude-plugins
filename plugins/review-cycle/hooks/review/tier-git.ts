@@ -16,6 +16,8 @@ export async function readTier(
   if (scope === null) throw new Error('listing the changed paths failed');
   if (scope.length === 0) return null;
   const changes = await changesOf(git, root, from, to, scope);
+  if (changes.length === 0)
+    throw new Error(`git counted no lines in ${scope.length} changed paths`);
   const roots = await pluginRoots(git, root, to, scope);
   const attrs = await generatedOf(git, root, to, scope);
   const v = tierOf(changes, { roots, ...attrs });
