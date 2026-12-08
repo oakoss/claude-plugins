@@ -111,6 +111,21 @@ export async function prUpdatesInForce($: $): Promise<PrUpdatesInForce & { unrea
     : set;
 }
 
+// The session's repository as `owner/name`, as gh resolves it here; null when
+// gh cannot say.
+export async function sessionRepo($: $): Promise<string | null> {
+  const url = await ghRead(
+    $,
+    ['repo', 'view', '--json', 'url', '--jq', '.url'],
+    'the current repository',
+    MERGE_LOOKUP_MS,
+  );
+  return (
+    /^https?:\/\/[^/\s]+\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.out?.trim() ?? '')?.[1] ??
+    null
+  );
+}
+
 // The gh reads GitHub judging needs, each failing into a reason to ask, and
 // the review gate's checks of the pushes it judges.
 export function ghLookups($: $, coverage: CoverageLookups): GhLookups {

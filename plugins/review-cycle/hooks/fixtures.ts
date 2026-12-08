@@ -610,7 +610,7 @@ export function keptRecord(over: Record<string, unknown>) {
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-19', publish: 'publish-5' } as const;
+const KEPT_SHAPES = { gate: 'gate-19', publish: 'publish-6' } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.
@@ -827,6 +827,7 @@ export function remoteSide(
       }
       return { stdout: [`To ${REMOTE}`, ...lines, 'Done'].join('\n') };
     }
+    if (/^git remote get-url (?:--push )?--all origin$/.test(a)) return { stdout: `${REMOTE}\n` };
     if (a.startsWith('git ls-remote --symref')) {
       return head === null
         ? { exitCode: 128, stderr: 'fatal: unable to access\n' }
@@ -858,6 +859,9 @@ export function github(
       // The update-branch lookup's jq prints fork, pull request URL and head branch.
       const update = a.includes('isCrossRepository');
       return { stdout: update ? `${fork} https://${repo}/pull/7 ${head}\n` : `${head}\n` };
+    }
+    if (/^git remote get-url (?:--push )?--all origin$/.test(a)) {
+      return { stdout: `https://${repo}.git\n` };
     }
     if (a.startsWith('gh repo view') && a.includes('.url')) return { stdout: `https://${repo}\n` };
     if (a.startsWith('gh repo view')) return { stdout: `${defaultBranch}\n` };
