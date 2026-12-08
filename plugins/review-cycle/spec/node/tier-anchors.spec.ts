@@ -13,6 +13,10 @@ test('the review cycle takes its tier from the tool, and only raises it', () => 
   expect(one).toContain('A `tier` of null, or no tool, means **full**.');
   expect(one).toContain('never lower full to light.');
   expect(one).not.toContain('~25 changed lines');
+  expect(text).toContain('review `git diff <ref>...HEAD`, not the uncovered paths.');
+  expect(one).toContain(
+    'With a base, reviewers diff from `git merge-base <ref> HEAD`, not `<reviewBase>`.',
+  );
   expect(text).toContain('- **A full review** — `full review`, `review it fully` → the full tier');
   expect(text).toContain("Tier: light | full (<the tool's reason, or why you raised it>)");
 });

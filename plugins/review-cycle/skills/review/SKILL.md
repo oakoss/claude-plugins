@@ -49,7 +49,7 @@ If you can describe the fix in one sentence, just do the fix.
 
 `$ARGUMENTS` is free-form natural language — there are no flags. Read intent from it:
 
-- **A base ref to scope against** — phrases like `against main`, `since v1.2`, or a bare ref / branch / tag / SHA → review `git diff <ref>..HEAD` instead of the branch's uncovered paths.
+- **A base ref to scope against** — phrases like `against main`, `since v1.2`, or a bare ref / branch / tag / SHA → review `git diff <ref>...HEAD`, not the uncovered paths.
 - **A full review** — `full review`, `review it fully` → the full tier, whatever the tier tool reads (Phase 1).
 - **An iteration ceiling** — `max 6`, `6 iterations`, or a bare integer → use it as the most iterations the loop may run before holding its last findings for the user (Phase 5), overriding the tier default (3 for the full tier, 2 for light; see Phase 1).
 - **A Codex effort** — `effort medium`, `codex effort high` → the Codex leg runs at exactly that effort on either tier, raising included (see Phase 3). Valid values are the seven literals `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Anything else → name the invalid value, list the valid set, and stop before the cycle starts, never falling back silently.
@@ -81,7 +81,7 @@ git diff --name-status <reviewBase> <worktreeTree> -- <uncovered paths>
 git diff --shortstat <reviewBase> <worktreeTree> -- <uncovered paths>
 ```
 
-Hand reviewers those paths; the brief says the branch's other changes match what an earlier reviewer saw. Tell the user any `reviewBaseNote`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
+Hand reviewers those paths; the brief says the branch's other changes match what earlier reviewers saw. Tell the user any `reviewBaseNote`. With a base, reviewers diff from `git merge-base <ref> HEAD`, not `<reviewBase>`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
 
 **Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason` and `lines`. A `tier` of null, or no tool, means **full**. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light.
 
