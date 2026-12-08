@@ -50,6 +50,7 @@ If you can describe the fix in one sentence, just do the fix.
 `$ARGUMENTS` is free-form natural language — there are no flags. Read intent from it:
 
 - **A base ref to scope against** — phrases like `against main`, `since v1.2`, or a bare ref / branch / tag / SHA → review `git diff <ref>..HEAD` instead of the branch's uncovered paths.
+- **A full review** — `full review`, `review it fully` → the full tier, whatever the tier tool reads (Phase 1).
 - **An iteration ceiling** — `max 6`, `6 iterations`, or a bare integer → use it as the most iterations the loop may run before holding its last findings for the user (Phase 5), overriding the tier default (3 for the full tier, 2 for light; see Phase 1).
 - **A Codex effort** — `effort medium`, `codex effort high` → the Codex leg runs at exactly that effort on either tier, raising included (see Phase 3). Valid values are the seven literals `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Anything else → name the invalid value, list the valid set, and stop before the cycle starts, never falling back silently.
 - **Empty** → defaults: the branch's uncovered paths, tier-default iteration ceiling, tier-decided Codex effort.
@@ -82,14 +83,14 @@ git diff --shortstat <reviewBase> <worktreeTree> -- <uncovered paths>
 
 Hand reviewers those paths; the brief says the branch's other changes match what an earlier reviewer saw. Tell the user any `reviewBaseNote`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
 
-**Classify the diff into a tier.** List the changed paths in scope (the uncovered paths, or `<ref>..HEAD` when a base was given) and pick one:
+**Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason` and `lines`. A `tier` of null with an `error`, or no tool, means **full**; null with `empty` means nothing to review. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light.
 
-- **light** — every changed path is prose or inert metadata (`*.md`, `*.txt`, `*.rst`, `docs/`, `LICENSE*`, `NOTICE`, `CHANGELOG*`), OR the entire diff is ~25 changed lines or fewer regardless of file type. Markdown a tool loads as instructions tiers as code, wherever it lives: agent bodies (a system prompt, not prose), `SKILL.md`, commands, hook-owned markdown, `reference/` files a skill loads, and instruction files like `AGENTS.md` and `CLAUDE.md`. Under a plugin directory that leaves only `README.md`, `LICENSE*`, `CHANGELOG*`, `NOTICE`, and `tests/` as prose. Reduced: fan-out is `code-reviewer` plus Codex when available (and spec conformance in iteration 1), default iteration ceiling 2 (an explicit user `max` still wins), and the Codex leg may run at reduced reasoning effort (Phase 3 checks the configured value first).
-- **full** — anything else. Full conditional fan-out, default ceiling 3, Codex at the user's configured effort.
+- **light** — Reduced: fan-out is `code-reviewer` plus Codex when available (and spec conformance in iteration 1), default iteration ceiling 2 (an explicit user `max` still wins), and the Codex leg may run at reduced reasoning effort (Phase 3 checks the configured value first).
+- **full** — Full conditional fan-out, default ceiling 3, Codex at the user's configured effort.
 
-Cleanup mode (Phase 7) is decided by size alone: huge prose is where the cleanup agent pays for itself.
+Cleanup mode (Phase 7) is decided by the tool's `lines` alone: huge prose is where the cleanup agent pays for itself.
 
-Decide the tier and scope once, here; the summary names them.
+Decide the tier and scope once, here; the summary names them, the tier with its reason.
 
 **Under a job, the cycle never stops to ask.** When the status tool's `stopBefore.mandate` names an epic, the user started a job and reads its report, not this turn. Scope creep (Phase 4) becomes a `question` in the ledger and the summary, and the loop runs on to a commit. Findings held at the ceiling are deferred at Phase 6's exit with the reason `held at the ceiling`, so Phase 9 records them, and the clean result commits. Shelve the bead instead of committing, its held findings still deferred, when those findings fall in an area an earlier iteration also fixed or came mostly from this cycle's fixes, or when Phase 8 leaves paths uncovered or finds the target contaminated: leave the tree for the job to set aside, and end the summary with `Final state: shelved (<why>)`.
 
@@ -297,7 +298,7 @@ Run the maintainability auditor **once** here, against the final post-fix state,
 
 **Report-only is about the kind of finding, not about which leg found it.** A measured fault in code this cycle wrote is a defect whichever leg reports it, and goes through Phase 6's bar and the fix-vs-defer policy. Only proposals and scope questions stay surface-only. A fix applied here gets Phase 6's self-check and fact verification, both directions on any guard, before Phase 8.
 
-**Cleanup**, by size, not tier:
+**Cleanup**, by size, not tier: Phase 1's `lines` from the tier tool, or the diff's changed lines without it:
 
 - **diffs under ~150 changed lines** — clean inline. Apply the comment policy to comments you touched, and invoke `/review-cycle:de-slopify` via the Skill tool for modified `.md` files and commit-message drafts. Tightening prose must never make it false: correct a claim about a command against a run, and report that correction apart from wording changes. Never touch algorithm logic, type definitions, or test assertions; in runtime markdown, templates, decision tables, literal thresholds, and rule definitions are logic.
 - **~150 changed lines or more** — spawn the cleanup subagent, which has de-slopify preloaded:
@@ -331,7 +332,7 @@ Call `mcp__review-cycle__sweep` first, so the summary can report what it ended a
 ```text
 Review cycle complete.
 
-Tier: light | full
+Tier: light | full (<the tool's reason, or why you raised it>)
 Scope: delta (N files, +A -D vs the last reviewed tree) | full (<no review kept for this worktree | status tool unavailable>)
 Iterations: N (converged | ceiling of <max> reached, N findings held | generating its own work, N findings held | stopped at iteration 1 for a spec decision)
 Coverage: all changed paths reviewed | uncovered: <path (edited-after-review | never-reviewed)>, ...

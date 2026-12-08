@@ -111,6 +111,7 @@ describe('the findings ledger with the gate off', () => {
     expect(hooks.has('tool.call:mcp__review-cycle__ledger_record')).toBe(true);
     expect(hooks.has('tool.call:mcp__review-cycle__scratch')).toBe(true);
     expect(hooks.has('tool.call:mcp__review-cycle__sweep')).toBe(true);
+    expect(hooks.has('tool.call:mcp__review-cycle__tier')).toBe(true);
     const registered: string[] = [];
     const runs: unknown[] = [];
     const $$ = {
@@ -129,6 +130,7 @@ describe('the findings ledger with the gate off', () => {
       'sweep',
       'codex_log',
       'codex_command',
+      'tier',
       'summary',
     ]);
     expect(runs).toEqual([]);
