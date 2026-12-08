@@ -540,8 +540,8 @@ const row = (tool: string, input: unknown) => ({
 
 // The lines the summary tool fills when no review round ran in the test.
 const NO_CHURN = [
-  'Churn: unknown (no review round kept in this session)',
-  'Growth: unknown (no review round kept in this session)',
+  'Churn: unknown (no review round kept for this cycle)',
+  'Growth: unknown (no review round kept for this cycle)',
 ].join('\n');
 
 const summarize = async ($: any, text: string) =>

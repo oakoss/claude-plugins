@@ -80,8 +80,11 @@ export type ReviewState = {
   reviewing: string | null;
   // Finished Codex logs codex_log read since the last summary: path to tokens.
   codexRead: Map<string, number>;
-  // Outlives endCycle: the sweep ends the cycle before the summary reads it.
+  // Outlives endCycle: the sweep ends the cycle before the summary reads it,
+  // and a re-review after the sweep belongs to the same cycle.
   roundTrees: string[];
+  // The session whose cycle roundTrees belongs to.
+  churnSession: string | null;
   summaryWarned: boolean;
 };
 
@@ -103,19 +106,13 @@ export const reviewState: ReviewState = {
   reviewing: null,
   codexRead: new Map(),
   roundTrees: [],
+  churnSession: null,
   summaryWarned: false,
 };
 
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
-type Unkept =
-  | 'owed'
-  | 'sweepServed'
-  | 'nudge'
-  | 'codexRead'
-  | 'roundNote'
-  | 'roundTrees'
-  | 'summaryWarned';
+type Unkept = 'owed' | 'sweepServed' | 'nudge' | 'codexRead' | 'roundNote' | 'summaryWarned';
 const _keptFields: Equal<Exclude<keyof ReviewState, Unkept>, keyof KeptReview> = true;
 const _keptLeg: Equal<Omit<Leg, 'timer'>, KeptReview['legs'][number][1]> = true;
 const _keptReview: Equal<Review, KeptReview['reviews'][number]> = true;
@@ -142,6 +139,42 @@ export function explain(c: Coverage): string {
 export function endCycle(): void {
   reviewState.round = null;
   reviewState.roundNote = null;
+}
+
+// A kept summary, a landed push or a new session closes the cycle's churn; a
+// sweep does not.
+export function endChurn(): void {
+  reviewState.roundTrees = [];
+  reviewState.summaryWarned = false;
+}
+
+// The cycle belongs to `session`: another session's cycle ends, round and
+// trees together; an unrecorded owner is taken over as it stands.
+export function claimChurn(session: string | null): void {
+  if (session === null || session === reviewState.churnSession) return;
+  if (reviewState.churnSession !== null) {
+    endCycle();
+    endChurn();
+  }
+  reviewState.churnSession = session;
+}
+
+// Past this many rounds the churn reads unknown rather than growing the kept
+// record and the reads each status call makes.
+export const ROUND_TREES_CAP = 50;
+
+export function addRoundTree(tree: string): void {
+  if (reviewState.roundTrees.length > ROUND_TREES_CAP) return;
+  reviewState.roundTrees = [...reviewState.roundTrees, tree];
+}
+
+// Why the cycle's churn cannot be read from its trees, or null when it can.
+export function churnUnread(): string | null {
+  if (reviewState.roundTrees.length === 0) return 'no review round kept for this cycle';
+  if (reviewState.roundTrees.length > ROUND_TREES_CAP) {
+    return `more than ${ROUND_TREES_CAP} review rounds`;
+  }
+  return null;
 }
 
 export function drop(agentId: string, text: string): void {

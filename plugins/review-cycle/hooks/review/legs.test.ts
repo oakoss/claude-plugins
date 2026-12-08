@@ -815,6 +815,15 @@ describe('the leg time budget', () => {
 
 const notes = (r: unknown) => contextOf(r).filter((c) => c.includes('were not counted'));
 
+// git's answers when every round's fixes change a.ts by three lines in, one out.
+const churned = (a: string) => {
+  if (/^git diff-tree -r -z --name-only \S+ \S+$/.test(a)) return { stdout: 'a.ts\u0000' };
+  if (a.startsWith('git diff --shortstat')) {
+    return { stdout: ' 1 file changed, 3 insertions(+), 1 deletion(-)\n' };
+  }
+  return null;
+};
+
 // A summary with every field the rollup reads, kept on its first pass.
 const KEPT = [
   'Review cycle complete.',
@@ -948,17 +957,44 @@ describe('the own-work note', () => {
     expect(r.result).not.toMatch(/did not keep|may not have kept/);
     expect(await round($, w, 'three')).toEqual([]);
   });
-  test('the summary fills Churn and Growth from the rounds, over the agent', async ($, on) => {
+  test('the summary writes Churn and Growth from the rounds, over the agent', async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on);
+    const w = fakeWorld(on, { git: churned });
     await round($, w, 'one');
     await round($, w, 'two');
+    await round($, w, 'three');
     const text = `${KEPT}\nChurn: none\nGrowth: +999 -0`;
     const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text } as any)) as {
       result: string;
     };
-    expect(r.result).not.toContain('Growth: +999 -0');
-    expect(r.result).toMatch(/^Churn: (?!unknown)/m);
+    expect(r.result).toContain('Churn: a.ts (3 of 3 fixing rounds)');
+    expect(r.result).toContain('Growth: +3 -1');
+    expect(r.result).toContain('review-cycle wrote the Churn and Growth lines');
+  });
+  test('a round under a new session id, as after /clear, starts the churn afresh', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, { git: churned });
+    let session = 's1';
+    on('session.id', () => ({ value: session }));
+    await round($, w, 'one');
+    await round($, w, 'two');
+    expect(statusOf(await countFindings($)).churn).toMatchObject({ rounds: 2 });
+    session = 's2';
+    await round($, w, 'three');
+    expect(statusOf(await countFindings($)).churn).toMatchObject({ rounds: 1 });
+  });
+  test("the status tool counts a cycle's rounds, and a sweep does not reset them", async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, { git: churned });
+    await round($, w, 'one');
+    await round($, w, 'two');
+    expect(statusOf(await countFindings($)).churn).toMatchObject({ rounds: 2 });
+    await $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+    await round($, w, 'three');
+    expect(statusOf(await countFindings($)).churn).toMatchObject({ rounds: 3 });
+    await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any);
+    await round($, w, 'four');
+    expect(statusOf(await countFindings($)).churn).toMatchObject({ rounds: 1 });
   });
   test('a reviewer resumed by SendMessage starts a round too', async ($, on) => {
     const w = fakeWorld(on);
