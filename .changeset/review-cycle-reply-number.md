@@ -1,5 +1,0 @@
----
-review-cycle: patch
----
-
-Answering a merge or release question about another repository's pull request by its number now works. In a session whose repository is not the pull request's, the agent asks "Merge jbabin91/tt-packages-demo#153?", and "merge 153" used to be refused because a bare number meant the session's own #153; only "yes" got through. Now a number alone grants the pull request of that number the answered question named, in any repository, for merge, release, merge-release, approve, comment and stack steps. The gate reads every way the question writes that number (`#153`, `PR#153`, `name#153`, `owner/name#153`, a GitHub URL with or without its scheme, a markdown link) as the pull request it names, so the session's own pull request named by its URL or full name still counts as one. When the question names that number for more than one pull request (a fork and its upstream included), the gate asks you which one, naming each in full; with no question naming it, a number still means the session's own pull request. A number that begins a version, such as 446.0, names no pull request.
