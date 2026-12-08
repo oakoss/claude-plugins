@@ -150,10 +150,10 @@ export const isSummary = (text: string) => fieldOf(text, 'Iterations') !== undef
 export function missingFields(text: string): string[] {
   const c = cycleOf(text, '', null);
   return [
-    ...(c.tier === null ? ['Tier'] : []),
-    ...(fieldOf(text, 'Cost') === undefined ? ['Cost'] : []),
-    ...(c.fixedCount === null ? ['Findings fixed inline'] : []),
-    ...(c.deferredCount === null ? ['Findings deferred'] : []),
+    ...(c.tier === null ? ['`Tier:` opening with light or full'] : []),
+    ...(fieldOf(text, 'Cost') === undefined ? ['`Cost:`'] : []),
+    ...(c.fixedCount === null ? ['`Findings fixed inline:` opening with a count'] : []),
+    ...(c.deferredCount === null ? ['`Findings deferred:` opening with a count'] : []),
   ];
 }
 

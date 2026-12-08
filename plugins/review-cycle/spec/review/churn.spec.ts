@@ -133,11 +133,14 @@ describe('withChurnLines', () => {
 describe('missingFields', () => {
   test('names each field the rollup reads that the block left out', () => {
     expect(missingFields('Iterations: 1 (converged)')).toEqual([
-      'Tier',
-      'Cost',
-      'Findings fixed inline',
-      'Findings deferred',
+      '`Tier:` opening with light or full',
+      '`Cost:`',
+      '`Findings fixed inline:` opening with a count',
+      '`Findings deferred:` opening with a count',
     ]);
+    expect(
+      missingFields('Tier: full\nCost: 1 min\nFindings fixed inline: three\nFindings deferred: 0'),
+    ).toEqual(['`Findings fixed inline:` opening with a count']);
     const full =
       'Tier: light\nIterations: 1\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
     expect(missingFields(full)).toEqual([]);

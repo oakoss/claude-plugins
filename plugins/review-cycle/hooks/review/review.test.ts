@@ -687,7 +687,7 @@ describe('the summary tool', () => {
     expect(cycleKeys(store)).toHaveLength(0);
     const partial = `${BLOCK}\nIterations: 2 (converged)\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
     expect(await summarize($, partial)).toBe(
-      `${partial}\n\nreview-cycle did not keep this cycle yet: it has no readable Cost. Pass the summary again with them filled in, or as it is to keep it without.`,
+      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Cost:\`. Pass the summary again with them filled in, or as it is to keep it without.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
     expect(await summarize($, partial)).toBe(partial);

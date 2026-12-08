@@ -51,7 +51,7 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
   const missing = missingFields(text);
   if (missing.length > 0 && !reviewState.summaryWarned) {
     reviewState.summaryWarned = true;
-    const ask = `review-cycle did not keep this cycle yet: it has no readable ${missing.join(', ')}. Pass the summary again with them filled in, or as it is to keep it without.`;
+    const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with them filled in, or as it is to keep it without.`;
     return { result: [text, ...wrote, ask].join('\n\n') };
   }
   let note: string | null;
