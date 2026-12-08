@@ -55,20 +55,22 @@ test("the spec leg is told the branch's earlier commits are reviewed work", () =
 test('the review skill names a file the fixes touch in every round', () => {
   const six = section(6);
   expect(six).toContain('**Track where the fixes land.**');
-  expect(six).toContain('`git diff --name-only <spawnTree> <worktreeTree>`');
   expect(six).toContain(
-    "a file in every fixing iteration's set means the fixes are not converging there",
+    "a file the status tool's `churn` names, one every fixing round changed, means the fixes are not converging there",
   );
+  expect(six).toContain('The summary tool writes the `Churn:` and `Growth:` lines.');
   expect(six).toContain(
     "A flagged file stays on the summary's `Churn:` line even when the loop later converges.",
   );
   expect(six).toContain(
     "a spec defect fix's domain is spec conformance, scoped to the requirement it addressed",
   );
-  expect(six).toContain("Churn covers loop iterations only, not Phase 8's pass.");
+  expect(six).toContain(
+    'Churn counts every round reviewers were given, confirmation passes included.',
+  );
   expect(six).toContain('repeated patching at one site argues for the structural fix');
   expect(section(3)).toContain("its `worktreeTree` (this iteration's `<spawnTree>`");
   expect(section(9)).toContain(
-    "Churn: none | <file[:hunks] in every fixing iteration's set (N of N fixing iterations)>",
+    'Churn: none | <files every fixing round changed (N of N fixing rounds)>',
   );
 });
