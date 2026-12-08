@@ -11,6 +11,7 @@ import type {
   Stack,
   Workflow,
 } from '../types';
+import { at, id, isTime, list, str } from './read';
 
 // Whether a check is required is asked only of the head commit: the base
 // branch's runs after a merge gate nothing.
@@ -151,15 +152,15 @@ export function parseStack(stdout: string): Stack | null {
   const stacks = parse(stdout);
   if (!Array.isArray(stacks)) throw new TypeError('gh printed no list of stacks');
   if (stacks.length === 0) return null;
-  const number = id(stacks[0]?.number);
-  const trunk = str(stacks[0]?.base?.ref);
-  const pulls = list(stacks[0]?.pull_requests);
-  const layers = pulls.map((p) => id(p?.number));
-  if (number === null || trunk === null || layers.includes(null)) {
+  const number = id(at(stacks, 0, 'number'));
+  const trunk = str(at(stacks, 0, 'base', 'ref'));
+  const pulls = list(at(stacks, 0, 'pull_requests'));
+  const layers = pulls.map((p) => id(at(p, 'number')));
+  const numbers = layers.filter((n) => n !== null);
+  if (number === null || trunk === null || numbers.length !== layers.length) {
     throw new Error('gh printed a stack without its number, trunk or layers');
   }
-  const numbers = layers as number[];
-  const merged = numbers.filter((_, i) => str(pulls[i]?.merged_at) !== null);
+  const merged = numbers.filter((_, i) => str(at(pulls[i], 'merged_at')) !== null);
   return { number, trunk, layers: numbers, merged };
 }
 
@@ -183,7 +184,7 @@ export function attemptArgs(host: string, repo: string, runId: number, attempt: 
 
 // When the attempt started, in ms; null when the answer has no such time.
 export function parseAttemptStart(stdout: string): number | null {
-  const start = (parse(stdout) as { run_started_at?: unknown } | null)?.run_started_at;
+  const start = at(parse(stdout), 'run_started_at');
   return isTime(start) ? Date.parse(start) : null;
 }
 
@@ -191,25 +192,6 @@ function statusOf(status: unknown): RunStatus {
   if (status === 'COMPLETED') return 'done';
   if (status === 'IN_PROGRESS') return 'running';
   return 'queued';
-}
-
-function str(value: unknown): string | null {
-  return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function id(value: unknown): number | null {
-  return Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : null;
-}
-
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
-// Date.parse alone accepts almost any string, "1" included.
-function isTime(value: unknown): value is string {
-  return typeof value === 'string' && ISO_TIME.test(value) && Number.isFinite(Date.parse(value));
-}
-
-function list(value: unknown): any[] {
-  return Array.isArray(value) ? value : [];
 }
 
 function parse(stdout: string): unknown {
@@ -220,40 +202,56 @@ function parse(stdout: string): unknown {
   }
 }
 
-function jobOf(j: any): Job | null {
-  const name = str(j?.name);
-  if (name === null) return null;
+// A check run as GraphQL answers it, each field read once; a time that is not
+// one is null.
+type CheckRun = Readonly<{
+  name: string | null;
+  status: string | null;
+  conclusion: string | null;
+  url: string;
+  isRequired: boolean;
+  startedAt: string | null;
+  completedAt: string | null;
+}>;
+
+function checkRunOf(node: unknown): CheckRun {
+  const startedAt = at(node, 'startedAt');
+  const completedAt = at(node, 'completedAt');
   return {
-    name,
-    status: statusOf(j.status),
-    conclusion: str(j.conclusion),
-    url: str(j.detailsUrl) ?? '',
-    isRequired: j.isRequired === true,
+    name: str(at(node, 'name')),
+    status: str(at(node, 'status')),
+    conclusion: str(at(node, 'conclusion')),
+    url: str(at(node, 'detailsUrl')) ?? '',
+    isRequired: at(node, 'isRequired') === true,
+    startedAt: isTime(startedAt) ? startedAt : null,
+    completedAt: isTime(completedAt) ? completedAt : null,
   };
 }
 
-function workflowOf(s: any): Workflow | null {
-  const run = s?.workflowRun;
-  const workflowId = id(run?.workflow?.databaseId);
-  const name = str(run?.workflow?.name);
-  if (workflowId === null || name === null || !isTime(run.createdAt)) return null;
-  const runId = id(run.databaseId);
-  const jobs: Job[] = [];
-  for (const node of list(s.checkRuns?.nodes)) {
-    const j = jobOf(node);
-    if (j) jobs.push(j);
-  }
+function jobOf({ name, status, conclusion, url, isRequired }: CheckRun): Job | null {
+  return name === null ? null : { name, status: statusOf(status), conclusion, url, isRequired };
+}
+
+function workflowOf(s: unknown, runs: readonly CheckRun[]): Workflow | null {
+  const run = at(s, 'workflowRun');
+  const workflowId = id(at(run, 'workflow', 'databaseId'));
+  const name = str(at(run, 'workflow', 'name'));
+  const createdAt = at(run, 'createdAt');
+  if (workflowId === null || name === null || !isTime(createdAt)) return null;
+  const runId = id(at(run, 'databaseId'));
+  const attempt = at(run, 'runAttempt');
+  const jobs = runs.flatMap((r) => jobOf(r) ?? []);
   return {
     id: workflowId,
     name,
-    status: statusOf(s.status),
-    conclusion: str(s.conclusion),
-    startedAt: run.createdAt,
+    status: statusOf(at(s, 'status')),
+    conclusion: str(at(s, 'conclusion')),
+    startedAt: createdAt,
     // A re-run keeps the first attempt's creation time, so its clock is asked of REST.
-    isRerun: typeof run.runAttempt === 'number' && run.runAttempt > 1,
-    attempt: typeof run.runAttempt === 'number' ? run.runAttempt : 1,
+    isRerun: typeof attempt === 'number' && attempt > 1,
+    attempt: typeof attempt === 'number' ? attempt : 1,
     ...(runId === null ? {} : { runId }),
-    url: str(run.url) ?? '',
+    url: str(at(run, 'url')) ?? '',
     jobs,
   };
 }
@@ -276,9 +274,22 @@ const FAILED = new Set([
 export const failed = (conclusion: string | null) => FAILED.has(conclusion ?? '');
 
 // A check run that started before another; one not yet started is the newest.
-const isOlder = (a: any, b: any) =>
-  isTime(a.startedAt) &&
-  (!isTime(b.startedAt) || Date.parse(a.startedAt) < Date.parse(b.startedAt));
+function isOlder(a: CheckRun, b: CheckRun): boolean {
+  return (
+    a.startedAt !== null &&
+    (b.startedAt === null || Date.parse(a.startedAt) < Date.parse(b.startedAt))
+  );
+}
+
+type Kept = Readonly<{ app: number | null; name: string; run: CheckRun }>;
+
+// An App check run again keeps its earlier runs; the newest stands for it.
+// Two Apps may name a check alike, so each App's stand apart.
+function keepNewest(kept: Map<string, Kept>, app: number | null, name: string, run: CheckRun) {
+  const key = JSON.stringify([app, name]);
+  const seen = kept.get(key);
+  if (!seen || !isOlder(run, seen.run)) kept.set(key, { app, name, run });
+}
 
 // A concurrency group can cancel a duplicate run started the same second, so
 // a run not cancelled stands over a cancelled one whatever their order.
@@ -290,43 +301,35 @@ export function standsOver(run: Workflow, seen: Workflow): boolean {
 
 // A commit's check suites. Those with no workflow run come from GitHub Apps,
 // not Actions, and can sit queued forever; they count only as required checks.
-function checksOf(suites: any): Checks {
+function checksOf(suites: unknown): Checks {
   // A commit keeps a suite for every run of a workflow; the newest stands for it.
   const newest = new Map<number, Workflow>();
   let isGated = false;
   let isRequiredPending = false;
-  // An App check run again keeps its earlier runs; the newest stands for it.
-  // Two Apps may name a check alike, so each App's stand apart.
-  const apps = new Map<string, { app: number | null; name: string; run: any }>();
+  const apps = new Map<string, Kept>();
   // Those not required, once started: a run with no start time may be queued
   // forever and would hide every later one, so a queued re-run leaves the run
   // it replaces showing until it starts.
-  const optional = new Map<string, { app: number | null; name: string; run: any }>();
-  for (const s of list(suites?.nodes)) {
-    const required = list(s?.checkRuns?.nodes).filter((j) => j?.isRequired === true);
+  const optional = new Map<string, Kept>();
+  for (const s of list(at(suites, 'nodes'))) {
+    const runs = list(at(s, 'checkRuns', 'nodes')).map((node) => checkRunOf(node));
+    const required = runs.filter((r) => r.isRequired);
     // A required check from a GitHub App gates the merge too.
     if (required.length > 0) isGated = true;
-    const w = workflowOf(s);
+    const w = workflowOf(s, runs);
     if (!w) {
-      for (const j of list(s?.checkRuns?.nodes)) {
-        const name = str(j?.name);
-        if (j?.isRequired === true || name === null) continue;
-        if (j.status !== 'IN_PROGRESS' && j.status !== 'COMPLETED') continue;
-        const app = id(s?.app?.databaseId);
-        const key = JSON.stringify([app, name]);
-        const seen = optional.get(key);
-        if (!seen || !isOlder(j, seen.run)) optional.set(key, { app, name, run: j });
+      const app = id(at(s, 'app', 'databaseId'));
+      for (const r of runs) {
+        if (r.isRequired || r.name === null) continue;
+        if (r.status !== 'IN_PROGRESS' && r.status !== 'COMPLETED') continue;
+        keepNewest(optional, app, r.name, r);
       }
-      for (const j of required) {
-        const name = str(j.name);
-        const app = id(s?.app?.databaseId);
-        if (name === null) {
-          if (j.status !== 'COMPLETED') isRequiredPending = true;
+      for (const r of required) {
+        if (r.name === null) {
+          if (r.status !== 'COMPLETED') isRequiredPending = true;
           continue;
         }
-        const key = JSON.stringify([app, name]);
-        const seen = apps.get(key);
-        if (!seen || !isOlder(j, seen.run)) apps.set(key, { app, name, run: j });
+        keepNewest(apps, app, r.name, r);
       }
       continue;
     }
@@ -335,26 +338,18 @@ function checksOf(suites: any): Checks {
   }
   if ([...apps.values()].some(({ run }) => run.status !== 'COMPLETED')) isRequiredPending = true;
   const failedApps = [...apps.values()].flatMap(({ app, name, run }) =>
-    run.status === 'COMPLETED' && !PASSED.has(str(run.conclusion) ?? '')
-      ? [
-          {
-            app,
-            name,
-            url: str(run.detailsUrl) ?? '',
-            ...(run.conclusion === 'STALE' && { stale: true as const }),
-          },
-        ]
+    run.status === 'COMPLETED' && !PASSED.has(run.conclusion ?? '')
+      ? [{ app, name, url: run.url, ...(run.conclusion === 'STALE' && { stale: true as const }) }]
       : [],
   );
   const appRuns = [...optional.values()].flatMap(({ app, name, run }): AppRun[] => {
-    const url = str(run.detailsUrl) ?? '';
-    if (run.status === 'IN_PROGRESS') return [{ app, name, url, status: 'running' }];
-    if (run.status !== 'COMPLETED') return [];
+    const { url, status, startedAt, completedAt, conclusion } = run;
+    if (status === 'IN_PROGRESS') return [{ app, name, url, status: 'running' }];
+    if (status !== 'COMPLETED') return [];
     const took =
-      isTime(run.startedAt) && isTime(run.completedAt)
-        ? Date.parse(run.completedAt) - Date.parse(run.startedAt)
+      startedAt !== null && completedAt !== null
+        ? Date.parse(completedAt) - Date.parse(startedAt)
         : null;
-    const conclusion = str(run.conclusion);
     return [
       {
         app,
@@ -372,7 +367,7 @@ function checksOf(suites: any): Checks {
     isRequiredPending,
     failedApps,
     appRuns,
-    isTruncated: suites?.pageInfo?.hasNextPage === true,
+    isTruncated: at(suites, 'pageInfo', 'hasNextPage') === true,
   };
 }
 
@@ -381,7 +376,7 @@ function runsOf({ workflows, isTruncated }: Checks): Runs {
   return { workflows, isTruncated };
 }
 
-const isBot = (author: any) => author?.__typename === 'Bot';
+const isBot = (author: unknown) => at(author, '__typename') === 'Bot';
 
 // How a release tool's plan comment opens: oakum's marker, and changeset-bot's
 // heading when it found a changeset. Its "No Changeset found" asks for one, so
@@ -418,21 +413,22 @@ const REVIEWED: Record<string, string> = {
 
 // Null without the viewer, whose own are not news, or without either list,
 // which a reply carrying errors may leave out.
-function activityOf(pr: any, viewer: string | null): Activity[] | null {
-  if (viewer === null || !Array.isArray(pr.comments?.nodes) || !Array.isArray(pr.reviews?.nodes)) {
-    return null;
-  }
+function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
+  const comments = at(pr, 'comments', 'nodes');
+  const reviews = at(pr, 'reviews', 'nodes');
+  if (viewer === null || !Array.isArray(comments) || !Array.isArray(reviews)) return null;
   const found: Activity[] = [];
-  for (const c of list(pr.comments?.nodes)) {
-    const author = str(c?.author?.login);
-    if (author === null || author === viewer || !isTime(c.createdAt)) continue;
-    const url = str(c.url) ?? '';
-    const bot = isBot(c.author);
-    const text = str(c.body) ?? '';
+  for (const c of list(comments)) {
+    const author = str(at(c, 'author', 'login'));
+    const createdAt = at(c, 'createdAt');
+    if (author === null || author === viewer || !isTime(createdAt)) continue;
+    const url = str(at(c, 'url')) ?? '';
+    const bot = isBot(at(c, 'author'));
+    const text = str(at(c, 'body')) ?? '';
     const isNotice = bot && (PLAN.test(text) || STARTING.test(text));
     found.push({
       author,
-      at: c.createdAt,
+      at: createdAt,
       url,
       did: 'commented on',
       isBot: bot,
@@ -441,18 +437,20 @@ function activityOf(pr: any, viewer: string | null): Activity[] | null {
       isClean: false,
     });
   }
-  for (const r of list(pr.reviews?.nodes)) {
-    const author = str(r?.author?.login);
-    const did = REVIEWED[str(r?.state) ?? ''];
-    if (author === null || author === viewer || !did || !isTime(r.submittedAt)) continue;
-    const url = str(r.url) ?? '';
-    const bot = isBot(r.author);
-    const body = str(r.body) ?? '';
-    const isClean = bot && (r.state === 'COMMENTED' || r.state === 'APPROVED') && CLEAN.test(body);
+  for (const r of list(reviews)) {
+    const author = str(at(r, 'author', 'login'));
+    const state = at(r, 'state');
+    const did = REVIEWED[str(state) ?? ''];
+    const submittedAt = at(r, 'submittedAt');
+    if (author === null || author === viewer || !did || !isTime(submittedAt)) continue;
+    const url = str(at(r, 'url')) ?? '';
+    const bot = isBot(at(r, 'author'));
+    const body = str(at(r, 'body')) ?? '';
+    const isClean = bot && (state === 'COMMENTED' || state === 'APPROVED') && CLEAN.test(body);
     const notes = isClean ? '' : openingOf(body);
     found.push({
       author,
-      at: r.submittedAt,
+      at: submittedAt,
       url,
       did,
       isBot: bot,
@@ -467,11 +465,11 @@ function activityOf(pr: any, viewer: string | null): Activity[] | null {
 
 // The newest comment or review in the window, the viewer's included: an older
 // one can only come into view when a newer one is deleted.
-function windowNewest(pr: any): string | null {
+function windowNewest(pr: unknown): string | null {
   let newest: string | null = null;
   const times = [
-    ...list(pr.comments?.nodes).map((c) => c?.createdAt),
-    ...list(pr.reviews?.nodes).map((r) => r?.submittedAt),
+    ...list(at(pr, 'comments', 'nodes')).map((c) => at(c, 'createdAt')),
+    ...list(at(pr, 'reviews', 'nodes')).map((r) => at(r, 'submittedAt')),
   ];
   for (const t of times) {
     if (isTime(t) && (newest === null || Date.parse(t) > Date.parse(newest))) newest = t;
@@ -480,36 +478,40 @@ function windowNewest(pr: any): string | null {
 }
 
 export function parsePull(stdout: string): Pull {
-  const body: any = parse(stdout);
-  const pr = body?.data?.repository?.pullRequest;
+  const body = parse(stdout);
+  const pr = at(body, 'data', 'repository', 'pullRequest');
   if (!pr) {
-    const problem = str(body?.errors?.[0]?.message);
+    const problem = str(at(body, 'errors', 0, 'message'));
     throw new Error(problem ?? 'pull request not found');
   }
-  const number = id(pr.number);
+  const number = id(at(pr, 'number'));
   if (number === null) throw new Error('pull request has no number');
-  const headBranch = str(pr.headRefName);
-  const headRepo = str(pr.headRepository?.nameWithOwner);
-  const mergeOid = str(pr.mergeCommit?.oid);
-  const headOid = str(pr.commits?.nodes?.[0]?.commit?.oid);
+  const headBranch = str(at(pr, 'headRefName'));
+  const headRepo = str(at(pr, 'headRepository', 'nameWithOwner'));
+  const mergeCommit = at(pr, 'mergeCommit');
+  const mergeOid = str(at(mergeCommit, 'oid'));
+  const head = at(pr, 'commits', 'nodes', 0, 'commit');
+  const headOid = str(at(head, 'oid'));
+  const state = at(pr, 'state');
+  const mergedAt = at(pr, 'mergedAt');
   return {
     number,
     ...(headBranch === null || headRepo === null
       ? {}
       : { head: { branch: headBranch, repo: headRepo } }),
-    title: str(pr.title) ?? '',
-    url: str(pr.url) ?? '',
-    state: pr.state === 'MERGED' || pr.state === 'CLOSED' ? pr.state : 'OPEN',
-    isDraft: pr.isDraft === true,
-    merge: str(pr.mergeStateStatus) ?? 'UNKNOWN',
-    review: str(pr.reviewDecision),
-    base: str(pr.baseRefName) ?? 'base',
-    mergedAt: isTime(pr.mergedAt) ? pr.mergedAt : null,
-    ...checksOf(pr.commits?.nodes?.[0]?.commit?.checkSuites),
-    mergeRuns: pr.mergeCommit ? runsOf(checksOf(pr.mergeCommit.checkSuites)) : null,
+    title: str(at(pr, 'title')) ?? '',
+    url: str(at(pr, 'url')) ?? '',
+    state: state === 'MERGED' || state === 'CLOSED' ? state : 'OPEN',
+    isDraft: at(pr, 'isDraft') === true,
+    merge: str(at(pr, 'mergeStateStatus')) ?? 'UNKNOWN',
+    review: str(at(pr, 'reviewDecision')),
+    base: str(at(pr, 'baseRefName')) ?? 'base',
+    mergedAt: isTime(mergedAt) ? mergedAt : null,
+    ...checksOf(at(head, 'checkSuites')),
+    mergeRuns: mergeCommit ? runsOf(checksOf(at(mergeCommit, 'checkSuites'))) : null,
     ...(mergeOid === null ? {} : { mergeOid }),
     ...(headOid === null ? {} : { headOid }),
-    activity: activityOf(pr, str(body?.data?.viewer?.login)),
+    activity: activityOf(pr, str(at(body, 'data', 'viewer', 'login'))),
     activityAt: windowNewest(pr),
   };
 }
@@ -518,14 +520,16 @@ export type Quota = { remaining: number; limit: number; resetAt: string };
 
 // The GraphQL quota a query reported; null when its answer does not say.
 export function parseQuota(stdout: string): Quota | null {
-  let body: any;
+  let body: unknown;
   try {
     body = JSON.parse(stdout);
   } catch {
     return null;
   }
-  const rate = body?.data?.rateLimit;
-  const { remaining, limit, resetAt } = rate ?? {};
+  const rate = at(body, 'data', 'rateLimit');
+  const remaining = at(rate, 'remaining');
+  const limit = at(rate, 'limit');
+  const resetAt = at(rate, 'resetAt');
   // The reset time tells one window from the next, so an answer without one is no use.
   if (typeof remaining !== 'number' || typeof limit !== 'number' || limit <= 0) return null;
   return isTime(resetAt) ? { remaining, limit, resetAt } : null;
@@ -540,41 +544,43 @@ export type Pushed =
 
 // A pushed branch's tip runs, or the open pull request it heads.
 export function parsePush(stdout: string): Pushed {
-  const body: any = parse(stdout);
-  const problem = str(body?.errors?.[0]?.message);
+  const body = parse(stdout);
+  const problem = str(at(body, 'errors', 0, 'message'));
   if (problem) throw new Error(problem);
-  const repository = body?.data?.repository;
+  const repository = at(body, 'data', 'repository');
   if (!repository) throw new Error('repository not found');
-  const ref = repository.ref;
+  const ref = at(repository, 'ref');
   if (!ref) return { kind: 'gone' };
   // Strangers' forks open PRs from a popular branch too; only one from this
   // repository into itself or its parent is this push's.
-  const self = str(repository.nameWithOwner)?.toLowerCase();
-  const parent = str(repository.parent?.nameWithOwner)?.toLowerCase();
-  const open = list(ref.associatedPullRequests?.nodes).find((n) => {
-    const base = str(n?.repository?.nameWithOwner)?.toLowerCase();
-    const head = str(n?.headRepository?.nameWithOwner)?.toLowerCase();
+  const self = str(at(repository, 'nameWithOwner'))?.toLowerCase();
+  const parent = str(at(repository, 'parent', 'nameWithOwner'))?.toLowerCase();
+  const open = list(at(ref, 'associatedPullRequests', 'nodes')).find((n) => {
+    const base = str(at(n, 'repository', 'nameWithOwner'))?.toLowerCase();
+    const head = str(at(n, 'headRepository', 'nameWithOwner'))?.toLowerCase();
     return self !== undefined && head === self && (base === self || base === parent);
   });
-  const number = id(open?.number);
-  const repo = str(open?.repository?.nameWithOwner);
-  if (number !== null && repo !== null) return { kind: 'pr', repo, number, url: str(open.url) };
-  return { kind: 'runs', runs: runsOf(checksOf(ref.target?.checkSuites)) };
+  const number = id(at(open, 'number'));
+  const repo = str(at(open, 'repository', 'nameWithOwner'));
+  if (number !== null && repo !== null) {
+    return { kind: 'pr', repo, number, url: str(at(open, 'url')) };
+  }
+  return { kind: 'runs', runs: runsOf(checksOf(at(ref, 'target', 'checkSuites'))) };
 }
 
 // Newest first; none when the branch is gone.
 export function parseTrunk(stdout: string): Commit[] {
-  const body: any = parse(stdout);
-  const problem = str(body?.errors?.[0]?.message);
+  const body = parse(stdout);
+  const problem = str(at(body, 'errors', 0, 'message'));
   if (problem) throw new Error(problem);
-  const repository = body?.data?.repository;
+  const repository = at(body, 'data', 'repository');
   if (!repository) throw new Error('repository not found');
   const commits: Commit[] = [];
-  for (const node of list(repository.ref?.target?.history?.nodes)) {
-    const oid = str(node?.oid);
+  for (const node of list(at(repository, 'ref', 'target', 'history', 'nodes'))) {
+    const oid = str(at(node, 'oid'));
     if (oid === null) continue;
-    const parents = list(node.parents?.nodes).flatMap((p) => str(p?.oid) ?? []);
-    commits.push({ oid, parents, runs: runsOf(checksOf(node.checkSuites)) });
+    const parents = list(at(node, 'parents', 'nodes')).flatMap((p) => str(at(p, 'oid')) ?? []);
+    commits.push({ oid, parents, runs: runsOf(checksOf(at(node, 'checkSuites'))) });
   }
   return commits;
 }
@@ -583,19 +589,22 @@ export function parseTrunk(stdout: string): Commit[] {
 // release branch or a cached re-run (7 s, measured) does not set it. 0 when the
 // workflow has none, null when gh's answer does not say.
 export function parseEstimate(stdout: string): number | null {
-  let body: any;
+  let body: unknown;
   try {
     body = JSON.parse(stdout);
   } catch {
     return null;
   }
-  const runs = body?.workflow_runs;
+  const runs = at(body, 'workflow_runs');
   if (!Array.isArray(runs)) return null;
-  const firsts = runs.filter((run) => run && (run.run_attempt ?? 1) === 1);
+  const firsts = list(runs).filter((run) => run && (at(run, 'run_attempt') ?? 1) === 1);
   if (firsts.length === 0) return 0;
   const lengths = firsts
-    .filter((run) => isTime(run.run_started_at) && isTime(run.updated_at))
-    .map((run) => Date.parse(run.updated_at) - Date.parse(run.run_started_at))
+    .flatMap((run) => {
+      const started = at(run, 'run_started_at');
+      const updated = at(run, 'updated_at');
+      return isTime(started) && isTime(updated) ? [Date.parse(updated) - Date.parse(started)] : [];
+    })
     .filter((ms) => ms > 0)
     .toSorted((a, b) => a - b);
   if (lengths.length === 0) return null;

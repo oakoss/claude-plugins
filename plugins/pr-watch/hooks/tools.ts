@@ -1,4 +1,5 @@
 import type { Watch } from '../types';
+import { at, str } from './read';
 import { isDraftPassed, isSettled, lineOf, untilText, verdictOf } from './watch';
 
 const TOOL_COLUMNS = 80;
@@ -16,9 +17,10 @@ export const named = (x: unknown) => typeof x === 'string' && x.trim() !== '';
 // Agents often name the pull request `pr`, so it stands in for `pull`; an
 // empty `pull` beside it counts as absent, as a live call sent one.
 export function toolInputOf(e: unknown): ToolInput | string {
-  const given = e as { pull?: unknown; pr?: unknown; repo?: unknown; wake?: unknown };
-  const { repo, wake } = given;
-  const pull = named(given.pull) ? given.pull : (given.pr ?? given.pull);
+  const repo = at(e, 'repo');
+  const wake = at(e, 'wake');
+  const given = at(e, 'pull');
+  const pull = named(given) ? given : (at(e, 'pr') ?? given);
   if (typeof pull !== 'string' || pull.trim() === '') {
     return 'pr-watch: `pull` names a pull request: its number, URL or head branch.';
   }
@@ -30,7 +32,7 @@ export function toolInputOf(e: unknown): ToolInput | string {
   }
   return {
     pull: pull.trim(),
-    repo: typeof repo === 'string' && repo !== '' ? repo : null,
+    repo: str(repo),
     wake: wake === true,
   };
 }

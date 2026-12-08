@@ -704,6 +704,11 @@ describe('parseTrunk', () => {
       { app: null, name: 'Vercel', url: 'https://v/FAILURE' },
     ]);
     expect(parsePull(prOutput([linked('COMPLETED', 'FAILURE', null)])).failedApps).toEqual([]);
+    // A required check with no name still holds the merge until it finishes.
+    expect(parsePull(prOutput([linked('QUEUED', null, null)])).isRequiredPending).toBe(true);
+    expect(parsePull(prOutput([linked('COMPLETED', 'SUCCESS', null)])).isRequiredPending).toBe(
+      false,
+    );
     // Run again, the newest run of a check stands for it.
     const again = [linked('COMPLETED', 'FAILURE'), linked('COMPLETED', 'SUCCESS')];
     expect(parsePull(prOutput(again)).failedApps).toEqual([]);
@@ -802,6 +807,9 @@ describe('parseTrunk', () => {
       '2026-11-06T20:03:55Z',
     );
     expect(parsePull(prOutput([backwards])).appRuns?.[0]).toMatchObject({ took: null });
+    // Date.parse reads "2099" as a later time, so only an ISO end gives a length.
+    const unended = reviewer('COMPLETED', 'SUCCESS', '2026-11-06T20:03:55Z', '2099');
+    expect(parsePull(prOutput([unended])).appRuns?.[0]).toMatchObject({ took: null });
   });
   test('asks each check run when it started and ended', () => {
     expect(queryOf(pullArgs('github.com', 'o/r', 1))).toContain('detailsUrl startedAt completedAt');

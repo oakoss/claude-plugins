@@ -1716,6 +1716,18 @@ describe('savedOf, savedFrom, entryOf and prunedOf', () => {
     expect(
       savedFrom({ ...good, told: ['a', 3], heard: { since: 's', keys: [1, 'k'], streak: 2 } }),
     ).toEqual({ ...good, told: ['a'], heard: { since: 's', keys: ['k'], streak: 2 } });
+    for (const streak of [0, -1, 1.5, '2']) {
+      expect(savedFrom({ ...good, heard: { since: null, keys: [], streak } })).toEqual({
+        ...good,
+        heard: { since: null, keys: [] },
+      });
+    }
+    for (const since of [5, undefined]) {
+      expect(savedFrom({ ...good, heard: { keys: ['k'], since } })).toEqual({
+        ...good,
+        heard: undefined,
+      });
+    }
     for (const bad of [
       { ...good, host: 1 },
       { ...good, repo: undefined },

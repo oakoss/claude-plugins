@@ -12,6 +12,7 @@ import type {
   Workflow,
 } from '../types';
 import { failed, PASSED, type Quota } from './github';
+import { at, id } from './read';
 
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
 const PR_URL = new RegExp(
@@ -273,16 +274,21 @@ export function orderedOf(list: readonly Watch[]): Watch[] {
   });
 }
 
-// The pull request `gh pr view --json url,…` names, with the rest of its answer.
-export function viewedPull(stdout: string): { target: Target; body: any } | null {
-  let body: any;
+// The pull request `gh pr view --json url,state,mergedAt` names, with its state and merge time.
+export function viewedPull(
+  stdout: string,
+): { target: Target; state: unknown; mergedAt: unknown } | null {
+  let body: unknown;
   try {
     body = JSON.parse(stdout);
   } catch {
     return null;
   }
-  const target = typeof body?.url === 'string' ? pullAt(body.url) : null;
-  return target === null ? null : { target, body };
+  const url = at(body, 'url');
+  const target = typeof url === 'string' ? pullAt(url) : null;
+  return target === null
+    ? null
+    : { target, state: at(body, 'state'), mergedAt: at(body, 'mergedAt') };
 }
 
 // How far GitHub's clock may run behind this machine's.
@@ -293,10 +299,10 @@ const MERGE_SKEW_MS = 2 * 60_000;
 export function mergedPullOf(stdout: string, startedAt: number): Target | 'stale' | null {
   const viewed = viewedPull(stdout);
   if (viewed === null) return null;
-  const { target, body } = viewed;
-  if (body.state === 'OPEN') return target;
-  const at = typeof body.mergedAt === 'string' ? Date.parse(body.mergedAt) : Number.NaN;
-  return body.state === 'MERGED' && at >= startedAt - MERGE_SKEW_MS ? target : 'stale';
+  const { target, state, mergedAt } = viewed;
+  if (state === 'OPEN') return target;
+  const merged = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
+  return state === 'MERGED' && merged >= startedAt - MERGE_SKEW_MS ? target : 'stale';
 }
 
 // The pull request a URL names: one line holding only the URL.
@@ -400,10 +406,12 @@ const LIMITED = /rate limit (?:already )?exceeded|secondary rate limit|\bHTTP 42
 export function isRateLimited(stdout: string, stderr: string): boolean {
   if (LIMITED.test(stderr)) return true;
   try {
-    const errors: unknown = JSON.parse(stdout)?.errors;
+    const errors = at(JSON.parse(stdout), 'errors');
     return (
       Array.isArray(errors) &&
-      errors.some((e) => e?.type === 'RATE_LIMITED' || LIMITED.test(String(e?.message)))
+      errors.some(
+        (e: unknown) => at(e, 'type') === 'RATE_LIMITED' || LIMITED.test(String(at(e, 'message'))),
+      )
     );
   } catch {
     return false;
@@ -1012,25 +1020,25 @@ const strings = (xs: unknown): string[] =>
 // One saved pull request rebuilt from what the store holds, or null when it
 // does not name one: the store is a file on disk, so nothing else is trusted.
 export function savedFrom(p: unknown): Saved | null {
-  const { host, repo, number, told, heard } = (p ?? {}) as Record<string, unknown>;
-  if (typeof host !== 'string' || typeof repo !== 'string') return null;
-  if (!Number.isSafeInteger(number) || (number as number) <= 0) return null;
-  const h: { since?: unknown; keys?: unknown; streak?: unknown } | null =
-    typeof heard === 'object' ? heard : null;
-  const isHeard =
-    h !== null && Array.isArray(h.keys) && (h.since === null || typeof h.since === 'string');
-  const streak = isHeard && Number.isSafeInteger(h.streak) && (h.streak as number) > 0;
+  const host = at(p, 'host');
+  const repo = at(p, 'repo');
+  const number = id(at(p, 'number'));
+  if (typeof host !== 'string' || typeof repo !== 'string' || number === null) return null;
+  const keys = at(p, 'heard', 'keys');
+  const since = at(p, 'heard', 'since');
+  const streak = id(at(p, 'heard', 'streak'));
+  const isHeard = Array.isArray(keys) && (since === null || typeof since === 'string');
   return {
     host,
     repo,
-    number: number as number,
+    number,
     url: `https://${host}/${repo}/pull/${number}`,
-    told: strings(told),
+    told: strings(at(p, 'told')),
     ...(isHeard && {
       heard: {
-        since: h.since as string | null,
-        keys: strings(h.keys),
-        ...(streak && { streak: h.streak as number }),
+        since,
+        keys: strings(keys),
+        ...(streak !== null && { streak }),
       },
     }),
   };
@@ -1039,7 +1047,7 @@ export function savedFrom(p: unknown): Saved | null {
 // A session's entry as the store holds it: the pull requests it names, and
 // how many entries could not be read.
 export function entryOf(stored: unknown): { pulls: Saved[]; skipped: number } {
-  const pulls = (stored as { pulls?: unknown } | null)?.pulls;
+  const pulls = at(stored, 'pulls');
   if (!Array.isArray(pulls)) return { pulls: [], skipped: stored === undefined ? 0 : 1 };
   const read = pulls.map((p) => savedFrom(p));
   const found = read.filter((p): p is Saved => p !== null);
@@ -1047,7 +1055,7 @@ export function entryOf(stored: unknown): { pulls: Saved[]; skipped: number } {
 }
 
 const atOf = (v: unknown) => {
-  const t = (v as { at?: unknown } | null)?.at;
+  const t = at(v, 'at');
   return typeof t === 'number' && Number.isFinite(t) ? t : -Infinity;
 };
 

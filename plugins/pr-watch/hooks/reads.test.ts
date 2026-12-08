@@ -317,6 +317,8 @@ describe('a merged pull request', () => {
     // Past the 90 s after the merge in which a later run could still start.
     await clock.advance(92_000);
     expect(seen.wakes).toEqual([]);
+    await $.prompt.submit({ text: 'next', origin: { kind: 'composer' }, wait: false } as any);
+    expect(seen.contexts.flat().join('\n')).not.toContain("merge commit's checks passed");
   });
   test('a merge Claude made still wakes it when the merge commit fails', async ($, on) => {
     const clock = mock.clock(on, { now: T0 });

@@ -232,7 +232,7 @@ export default defineConfig({
         'typescript/no-deprecated': 'error',
         'typescript/no-duplicate-type-constituents': 'error',
         'typescript/no-empty-object-type': 'error',
-        'typescript/no-explicit-any': 'off',
+        'typescript/no-explicit-any': 'error',
         'typescript/no-floating-promises': 'error',
         'typescript/no-for-in-array': 'error',
         'typescript/no-import-type-side-effects': 'error',
@@ -281,6 +281,7 @@ export default defineConfig({
         'typescript/prefer-string-starts-ends-with': 'error',
         'typescript/require-await': 'error',
         'typescript/restrict-plus-operands': 'error',
+        'typescript/switch-exhaustiveness-check': 'error',
         'typescript/restrict-template-expressions': 'off',
         'typescript/return-await': 'error',
         'typescript/unbound-method': 'error',
@@ -293,6 +294,18 @@ export default defineConfig({
       files: ['plugins/pr-watch/hooks/**', 'plugins/review-cycle/hooks/**'],
       rules: {
         'import/no-relative-parent-imports': 'off',
+      },
+    },
+    {
+      // Hooks read what gh, git and the store print: each value is narrowed
+      // from unknown, so an any slipping through is a field nobody checked.
+      files: ['plugins/*/hooks/**/*.ts', 'plugins/*/hooks/**/*.tsx'],
+      rules: {
+        'typescript/no-unsafe-argument': 'error',
+        'typescript/no-unsafe-assignment': 'error',
+        'typescript/no-unsafe-call': 'error',
+        'typescript/no-unsafe-member-access': 'error',
+        'typescript/no-unsafe-return': 'error',
       },
     },
     {
@@ -314,6 +327,7 @@ export default defineConfig({
       files: ['plugins/*/spec/**/*.ts'],
       rules: {
         'import/no-relative-parent-imports': 'off',
+        'typescript/no-explicit-any': 'off',
       },
     },
     {
@@ -330,6 +344,12 @@ export default defineConfig({
         'import/no-relative-parent-imports': 'off',
         'typescript/no-non-null-assertion': 'off',
         'typescript/require-await': 'off',
+        'typescript/no-explicit-any': 'off',
+        'typescript/no-unsafe-argument': 'off',
+        'typescript/no-unsafe-assignment': 'off',
+        'typescript/no-unsafe-call': 'off',
+        'typescript/no-unsafe-member-access': 'off',
+        'typescript/no-unsafe-return': 'off',
       },
     },
     {
