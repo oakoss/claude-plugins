@@ -45,7 +45,7 @@ import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
 import { coverageOf } from './review/coverage-git';
-import { readCycles, rollupOf } from './review/cycles';
+import { cyclesIn, readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { clearReview, keepReview, recallReview } from './review/keep';
 import { onLedger, onLedgerRecord, registerLedger } from './review/ledger/tools';
@@ -292,6 +292,16 @@ async function onSessionStart(
             description:
               'True to add rounds, cycles, unasked and legSpend: how past pushes and review cycles went, which steps ran without asking, and what reviewer legs spent.',
           },
+          cyclesFrom: {
+            type: 'string',
+            description:
+              'Adds the rollup, totalling only the cycles kept on this UTC day or later, as YYYY-MM-DD, to compare the loop before and after a change.',
+          },
+          cyclesBefore: {
+            type: 'string',
+            description:
+              'Adds the rollup, totalling only the cycles kept before this UTC day, as YYYY-MM-DD.',
+          },
         },
       },
     });
@@ -362,7 +372,10 @@ async function onStatus(
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
     status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
-    if (e.rollup === true) await addRollup($, root.common, status);
+    if (e.rollup === true || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
+      const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
+      await addRollup($, root.common, status, window);
+    }
     if (e.findings !== undefined) {
       // Counted even when ownWork errs: the error tells the agent to count by hand.
       if (reviewState.round !== null && !reviewState.round.counted) {
@@ -380,9 +393,17 @@ async function onStatus(
   return { result: JSON.stringify(status, null, 2) };
 }
 
+// A day given as anything but a string reaches cyclesIn's format error.
+const dayOf = (x: unknown) => (x === undefined || typeof x === 'string' ? x : JSON.stringify(x));
+
 // How past pushes and cycles went and what legs spent, each null with the reason
 // when unreadable, so the rest of the status still holds.
-async function addRollup($: $, common: string, status: Record<string, unknown>): Promise<void> {
+async function addRollup(
+  $: $,
+  common: string,
+  status: Record<string, unknown>,
+  window: { from?: string; before?: string },
+): Promise<void> {
   status.legSpend = [...reviewState.legs].flatMap(([agentId, l]) =>
     l.spend === undefined ? [] : [{ agentId, type: l.type, ...l.spend }],
   );
@@ -395,7 +416,7 @@ async function addRollup($: $, common: string, status: Record<string, unknown>):
   }
   try {
     const cycles = await within($, readCycles(storeOf($), common), 'reading review cycles');
-    status.cycles = rollupOf(cycles);
+    status.cycles = rollupOf(cyclesIn(cycles, window));
   } catch (error) {
     status.cycles = null;
     status.cyclesError = messageOf(error);

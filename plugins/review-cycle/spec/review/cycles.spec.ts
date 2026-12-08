@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { Store } from '../../hooks/base/store';
 import {
   cycleOf,
+  cyclesIn,
   isIncomplete,
   isSummary,
   KEPT,
@@ -331,6 +332,31 @@ describe('isIncomplete', () => {
   ])('is true for %s', (_name, block) => {
     expect(isIncomplete(cycleOf(block, 'd', null))).toBe(true);
   });
+});
+
+const keptOn = (date: string) => cycleOf('Iterations: 1 (converged)', date, null);
+const datesOf = (cs: readonly Cycle[]) => cs.map((c) => c.date);
+
+describe('cyclesIn', () => {
+  const kept = ['2026-11-30', '2026-12-05', '2026-12-06', '2026-12-07'].map((d) => keptOn(d));
+  const dates = datesOf;
+
+  test('keeps the cycles from one day up to, not including, another', () => {
+    expect(dates(cyclesIn(kept, { from: '2026-12-05', before: '2026-12-07' }))).toEqual([
+      '2026-12-05',
+      '2026-12-06',
+    ]);
+    expect(dates(cyclesIn(kept, { from: '2026-12-06' }))).toEqual(['2026-12-06', '2026-12-07']);
+    expect(dates(cyclesIn(kept, { before: '2026-12-01' }))).toEqual(['2026-11-30']);
+    expect(cyclesIn(kept, {})).toEqual(kept);
+  });
+
+  test.each(['2026-12', '12/06/2026', '2026-12-06T00:00:00Z', ''])(
+    'refuses %j as a day, naming the form it takes',
+    (day) => {
+      expect(() => cyclesIn(kept, { from: day })).toThrow('YYYY-MM-DD');
+    },
+  );
 });
 
 describe('rollupOf', () => {
