@@ -22,6 +22,7 @@ import {
   actOnRefusal,
   grantFor,
   isHard,
+  namesPull,
   normal,
   quoteRefusal,
   refsFor,
@@ -245,7 +246,7 @@ export async function onActOn(
   const remote = typeof input.remote === 'string' ? input.remote : 'origin';
   const branches = await branchesOf($, remote);
   // Asked of gh only when the quote may name a pull request by number alone.
-  const here = /\d/.test(quote) ? await sessionRepo($) : null;
+  const here = namesPull(c.offer) && /\d/.test(quote) ? await sessionRepo($) : null;
   if (publishState.messages !== message) return { result: NEWER };
   const why = actOnRefusal(c.offer, quote, said, branches, here);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };

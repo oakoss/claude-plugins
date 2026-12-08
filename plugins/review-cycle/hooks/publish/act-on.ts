@@ -292,6 +292,9 @@ function targetsOf(o: Offer): Target[] {
 
 export const targetsFor = (o: Offer): string[] => targetsOf(o).map((t) => t.key);
 
+// Whether the step names a pull request, the only target a number alone reads.
+export const namesPull = (o: Offer): boolean => targetsOf(o).some((t) => t.number !== undefined);
+
 const ANY_STEP: readonly RegExp[] = Object.values(STEP_WORDS).flatMap((s) =>
   s.words.map(([, w]) => w),
 );

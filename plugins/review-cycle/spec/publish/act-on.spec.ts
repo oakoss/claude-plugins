@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   actOnRefusal,
   grantFor,
+  namesPull,
   quoteRefusal,
   refsFor,
   stopWordIn,
@@ -475,6 +476,19 @@ describe("another repository's pull request", () => {
       const r = refusal(other, 'merge more/y#446', 'merge more/y#446', 'Merge other/x#446?');
       expect(r).toContain('other/x#446');
     });
+  });
+});
+
+describe('namesPull', () => {
+  test.each([
+    [{ step: 'merge', pulls: ['446'] }, true],
+    [{ step: 'merge', pulls: ['other/x#446'] }, true],
+    [{ step: 'release', pulls: ['452'] }, true],
+    [{ step: 'push-tag', version: 'v2.0.1' }, false],
+    [{ step: 'delete', branch: 'fix/123' }, false],
+    [{ step: 'release', versions: ['v1.2.0'] }, false],
+  ])('%j names a pull request: %s', (input, want) => {
+    expect(namesPull(offer(input))).toBe(want);
   });
 });
 
