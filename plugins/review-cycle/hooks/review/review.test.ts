@@ -768,5 +768,14 @@ describe('the summary tool', () => {
     expect(await cycles({ rollup: true })).toBe(3);
     expect(await cycles({ cyclesFrom: '2026-12-01', cyclesBefore: '2026-12-07' })).toBe(1);
     expect(await cycles({ cyclesFrom: '2026-12-07' })).toBe(1);
+    const bad = JSON.parse(
+      (
+        (await $.tool.call({ tool: 'mcp__review-cycle__status', cyclesFrom: 20_261_207 })) as {
+          result: string;
+        }
+      ).result,
+    );
+    expect([bad.cycles, bad.error]).toEqual([null, null]);
+    expect(bad.cyclesError).toContain('YYYY-MM-DD');
   });
 });

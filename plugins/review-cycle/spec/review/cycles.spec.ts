@@ -351,10 +351,11 @@ describe('cyclesIn', () => {
     expect(cyclesIn(kept, {})).toEqual(kept);
   });
 
-  test.each(['2026-12', '12/06/2026', '2026-12-06T00:00:00Z', ''])(
+  test.each(['2026-12', '12/06/2026', '2026-12-06T00:00:00Z', '', 'x2026-12-06'])(
     'refuses %j as a day, naming the form it takes',
     (day) => {
       expect(() => cyclesIn(kept, { from: day })).toThrow('YYYY-MM-DD');
+      expect(() => cyclesIn(kept, { before: day })).toThrow('YYYY-MM-DD');
     },
   );
 });
