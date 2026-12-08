@@ -83,7 +83,7 @@ git diff --shortstat <reviewBase> <worktreeTree> -- <uncovered paths>
 
 Hand reviewers those paths; the brief says the branch's other changes match what an earlier reviewer saw. Tell the user any `reviewBaseNote`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
 
-**Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason` and `lines`. A `tier` of null with an `error`, or no tool, means **full**; null with `empty` means nothing to review. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light.
+**Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason` and `lines`. A `tier` of null, or no tool, means **full**. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light.
 
 - **light** — Reduced: fan-out is `code-reviewer` plus Codex when available (and spec conformance in iteration 1), default iteration ceiling 2 (an explicit user `max` still wins), and the Codex leg may run at reduced reasoning effort (Phase 3 checks the configured value first).
 - **full** — Full conditional fan-out, default ceiling 3, Codex at the user's configured effort.

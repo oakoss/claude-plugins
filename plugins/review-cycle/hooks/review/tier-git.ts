@@ -1,7 +1,7 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
 import { nulList, reviewablePaths, type Git } from '../base/git';
-import { tierOf, type Change, type Verdict } from './tier';
+import { tierOf, type Change, type Facts, type Verdict } from './tier';
 
 // The tier of the reviewable changes from `from` to the tree `to`, limited to
 // `paths` when given. null for no change. Throws naming the git step that failed.
@@ -16,11 +16,16 @@ export async function readTier(
   if (scope === null) throw new Error('listing the changed paths failed');
   if (scope.length === 0) return null;
   const changes = await changesOf(git, root, from, to, scope);
-  if (changes.length === 0)
+  if (changes.length === 0) {
     throw new Error(`git counted no lines in ${scope.length} changed paths`);
-  const roots = await pluginRoots(git, root, to, scope);
-  const attrs = await generatedOf(git, root, to, scope);
-  const v = tierOf(changes, { roots, ...attrs });
+  }
+  const touched = changes.flatMap((c) => (c.from === undefined ? [c.path] : [c.from, c.path]));
+  // A deleted or moved plugin or skill keeps its markers only in `from`.
+  const before = await layoutOf(git, root, from, touched);
+  const after = await layoutOf(git, root, to, touched);
+  const attrs = await generatedOf(git, root, to, touched);
+  const facts: Facts = { layouts: [before, after], ...attrs };
+  const v = tierOf(changes, facts);
   if (v === null) return null;
   return attrs.unread === null ? v : { ...v, reason: `${v.reason}; ${attrs.unread}` };
 }
@@ -72,30 +77,58 @@ function changesOf(
   );
 }
 
-const MARKER = '.claude-plugin/plugin.json';
-const markerIn = (dir: string): string => (dir === '' ? MARKER : `${dir}/${MARKER}`);
+const PLUGIN = '.claude-plugin/plugin.json';
+const SKILL = 'SKILL.md';
+const markIn = (dir: string, marker: string): string => (dir === '' ? marker : `${dir}/${marker}`);
+const dirOf = (path: string, marker: string): string =>
+  path.slice(0, -marker.length).replace(/\/$/, '');
 
-// Every directory above a changed path that holds `.claude-plugin/plugin.json`
-// in `tree`, '' for its top.
-async function pluginRoots(
+// The plugin roots and skill directories git lists, from `ls-tree -z
+// --name-only` over their marker files; '' for the tree's top.
+export function parseLayout(out: string): { roots: string[]; skills: string[] } {
+  const found = nulList(out);
+  return {
+    roots: found
+      .filter((p) => p === PLUGIN || p.endsWith(`/${PLUGIN}`))
+      .map((p) => dirOf(p, PLUGIN)),
+    skills: found.filter((p) => p === SKILL || p.endsWith(`/${SKILL}`)).map((p) => dirOf(p, SKILL)),
+  };
+}
+
+// Which directories above the touched paths are plugin roots or skills in `tree`.
+async function layoutOf(
   git: Git,
   root: string,
   tree: string,
   paths: readonly string[],
-): Promise<string[]> {
+): Promise<{ roots: string[]; skills: string[] }> {
   const dirs = new Set(['']);
   for (const p of paths) {
     const segs = p.split('/').slice(0, -1);
     for (let n = 1; n <= segs.length; n++) dirs.add(segs.slice(0, n).join('/'));
   }
+  const marks = [...dirs].flatMap((d) => [markIn(d, PLUGIN), markIn(d, SKILL)]);
   const argv = ['git', '--literal-pathspecs', 'ls-tree', '-z', '--name-only', tree, '--'];
-  const out = await run(git, root, 'git ls-tree', [...argv, ...[...dirs].map((d) => markerIn(d))]);
-  return nulList(out).map((m) => m.slice(0, -MARKER.length).replace(/\/$/, ''));
+  return parseLayout(await run(git, root, 'git ls-tree', [...argv, ...marks]));
 }
 
-// The paths `tree`'s `.gitattributes` mark linguist-generated, and those it
-// unmarks. A git without `check-attr --source` (before 2.40) reads none, and
-// `unread` says so.
+// check-attr -z prints `path\0attribute\0value\0` for each path.
+export function parseAttrs(out: string): { generated: Set<string>; kept: Set<string> } {
+  const parts = nulList(out);
+  const generated = new Set<string>();
+  const kept = new Set<string>();
+  for (let i = 0; i + 2 < parts.length; i += 3) {
+    const [path, value] = [parts[i], parts[i + 2]];
+    if (path === undefined) continue;
+    if (value === 'set' || value === 'true') generated.add(path);
+    else if (value === 'unset' || value === 'false') kept.add(path);
+  }
+  return { generated, kept };
+}
+
+// What `tree`'s `.gitattributes` mark linguist-generated, and unmark. A git
+// without `check-attr --source` (before 2.40) reads none, so every path counts
+// and `unread` says why; any other failure throws.
 async function generatedOf(
   git: Git,
   root: string,
@@ -104,17 +137,11 @@ async function generatedOf(
 ): Promise<{ generated: Set<string>; kept: Set<string>; unread: string | null }> {
   const argv = ['git', 'check-attr', '-z', '--source', tree, 'linguist-generated', '--'];
   const r = await git([...argv, ...paths], { cwd: root });
-  const generated = new Set<string>();
-  const kept = new Set<string>();
-  if (r.exitCode !== 0) {
-    return { generated, kept, unread: `.gitattributes not read (${whyOf(r)})` };
-  }
-  const parts = nulList(r.stdout);
-  for (let i = 0; i + 2 < parts.length; i += 3) {
-    const [path, , value] = [parts[i], parts[i + 1], parts[i + 2]];
-    if (path === undefined) continue;
-    if (value === 'set' || value === 'true') generated.add(path);
-    else if (value === 'unset' || value === 'false') kept.add(path);
-  }
-  return { generated, kept, unread: null };
+  if (r.exitCode === 0) return { ...parseAttrs(r.stdout), unread: null };
+  if (!/unknown option/i.test(r.stderr)) throw new Error(`git check-attr failed: ${whyOf(r)}`);
+  return {
+    generated: new Set(),
+    kept: new Set(paths),
+    unread: `.gitattributes not read (${whyOf(r)}), so every file counts`,
+  };
 }

@@ -10,7 +10,7 @@ test('the review cycle takes its tier from the tool, and only raises it', () => 
   const text = skillText('review-cycle', 'review');
   const one = phase(text, 1, 'Preflight').join('\n');
   expect(one).toContain('**Take the tier from the `mcp__review-cycle__tier` tool**');
-  expect(one).toContain('A `tier` of null with an `error`, or no tool, means **full**');
+  expect(one).toContain('A `tier` of null, or no tool, means **full**.');
   expect(one).toContain('never lower full to light.');
   expect(one).not.toContain('~25 changed lines');
   expect(text).toContain('- **A full review** — `full review`, `review it fully` → the full tier');

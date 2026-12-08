@@ -4,6 +4,7 @@ import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from 
 import { messageOf, repoAt, reviewBaseRead, worktreeTree, type Git } from '../base/git';
 import { coverageOf } from './coverage-git';
 import { reviewState } from './state';
+import type { Verdict } from './tier';
 import { readTier } from './tier-git';
 import { type Review, uncoveredOf } from './witness';
 
@@ -14,7 +15,7 @@ export async function registerTier($: $): Promise<void> {
     await $.tool.register({
       name: 'tier',
       description:
-        "A review's tier, `light` or `full`, with the reason and `lines`, the changed lines that size the cleanup. With no input it reads what the review cycle scopes to: the paths no reviewer has seen, since where the branch left the default branch. `base` reads everything changed since its merge base with HEAD instead, and `dir` reads another checkout, such as a pull request's worktree. Light means every changed path is prose, or 25 or fewer changed lines of code; instruction markdown (SKILL.md, AGENTS.md, CLAUDE.md, .claude/, a plugin's files but its README, legal files and tests) is code, images and fonts are inert, lockfiles and linguist-generated files are not counted. `tier: null` with `error` when it could not read the diff, or with `empty` when nothing changed: run a full review for an error. Read-only.",
+        "A review's tier, `light` or `full`, with the reason and `lines`, the changed lines that size the cleanup. With no input it reads what the review cycle scopes to: the paths no reviewer has seen, since where the branch left the default branch. `base` reads everything changed since its merge base with HEAD instead, and `dir` reads another checkout, such as a pull request's worktree. Light means every changed path is prose, or 25 or fewer changed lines of code; instruction markdown (SKILL.md, AGENTS.md, CLAUDE.md, GEMINI.md, .claude/, .agents/, .cursor/, markdown beside a SKILL.md, a plugin's files but its README, legal files and tests) is code, images and fonts are inert, any other binary is full, lockfiles and linguist-generated files are not counted. `tier: null` with `error` when it could not read the diff, or with `empty` when nothing changed: run a full review for either. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -58,15 +59,17 @@ export async function onTier(
   }
 }
 
-const answer = (body: object) => ({ result: JSON.stringify(body) });
+export type TierAnswer = Verdict | { tier: null; error: string } | { tier: null; empty: string };
+
+const answer = (body: TierAnswer) => ({ result: JSON.stringify(body) });
 
 // `reviews` given scopes to the paths no review saw; null reads every change.
-async function tierAt(
+export async function tierAt(
   git: Git,
   top: string,
   base: string | undefined,
   reviews: readonly Review[] | null,
-): Promise<object> {
+): Promise<TierAnswer> {
   const to = await worktreeTree(git, top);
   const read = base === undefined ? await reviewBaseRead(git, top) : null;
   const from = read === null ? await mergeBase(git, top, base ?? 'HEAD') : read.base;
@@ -85,7 +88,8 @@ async function mergeBase(git: Git, top: string, ref: string): Promise<string> {
   const r = await git(['git', 'merge-base', '--end-of-options', ref, 'HEAD'], { cwd: top });
   const sha = r.stdout.trim();
   if (r.exitCode !== 0 || sha === '') {
-    throw new Error(`no merge base of ${ref} and HEAD (${r.stderr.split('\n')[0] ?? ''})`);
+    const why = r.stderr.split('\n')[0] ?? '';
+    throw new Error(`no merge base of ${ref} and HEAD${why === '' ? '' : ` (${why})`}`);
   }
   return sha;
 }

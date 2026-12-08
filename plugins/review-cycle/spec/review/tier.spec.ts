@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'vitest';
 
-import { isProse, LIGHT_LINES, tierOf, type Change, type Facts } from '../../hooks/review/tier';
+import {
+  isProse,
+  LIGHT_LINES,
+  tierOf,
+  type Change,
+  type Facts,
+  type Layout,
+} from '../../hooks/review/tier';
 
-const NONE: Facts = { roots: [], generated: new Set(), kept: new Set() };
-const PLUGIN: Facts = { ...NONE, roots: ['plugins/p'] };
+const at = (...roots: string[]): Layout => ({ roots, skills: [] });
+const BARE = at();
+const IN_PLUGIN = at('plugins/p');
+const NONE: Facts = { layouts: [BARE], generated: new Set(), kept: new Set() };
+const PLUGIN: Facts = { ...NONE, layouts: [IN_PLUGIN] };
 const edit = (path: string, added: number, deleted = 0): Change => ({ path, added, deleted });
 
 describe('isProse', () => {
@@ -14,18 +24,39 @@ describe('isProse', () => {
     ['site/docs/intro.ts', false],
     ['notes.txt', true],
     ['LICENSE', true],
+    ['LICENSE-pr-review-toolkit', true],
+    ['NOTICE.txt', true],
     ['CHANGELOG.md', true],
     ['.changeset/x.md', true],
     ['src/a.ts', false],
+    ['src/components/Notice.tsx', false],
+    ['scripts/license-check.ts', false],
+    ['changelog.config.js', false],
     ['package.json', false],
     ['SKILL.md', false],
     ['skills/x/SKILL.md', false],
     ['AGENTS.md', false],
     ['sub/CLAUDE.md', false],
+    ['GEMINI.md', false],
+    ['.github/copilot-instructions.md', false],
     ['.claude/agents/x.md', false],
-    ['.claude/commands/y.md', false],
+    ['.agents/skills/x/reference/r.md', false],
+    ['.cursor/rules/style.md', false],
   ])('%s is prose: %s', (path, want) => {
-    expect(isProse(path, [])).toBe(want);
+    expect(isProse(path, BARE)).toBe(want);
+  });
+
+  test('markdown beside a SKILL.md, or under it, is code outside any plugin', () => {
+    const skill = { roots: [], skills: ['skills/a'] };
+    expect(isProse('skills/a/references/guide.md', skill)).toBe(false);
+    expect(isProse('skills/b/notes.md', skill)).toBe(true);
+  });
+
+  test('a skill makes its markdown code, but not its other prose', () => {
+    const top = { roots: [], skills: [''] };
+    expect(isProse('README.md', top)).toBe(false);
+    expect(isProse('LICENSE', top)).toBe(true);
+    expect(isProse('notes.txt', top)).toBe(true);
   });
 
   test.each([
@@ -39,16 +70,16 @@ describe('isProse', () => {
     ['plugins/p/docs/x.md', false],
     ['plugins/q/agents/x.md', true],
   ])('under a plugin root, %s is prose: %s', (path, want) => {
-    expect(isProse(path, PLUGIN.roots)).toBe(want);
+    expect(isProse(path, IN_PLUGIN)).toBe(want);
   });
 
   test('a repository that is itself a plugin reads its top as a plugin root', () => {
-    expect(isProse('agents/x.md', [''])).toBe(false);
-    expect(isProse('README.md', [''])).toBe(true);
+    expect(isProse('agents/x.md', at(''))).toBe(false);
+    expect(isProse('README.md', at(''))).toBe(true);
   });
 
   test('the deepest plugin root decides', () => {
-    expect(isProse('plugins/p/README.md', ['', 'plugins/p'])).toBe(true);
+    expect(isProse('plugins/p/README.md', at('', 'plugins/p'))).toBe(true);
   });
 });
 
@@ -99,6 +130,17 @@ describe('tierOf', () => {
   test('a binary file is full, however few lines', () => {
     const v = tierOf([{ path: 'lib/a.wasm', added: null, deleted: null }], NONE);
     expect(v).toEqual({ tier: 'full', reason: 'lib/a.wasm is binary', lines: 0 });
+    const txt = tierOf([{ path: 'data/blob.txt', added: null, deleted: null }], NONE);
+    expect(txt?.tier).toBe('full');
+    const renamed = { path: 'asset.png', from: 'asset.dat', added: null, deleted: null };
+    expect(tierOf([renamed], NONE)?.tier).toBe('full');
+  });
+
+  test("a path is weighed under each tree's layout, the heavier kept", () => {
+    // The nested plugin's marker is deleted, so its README joins the outer plugin.
+    const layouts = [at('p', 'p/nested'), at('p')];
+    const v = tierOf([edit('p/nested/README.md', 27)], { ...NONE, layouts });
+    expect(v?.tier).toBe('full');
   });
 
   test('a rename is prose only when both its paths are', () => {
