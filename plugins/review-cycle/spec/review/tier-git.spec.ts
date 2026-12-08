@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Git } from '../../hooks/base/git';
-import { parseAttrs, parseLayout, parseNumstat, readTier } from '../../hooks/review/tier-git';
+import {
+  parseAttrs,
+  parseLayout,
+  parseNumstat,
+  parseSubmodules,
+  readTier,
+} from '../../hooks/review/tier-git';
 import { tierAt } from '../../hooks/review/tier-io';
 import type { Review } from '../../hooks/review/witness';
 
@@ -28,6 +34,22 @@ describe('parseLayout', () => {
       'skills/a/SKILL.md',
     );
     expect(parseLayout(out)).toEqual({ roots: ['', 'plugins/p'], skills: ['', 'skills/a'] });
+  });
+});
+
+describe('parseSubmodules', () => {
+  // As git 2.56.1 printed a submodule bump beside a file edit.
+  test('names the gitlinks on either side', () => {
+    const sha = 'e'.repeat(40);
+    const out = z(
+      `:160000 160000 ${sha} ${sha} M`,
+      'sub',
+      `:100644 100644 ${sha} ${sha} M`,
+      'a.ts',
+      `:000000 160000 ${'0'.repeat(40)} ${sha} A`,
+      'new-sub',
+    );
+    expect([...parseSubmodules(out)]).toEqual(['sub', 'new-sub']);
   });
 });
 
@@ -84,6 +106,17 @@ describe('readTier', () => {
     const paths = ['plugins/p/.claude-plugin/plugin.json', 'plugins/p/agents/a.md'];
     const v = await readTier(git, '/r', 'before', 'after', paths);
     expect(v?.tier).toBe('full');
+  });
+
+  test('a submodule bump reads full', async () => {
+    const sha = 'e'.repeat(40);
+    const git = gitOf([
+      [/--numstat/, { stdout: z('1\t1\tsub') }],
+      [/--raw/, { stdout: z(`:160000 160000 ${sha} ${sha} M`, 'sub') }],
+      NO_ATTRS,
+    ]);
+    const v = await readTier(git, '/r', 'a', 'b', ['sub']);
+    expect(v?.reason).toBe('sub is a submodule');
   });
 
   test('an attribute read that fails for another reason than an old git throws', async () => {

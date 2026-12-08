@@ -20,6 +20,8 @@ export type Facts = Readonly<{
   layouts: readonly Layout[];
   generated: ReadonlySet<string>;
   kept: ReadonlySet<string>;
+  // A bump counts two lines whatever it pulls in upstream.
+  submodules?: ReadonlySet<string>;
 }>;
 
 export type Verdict = Readonly<{ tier: Tier; reason: string; lines: number }>;
@@ -55,7 +57,10 @@ const INSTRUCTIONS = new Set([
   'GEMINI.md',
   'copilot-instructions.md',
 ]);
-const TOOL_DIRS = /(?:^|\/)\.(?:claude|agents|cursor)\//;
+const TOOL_DIRS =
+  /(?:^|\/)(?:\.(?:claude|agents|cursor|windsurf|clinerules)\/|\.github\/(?:instructions|prompts)\/)/;
+// Build inputs named like notes.
+const BUILD_TEXT = /^(?:CMakeLists|requirements[\w.-]*|constraints[\w.-]*)\.txt$/;
 
 // Images and fonts, which no reviewer reads, wherever they sit.
 const MEDIA = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf)$/i;
@@ -81,7 +86,7 @@ const MARKDOWN = /\.(?:md|markdown|mdx)$/i;
 export function kindOf(path: string, facts: Layout): Kind {
   const name = base(path);
   if (MEDIA.test(name)) return 'media';
-  if (!PROSE.test(name) && !LEGAL.test(name)) return 'code';
+  if ((!PROSE.test(name) && !LEGAL.test(name)) || BUILD_TEXT.test(name)) return 'code';
   if (INSTRUCTIONS.has(name) || TOOL_DIRS.test(path)) return 'code';
   if (MARKDOWN.test(name) && under(facts.skills, path) !== undefined) return 'code';
   const root = under(facts.roots, path);
@@ -129,6 +134,10 @@ export function tierOf(changes: readonly Change[], facts: Facts): Verdict | null
     }
   }
   const left = skipped.length === 0 ? '' : `; not counted: ${list(skipped)}`;
+  const bumped = changes.filter((c) => facts.submodules?.has(c.path)).map((c) => c.path);
+  if (bumped.length > 0) {
+    return { tier: 'full', reason: `${list(bumped)} is a submodule${left}`, lines };
+  }
   if (binary.length > 0) {
     return { tier: 'full', reason: `${list(binary)} is binary${left}`, lines };
   }

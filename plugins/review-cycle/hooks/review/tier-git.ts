@@ -24,7 +24,19 @@ export async function readTier(
   const before = await layoutOf(git, root, from, touched);
   const after = await layoutOf(git, root, to, touched);
   const attrs = await generatedOf(git, root, to, touched);
-  const facts: Facts = { layouts: [before, after], ...attrs };
+  const raw = await run(git, root, 'git diff-tree --raw', [
+    'git',
+    '--literal-pathspecs',
+    'diff-tree',
+    '-r',
+    '-z',
+    '--raw',
+    from,
+    to,
+    '--',
+    ...scope,
+  ]);
+  const facts: Facts = { layouts: [before, after], ...attrs, submodules: parseSubmodules(raw) };
   const v = tierOf(changes, facts);
   if (v === null) return null;
   return attrs.unread === null ? v : { ...v, reason: `${v.reason}; ${attrs.unread}` };
@@ -110,6 +122,18 @@ async function layoutOf(
   const marks = [...dirs].flatMap((d) => [markIn(d, PLUGIN), markIn(d, SKILL)]);
   const argv = ['git', '--literal-pathspecs', 'ls-tree', '-z', '--name-only', tree, '--'];
   return parseLayout(await run(git, root, 'git ls-tree', [...argv, ...marks]));
+}
+
+// The paths `diff-tree -z --raw` (no rename detection) shows as a gitlink,
+// mode 160000, on either side: `:old new oldsha newsha status\0path\0`.
+export function parseSubmodules(out: string): Set<string> {
+  const parts = out.split('\0');
+  const found = new Set<string>();
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [modes, path] = [parts[i] ?? '', parts[i + 1] ?? ''];
+    if (/^:(?:160000 \S+|\S+ 160000) /.test(modes)) found.add(path);
+  }
+  return found;
 }
 
 // check-attr -z prints `path\0attribute\0value\0` for each path.

@@ -42,6 +42,14 @@ describe('isProse', () => {
     ['.claude/agents/x.md', false],
     ['.agents/skills/x/reference/r.md', false],
     ['.cursor/rules/style.md', false],
+    ['.windsurf/rules/a.md', false],
+    ['.clinerules/a.md', false],
+    ['.github/instructions/ts.instructions.md', false],
+    ['.github/prompts/release.prompt.md', false],
+    ['.github/ISSUE_TEMPLATE/bug.md', true],
+    ['CMakeLists.txt', false],
+    ['requirements-dev.txt', false],
+    ['constraints.txt', false],
   ])('%s is prose: %s', (path, want) => {
     expect(isProse(path, BARE)).toBe(want);
   });
@@ -134,6 +142,11 @@ describe('tierOf', () => {
     expect(txt?.tier).toBe('full');
     const renamed = { path: 'asset.png', from: 'asset.dat', added: null, deleted: null };
     expect(tierOf([renamed], NONE)?.tier).toBe('full');
+  });
+
+  test('a submodule bump is full, whatever its two lines', () => {
+    const v = tierOf([edit('vendor/lib', 1, 1)], { ...NONE, submodules: new Set(['vendor/lib']) });
+    expect(v).toEqual({ tier: 'full', reason: 'vendor/lib is a submodule', lines: 2 });
   });
 
   test("a path is weighed under each tree's layout, the heavier kept", () => {
