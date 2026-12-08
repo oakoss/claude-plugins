@@ -52,6 +52,8 @@ export type Cycle = Readonly<{
   // cycles kept before it was recorded.
   tree?: string | null;
   tier: 'light' | 'full' | null;
+  // What the Tier line gave in parentheses after the tier; absent when none.
+  tierReason?: string;
   iterations: number | null;
   exit: Exit;
   // The counts the summary states; its bullets, which may fold findings
@@ -208,7 +210,9 @@ function costOf(line: string | undefined): IterationCost[] | undefined {
 // Reads a summary block as the review skill's Phase 9 template writes it; a
 // field it cannot find reads as null or unknown rather than failing.
 export function cycleOf(text: string, date: string, head: string | null): Cycle {
-  const tier = /^(light|full)\b/.exec(fieldOf(text, 'Tier') ?? '')?.[1];
+  const tierLine = /^(light|full)\b(?:\s*\((.+)\))?/.exec(fieldOf(text, 'Tier') ?? '');
+  const tier = tierLine?.[1];
+  const tierReason = tierLine?.[2]?.trim();
   const iterationsLine = fieldOf(text, 'Iterations') ?? '';
   const n = /^\s*(\d+)/.exec(iterationsLine)?.[1];
   // Read only as the template writes it: `iteration 1 only` for one iteration,
@@ -238,6 +242,7 @@ export function cycleOf(text: string, date: string, head: string | null): Cycle 
     date,
     head,
     tier: tier === 'light' || tier === 'full' ? tier : null,
+    ...(tierReason ? { tierReason } : {}),
     iterations: n === undefined || Number(n) < 1 ? null : Number(n),
     exit: exitOf(iterationsLine),
     fixedCount: countOf(fieldOf(text, 'Findings fixed inline')),
@@ -301,6 +306,7 @@ const isCycle = (x: unknown): x is Cycle => {
     (c.head === null || typeof c.head === 'string') &&
     (c.tree === undefined || c.tree === null || /^[0-9a-f]{40}$/.test(c.tree)) &&
     (c.tier === null || c.tier === 'light' || c.tier === 'full') &&
+    (c.tierReason === undefined || typeof c.tierReason === 'string') &&
     (c.iterations === null || (isCount(c.iterations) && c.iterations >= 1)) &&
     EXITS.has(c.exit) &&
     isCountOrNull(c.fixedCount) &&
@@ -414,7 +420,7 @@ type Spent<T> = { minutes: T; legs: T; subagentTokens: T; codexTokens: T } & Rec
   T
 >;
 
-export type Recent = Pick<Cycle, 'date' | 'head' | 'tier' | 'iterations'> & {
+export type Recent = Pick<Cycle, 'date' | 'head' | 'tier' | 'tierReason' | 'iterations'> & {
   fixed: number | null;
   deferred: number | null;
   // An amount no iteration states is null, not zero.
@@ -507,6 +513,7 @@ export function rollupOf(cycles: readonly Cycle[]): Rollup {
       date: c.date,
       head: c.head,
       tier: c.tier,
+      ...(c.tierReason === undefined ? {} : { tierReason: c.tierReason }),
       iterations: c.iterations,
       fixed: c.fixedCount,
       deferred: c.deferredCount,

@@ -39,6 +39,23 @@ Final state: clean`;
 
 const ZERO = { above: 0, below: 0, unknown: 0 };
 
+describe('the tier and its reason', () => {
+  test.each([
+    ['Tier: light (14 changed lines of code)', 'light', '14 changed lines of code'],
+    ['Tier: full (raised: touches the gate)', 'full', 'raised: touches the gate'],
+    ['Tier: light', 'light', undefined],
+    ['Tier: none', null, undefined],
+  ])('%s', async (line, tier, reason) => {
+    const c = cycleOf(`Review cycle complete.\n\n${line}\nIterations: 1 (converged)`, 'd', null);
+    expect([c.tier, c.tierReason]).toEqual([tier, reason]);
+    const s = memoryStore();
+    await recordCycle(s, '/r/.git', c, 1, 't');
+    const [kept] = await readCycles(s, '/r/.git');
+    expect(kept?.tierReason).toBe(reason);
+    expect(rollupOf([c]).recent[0]?.tierReason).toBe(reason);
+  });
+});
+
 describe('cycleOf', () => {
   test('reads the fields, and each bullet under the two findings fields', () => {
     expect(cycleOf(BLOCK, '2026-11-05', 'abc')).toEqual({
