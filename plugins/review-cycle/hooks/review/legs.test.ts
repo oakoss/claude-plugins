@@ -815,6 +815,17 @@ describe('the leg time budget', () => {
 
 const notes = (r: unknown) => contextOf(r).filter((c) => c.includes('were not counted'));
 
+// A summary with every field the rollup reads, kept on its first pass.
+const KEPT = [
+  'Review cycle complete.',
+  '',
+  'Tier: light',
+  'Iterations: 2 (converged)',
+  'Cost: iteration 1: 1 min wall-clock, 1 leg',
+  'Findings fixed inline: 0',
+  'Findings deferred: 0',
+].join('\n');
+
 // The Agent call a leg's spawn ran inside, which the note rides.
 const agentCall = ($: any, extra: Record<string, unknown> = {}) =>
   $.tool.call({
@@ -920,8 +931,7 @@ describe('the own-work note', () => {
     const w = fakeWorld(on);
     await round($, w, 'one');
     await round($, w, 'two');
-    const text = 'Review cycle complete.\n\nTier: light\nIterations: 2 (converged)';
-    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text } as any)) as {
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
       result: string;
     };
     expect(r.result).toContain('may not have kept this cycle');
@@ -932,12 +942,23 @@ describe('the own-work note', () => {
     const w = fakeWorld(on);
     await round($, w, 'one');
     await round($, w, 'two');
-    const text = 'Review cycle complete.\n\nTier: light\nIterations: 2 (converged)';
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).not.toMatch(/did not keep|may not have kept/);
+    expect(await round($, w, 'three')).toEqual([]);
+  });
+  test('the summary fills Churn and Growth from the rounds, over the agent', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const text = `${KEPT}\nChurn: none\nGrowth: +999 -0`;
     const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text } as any)) as {
       result: string;
     };
-    expect(r.result).toBe(text);
-    expect(await round($, w, 'three')).toEqual([]);
+    expect(r.result).not.toContain('Growth: +999 -0');
+    expect(r.result).toMatch(/^Churn: (?!unknown)/m);
   });
   test('a reviewer resumed by SendMessage starts a round too', async ($, on) => {
     const w = fakeWorld(on);

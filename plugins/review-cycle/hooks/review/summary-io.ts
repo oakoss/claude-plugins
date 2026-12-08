@@ -1,7 +1,15 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
-import { headOf, messageOf, treeOf } from '../base/git';
+import { headOf, messageOf, treeOf, worktreeTree } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
-import { cycleOf, isSummary, measuredOf, recordCycle } from './cycles';
+import { churnLines, readChurn } from './churn';
+import {
+  cycleOf,
+  isSummary,
+  measuredOf,
+  missingFields,
+  recordCycle,
+  withChurnLines,
+} from './cycles';
 import { keepReview } from './keep';
 import { endCycle, reviewState } from './state';
 import { summaryText } from './summary';
@@ -27,8 +35,17 @@ export async function registerSummary($: $): Promise<void> {
 // when it kept nothing, the reason follows the block. What it could not read
 // shows in the rollup's `incomplete`.
 export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
-  const text = summaryText(e);
-  if (text === '') return { result: 'review-cycle summary: `text` is empty.' };
+  const given = summaryText(e);
+  if (given === '') return { result: 'review-cycle summary: `text` is empty.' };
+  const text = isSummary(given) ? withChurnLines(given, await churnFor($)) : given;
+  const missing = isSummary(text) ? missingFields(text) : [];
+  if (missing.length > 0 && !reviewState.summaryWarned) {
+    reviewState.summaryWarned = true;
+    return {
+      result: `${text}\n\nreview-cycle did not keep this cycle yet: it has no readable ${missing.join(', ')}. Pass the summary again with them filled in, or as it is to keep it without.`,
+    };
+  }
+  reviewState.summaryWarned = false;
   let note: string | null;
   try {
     note = await within($, recordSummary($, text), 'recording the review cycle');
@@ -36,6 +53,22 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
     note = `review-cycle may not have kept this cycle for its rollup (${messageOf(error)}).`;
   }
   return { result: note === null ? text : `${text}\n\n${note}` };
+}
+
+const unknown = (why: string) => ({ churn: `unknown (${why})`, growth: `unknown (${why})` });
+
+// The cycle's churn and growth from its rounds' trees to the working tree, or
+// why they could not be read; a reload empties the trees.
+async function churnFor($: $): Promise<{ churn: string; growth: string }> {
+  if (reviewState.roundTrees.length === 0) return unknown('no review round kept in this session');
+  try {
+    const root = await ensureRoot($);
+    if (!root) return unknown('not in a git repository');
+    const now = await worktreeTree(gitOf($), root.top);
+    return churnLines(await readChurn(gitOf($), root.top, reviewState.roundTrees, now));
+  } catch (error) {
+    return unknown(messageOf(error));
+  }
 }
 
 // Orders this session's cycles as `roundsAt` orders its rounds.
@@ -78,6 +111,7 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     throw error;
   }
   endCycle();
+  reviewState.roundTrees = [];
   void keepReview($);
   return null;
 }

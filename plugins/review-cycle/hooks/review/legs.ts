@@ -79,6 +79,7 @@ export async function onAgentSpawn(
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
     if (counts && spawnTree !== null && spawnTree !== reviewState.round?.tree) {
       const { round, note } = nextRound(reviewState.round, spawnTree);
+      reviewState.roundTrees = round.n === 1 ? [spawnTree] : [...reviewState.roundTrees, spawnTree];
       reviewState.round = round;
       reviewState.roundNote = note ?? reviewState.roundNote;
     }

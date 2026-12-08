@@ -146,6 +146,36 @@ const fieldOf = (text: string, name: string) =>
 // A block with no `Iterations:` line is no review cycle's summary.
 export const isSummary = (text: string) => fieldOf(text, 'Iterations') !== undefined;
 
+// The fields the rollup reads that a summary left out or wrote unreadably.
+export function missingFields(text: string): string[] {
+  const c = cycleOf(text, '', null);
+  return [
+    ...(c.tier === null ? ['Tier'] : []),
+    ...(fieldOf(text, 'Cost') === undefined ? ['Cost'] : []),
+    ...(c.fixedCount === null ? ['Findings fixed inline'] : []),
+    ...(c.deferredCount === null ? ['Findings deferred'] : []),
+  ];
+}
+
+// Puts `lines` in place of the block's own `Churn:` and `Growth:` lines, or
+// before its findings when it has none.
+export function withChurnLines(text: string, lines: { churn: string; growth: string }): string {
+  let out = text;
+  for (const [name, value] of [
+    ['Churn', lines.churn],
+    ['Growth', lines.growth],
+  ] as const) {
+    const line = `${name}: ${value}`;
+    const re = new RegExp(`^${name}:[^\\n]*`, 'm');
+    if (re.test(out)) out = out.replace(re, () => line);
+    else {
+      const at = out.search(/^Findings fixed inline:/m);
+      out = at === -1 ? `${out}\n${line}` : `${out.slice(0, at)}${line}\n${out.slice(at)}`;
+    }
+  }
+  return out;
+}
+
 function countOf(value: string | undefined): number | null {
   if (value === undefined) return null;
   const n = /^\s*(\d+)/.exec(value)?.[1];

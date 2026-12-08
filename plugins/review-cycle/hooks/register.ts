@@ -43,6 +43,7 @@ import { answeredTurn, heardPrompt } from './publish/prompt';
 import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/push-check';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
+import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
 import { coverageOf } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
@@ -374,6 +375,12 @@ async function onStatus(
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
     status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
+    if (reviewState.round !== null && reviewState.roundTrees.length > 0) {
+      status.churn = await readChurn(gitOf($), root.top, reviewState.roundTrees, tree).then(
+        (c) => ({ ...churnLines(c), fixingRounds: c.fixing, rounds: c.rounds }),
+        (error: unknown) => ({ error: messageOf(error) }),
+      );
+    }
     if (e.rollup === true || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
       const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
       await addRollup($, root.common, status, window);
