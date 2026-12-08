@@ -19,6 +19,11 @@ const request = (part: Partial<CodexRequest> = {}): CodexRequest => ({
   checks: 'node_modules/.bin/vitest run',
   ...part,
 });
+const refusal = (over: Partial<CodexRequest>): string => {
+  const r = codexCommand(request(over), SCRATCH, COPY, null);
+  if (!('refused' in r)) throw new Error('built a command');
+  return r.refused;
+};
 
 describe('configuredEffort', () => {
   test('reads the root table only', () => {
@@ -123,12 +128,36 @@ describe('codexCommand', () => {
     expect(r.command).toContain('<your directory>/tree, ending at tree.');
   });
   test('refuses a brief or checks that break the quoting, naming what', () => {
-    expect(codexCommand(request({ brief: 'use $HOME' }), SCRATCH, COPY, null)).toEqual({
-      refused: expect.stringContaining('a dollar sign'),
-    });
-    expect(codexCommand(request({ checks: 'pnpm "test"' }), SCRATCH, COPY, null)).toEqual({
-      refused: expect.stringContaining('a double quote'),
-    });
+    expect(refusal({ brief: 'use $HOME' })).toBe(
+      "The brief holds a dollar sign: rewrite it as plain prose, naming files and identifiers bare (for `$HOME`, write HOME). These break the command's quoting; ask again.",
+    );
+    expect(refusal({ brief: 'use $HOME', checks: 'pnpm test $PKG' })).toMatch(
+      /^The brief holds .*\. The checks hold /,
+    );
+  });
+
+  const SCRIPTED =
+    'a script holding the command, such as a package.json script, named in its place';
+  const LINES = '`;` between commands and a space within one, in place of each line break';
+  test.each([
+    ['grep "a b" f', 'a double quote', 'single quotes for double quotes'],
+    [String.raw`grep a\.b f`, 'a backslash', SCRIPTED],
+    ['echo `date`', 'a backtick', SCRIPTED],
+    ['pnpm test --filter $PKG', 'a dollar sign', SCRIPTED],
+    ["grep -E 'foo$' f", 'a dollar sign', SCRIPTED],
+    ['pnpm test $(cat f)', 'a dollar sign', SCRIPTED],
+    ['pnpm lint\npnpm test', 'a line break', LINES],
+    ['ls |\nwc -l', 'a line break', LINES],
+    ['pnpm lint\r\npnpm test', 'a line break, a carriage return', LINES],
+  ])('the checks holding %j are told how to keep its meaning', (checks, name, fix) => {
+    expect(refusal({ checks })).toBe(
+      `The checks hold ${name}: keep each command's meaning, using ${fix}. These break the command's quoting; ask again.`,
+    );
+  });
+  test('two remedies read apart', () => {
+    expect(refusal({ checks: 'grep "a b" f\npnpm test' })).toBe(
+      `The checks hold a double quote, a line break: keep each command's meaning, using single quotes for double quotes; ${LINES}. These break the command's quoting; ask again.`,
+    );
   });
   test.each(['HEAD~2', 'main@{u}', 'origin/feature+fix', 'origin/équipe'])(
     'takes any revision git does as the base: %s',
