@@ -145,19 +145,22 @@ export function stackArgs(host: string, repo: string, number: number): string[] 
 }
 
 // The first stack a pull request is a layer of; `pull_requests` lists the
-// layers bottom first. Null for one in no stack. An error body, or a stack
-// missing its number or a layer's, throws rather than read as no stack or
-// shift every layer's place.
+// layers bottom first, and a stack without it has none. Null for one in no
+// stack. An error body, or a stack missing its number or a layer's, or whose
+// layers are not a list, throws rather than read as no stack or shift every
+// layer's place.
 export function parseStack(stdout: string): Stack | null {
   const stacks = parse(stdout);
   if (!Array.isArray(stacks)) throw new TypeError('gh printed no list of stacks');
   if (stacks.length === 0) return null;
   const number = id(at(stacks, 0, 'number'));
   const trunk = str(at(stacks, 0, 'base', 'ref'));
-  const pulls = list(at(stacks, 0, 'pull_requests'));
+  const given = at(stacks, 0, 'pull_requests');
+  const pulls = list(given);
   const layers = pulls.map((p) => id(at(p, 'number')));
   const numbers = layers.filter((n) => n !== null);
-  if (number === null || trunk === null || numbers.length !== layers.length) {
+  const isList = given === undefined || given === null || Array.isArray(given);
+  if (number === null || trunk === null || !isList || numbers.length !== layers.length) {
     throw new Error('gh printed a stack without its number, trunk or layers');
   }
   const merged = numbers.filter((_, i) => str(at(pulls[i], 'merged_at')) !== null);
@@ -404,12 +407,13 @@ export function openingOf(body: string): string {
   return chars.length > 120 ? `${chars.slice(0, 117).join('')}...` : line;
 }
 
-const REVIEWED: Record<string, string> = {
-  APPROVED: 'approved',
-  CHANGES_REQUESTED: 'requested changes on',
-  COMMENTED: 'reviewed',
-  DISMISSED: 'reviewed',
-};
+// A Map, so a state named like an inherited key (toString) finds nothing.
+const REVIEWED: ReadonlyMap<string, string> = new Map([
+  ['APPROVED', 'approved'],
+  ['CHANGES_REQUESTED', 'requested changes on'],
+  ['COMMENTED', 'reviewed'],
+  ['DISMISSED', 'reviewed'],
+]);
 
 // Null without the viewer, whose own are not news, or without either list,
 // which a reply carrying errors may leave out.
@@ -440,7 +444,7 @@ function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
   for (const r of list(reviews)) {
     const author = str(at(r, 'author', 'login'));
     const state = at(r, 'state');
-    const did = REVIEWED[str(state) ?? ''];
+    const did = REVIEWED.get(str(state) ?? '');
     const submittedAt = at(r, 'submittedAt');
     if (author === null || author === viewer || !did || !isTime(submittedAt)) continue;
     const url = str(at(r, 'url')) ?? '';
@@ -528,11 +532,12 @@ export function parseQuota(stdout: string): Quota | null {
   }
   const rate = at(body, 'data', 'rateLimit');
   const remaining = at(rate, 'remaining');
-  const limit = at(rate, 'limit');
+  const limit = id(at(rate, 'limit'));
   const resetAt = at(rate, 'resetAt');
+  const isCount =
+    typeof remaining === 'number' && Number.isSafeInteger(remaining) && remaining >= 0;
   // The reset time tells one window from the next, so an answer without one is no use.
-  if (typeof remaining !== 'number' || typeof limit !== 'number' || limit <= 0) return null;
-  return isTime(resetAt) ? { remaining, limit, resetAt } : null;
+  return isCount && limit !== null && isTime(resetAt) ? { remaining, limit, resetAt } : null;
 }
 
 export type Pushed =
