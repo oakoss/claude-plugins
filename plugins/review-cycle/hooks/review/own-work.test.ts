@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { fakeWorld, review, statusOf, treeId, type World } from '../fixtures';
+import { endTurn, fakeWorld, review, say, statusOf, treeId, type World } from '../fixtures';
 
 const ROUND_1 = { 'a.ts': 'one', 'gone.ts': 'x' };
 // Round 2 adds lines 2 and 3 to a.ts and c.ts, and deletes gone.ts.
@@ -70,6 +70,37 @@ describe("a round's findings from the cycle's own fixes", () => {
       { path: 'a.ts', line: 1 },
     ]);
     expect(own).toMatchObject({ fromFixes: 2, findings: 3, hold: true });
+  });
+
+  test('a held round shows on the prompt hint line through the sweep, until the person answers', async ($, on) => {
+    let tail: string | undefined;
+    on('ui.render', { component: 'PromptHint' }, (($$: any, e: { props: { tail?: string } }) => {
+      tail = e.props.tail;
+      const { Text } = $$.ui.resolve(e);
+      return h(Text, {}, 'hint');
+    }) as any);
+    const line = async () => {
+      tail = undefined;
+      const props = { isDraft: false, isWorking: false, hint: '' };
+      await $.ui.mount({
+        plugin: 'review-cycle',
+        surface: 'terminal',
+        component: 'PromptHint',
+        props,
+      });
+      return tail;
+    };
+    const since = await twoRounds($, on);
+    await counted($, since, [
+      { path: '/repo/a.ts', line: 2 },
+      { path: './a.ts', line: 3 },
+      { path: 'a.ts', line: 1 },
+    ]);
+    await $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+    await endTurn($);
+    expect(await line()).toBe('review-cycle: findings held for your call');
+    await say($, 'apply them');
+    expect(await line()).not.toBe('review-cycle: findings held for your call');
   });
 
   test("a file the fixes added is read from the latest round's tree", async ($, on) => {

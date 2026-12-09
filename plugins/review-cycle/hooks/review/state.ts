@@ -85,6 +85,9 @@ export type ReviewState = {
   // The session whose cycle roundTrees belongs to.
   churnSession: string | null;
   summaryWarned: boolean;
+  // Read at a turn's end so a render never runs git; `stale` lets a turn that
+  // changed no files skip the read (186 ms measured on 390 files).
+  hint: { unreviewed: number; held: boolean; stale: boolean };
 };
 
 export const reviewState: ReviewState = {
@@ -106,11 +109,19 @@ export const reviewState: ReviewState = {
   roundTrees: [],
   churnSession: null,
   summaryWarned: false,
+  hint: { unreviewed: 0, held: false, stale: true },
 };
 
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
-type Unkept = 'owed' | 'sweepServed' | 'nudge' | 'codexRead' | 'roundNote' | 'summaryWarned';
+type Unkept =
+  | 'owed'
+  | 'sweepServed'
+  | 'nudge'
+  | 'codexRead'
+  | 'roundNote'
+  | 'summaryWarned'
+  | 'hint';
 const _keptFields: Equal<Exclude<keyof ReviewState, Unkept>, keyof KeptReview> = true;
 const _keptLeg: Equal<Omit<Leg, 'timer'>, KeptReview['legs'][number][1]> = true;
 const _keptReview: Equal<Review, KeptReview['reviews'][number]> = true;
@@ -178,6 +189,18 @@ export function churnUnread(): string | null {
 export function drop(agentId: string, text: string): void {
   reviewState.dropped = reviewState.dropped.filter((d) => d.agentId !== agentId);
   reviewState.dropped.push({ agentId, text, old: false });
+}
+
+const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
+
+// A leg that ended without a turn.complete reads as running until this; a
+// pending, waiting or idle agent is still alive. A dead teammate pane can stay
+// `idle` and hide the hint line, which beats ending a live leg's containment.
+export function settleEndedLegs(agents: readonly { id: string; status: string }[]): void {
+  const alive = new Set(agents.filter((a) => !ENDED.has(a.status)).map((a) => a.id));
+  for (const [id, leg] of reviewState.legs) {
+    if (leg.counts && !leg.done && !alive.has(id)) leg.done = true;
+  }
 }
 
 export function runningLeg(agentId: string | undefined): Leg | null {

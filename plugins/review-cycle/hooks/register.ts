@@ -57,6 +57,8 @@ import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io'
 import { coverageOf } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
+import { hintTail, withTail } from './review/hint';
+import { refreshHint } from './review/hint-io';
 import { clearReview, keepReview, recallReview } from './review/keep';
 import { onLedger, onLedgerRecord, registerLedger } from './review/ledger/tools';
 import { onAgentCall, onAgentSpawn, onSendCall, onTurnComplete } from './review/legs';
@@ -160,6 +162,8 @@ async function onPromptSubmit(
 ): Promise<Output<HookFor<'prompt.submit'>>> {
   await recallOnce($);
   if (!HUMAN.has(typedEvent.origin.kind)) return next(typedEvent);
+  // A message of the person's answers held findings, whatever it decides.
+  reviewState.hint.held = false;
   const e = heardPrompt(typedEvent);
   const { review } = baseState.gates;
   if (e.turnId !== undefined) {
@@ -211,6 +215,11 @@ async function keptTurnComplete(
         // The turn's line is a summary; the journal and the rollup still hold the steps.
       }
     }
+    // Awaited, so the line is current when the prompt comes back.
+    const counts = e.agentId
+      ? reviewState.legs.has(e.agentId)
+      : reviewState.hint.stale || [...reviewState.legs.values()].some((l) => l.counts && !l.done);
+    if (baseState.gates.review && counts) await refreshHint($);
     void keep($);
   }
 }
@@ -427,15 +436,23 @@ async function onStatus(
         reviewState.round.counted = true;
         void keep($);
       }
-      status.ownWork = await ownWorkFor($, e.since, e.findings, e.confirmation).catch(
+      const own = await ownWorkFor($, e.since, e.findings, e.confirmation).catch(
         (error: unknown) => ({ error: messageOf(error) }),
       );
+      status.ownWork = own;
+      reviewState.hint.held = 'hold' in own && own.hold;
     }
     if (c === null) status.error = 'could not diff the working tree';
   } catch (error) {
     status.error = error instanceof Error ? error.message : String(error);
   }
   return { result: JSON.stringify(status, null, 2) };
+}
+
+// A tool that can change files makes the hint line's count worth reading again.
+function staled<E>(e: E): E {
+  reviewState.hint.stale = true;
+  return e;
 }
 
 // A day given as anything but a string reaches cyclesIn's format error.
@@ -618,6 +635,15 @@ export const register: Register = (on, options) => {
     onBashEdits($, e, next, (agentId) => runningLeg(agentId) !== null),
   );
   if (review) {
+    on('tool.call', { tool: 'Bash' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'Edit' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'Write' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'NotebookEdit' }, (_$, e, next) => next(staled(e)));
+    on('ui.render', { component: 'PromptHint' }, (_$, e, next) => {
+      const reviewing = [...reviewState.legs.values()].some((l) => l.counts && !l.done);
+      const tail = withTail(e.props.tail, hintTail({ ...reviewState.hint, reviewing }));
+      return next(tail === e.props.tail ? e : { ...e, props: { ...e.props, tail } });
+    });
     on('tool.call', { tool: 'Agent' }, onAgentCall);
     on('tool.call', { tool: 'SendMessage' }, onSendCall);
     on('tool.call', { tool: 'Edit' }, onEditContained);
