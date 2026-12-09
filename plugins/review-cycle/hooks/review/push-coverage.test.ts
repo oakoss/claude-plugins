@@ -425,6 +425,10 @@ describe('a stack push publishes only what a reviewer saw', () => {
     const w = branch(hook, { extra: onStack('spike/two'), files, settings: 'push' });
     await review($);
     commit(w);
+    w.shell = function (this: World) {
+      this.refs = { 'refs/remotes/origin/spike/two': TIP };
+      this.reflogs = { 'refs/remotes/origin/spike/two': [`${TIP} update by push`] };
+    };
     await asked($, ASK.stackLease);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
     const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as { result: string };

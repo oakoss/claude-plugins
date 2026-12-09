@@ -1,7 +1,7 @@
 import type { HookFor, MatchedHook, ToolCallResult } from 'claude-code';
 
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
-import { reviewablePaths, reviewBase, worktreeTree } from '../base/git';
+import { currentBranchOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
 import { nextRound } from './rounds';
@@ -43,6 +43,7 @@ export async function onAgentSpawn(
   let isLeg = false;
   let spawnTree: string | null = null;
   let spawnBase: string | undefined;
+  let spawnBranch: string | null = null;
   let why = 'the working tree could not be read when it started';
   try {
     const root = await ensureRoot($);
@@ -54,6 +55,7 @@ export async function onAgentSpawn(
     if (isLeg && root !== null) {
       spawnBase = await reviewBase(gitOf($), root.top);
       spawnTree = await worktreeTree(gitOf($), root.top);
+      spawnBranch = await currentBranchOf(gitOf($), root.top).catch(() => null);
     }
   } catch (error) {
     isLeg = isReviewerType(e.subagentType) && !e.parentAgentId;
@@ -68,6 +70,7 @@ export async function onAgentSpawn(
       counts,
       spawnTree,
       ...(spawnBase !== undefined && { spawnBase }),
+      spawnBranch,
       done: false,
       timer: null,
       capped: false,
@@ -157,7 +160,12 @@ export async function onTurnComplete(
     const base = leg.spawnBase ?? (await reviewBase(gitOf($), root.top));
     const reviewedPaths = await reviewablePaths(gitOf($), root.top, base, tree);
     if (reviewedPaths === null) throw new Error('the paths it reviewed could not be listed');
-    const review = { type: leg.type, trees: [leg.spawnTree, tree] as const, reviewedPaths };
+    const review = {
+      type: leg.type,
+      trees: [leg.spawnTree, tree] as const,
+      reviewedPaths,
+      branch: leg.spawnBranch ?? null,
+    };
     reviewState.reviews.push(review);
     leg.counted = true;
     void storeReview($, root, review);

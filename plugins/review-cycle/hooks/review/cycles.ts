@@ -51,6 +51,9 @@ export type Cycle = Readonly<{
   // it, so a pushed commit still finds the cycle that reviewed it. Absent on
   // cycles kept before it was recorded.
   tree?: string | null;
+  // The branch checked out when it was kept; absent on a detached HEAD and on
+  // cycles kept before it was recorded.
+  branch?: string;
   tier: 'light' | 'full' | null;
   // What the Tier line gave in parentheses after the tier; absent when none.
   tierReason?: string;
@@ -337,6 +340,7 @@ const isCycle = (x: unknown): x is Cycle => {
     (c.tree === undefined || c.tree === null || /^[0-9a-f]{40}$/.test(c.tree)) &&
     (c.tier === null || c.tier === 'light' || c.tier === 'full') &&
     (c.tierReason === undefined || typeof c.tierReason === 'string') &&
+    (c.branch === undefined || typeof c.branch === 'string') &&
     (c.iterations === null || (isCount(c.iterations) && c.iterations >= 1)) &&
     EXITS.has(c.exit) &&
     isCountOrNull(c.fixedCount) &&

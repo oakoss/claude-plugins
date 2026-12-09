@@ -199,7 +199,7 @@ describe('do-epic: a job runs to its report', () => {
         'refusals are not reshaped',
       ],
       [
-        'less the value last noted on the branch (at its previous commit or shelve, else at the status call before the branch)',
+        "less the value last noted on the branch (at its previous commit or shelve, else 0, since the count is the checked-out branch's own)",
         'rounds per item',
       ],
       ['noting `roundsSinceCommit` as at a commit', 'a shelve notes rounds'],
@@ -384,6 +384,19 @@ describe('ship: what it may do unasked', () => {
         'one write per call',
       ],
       ['a refusal is never retried in another shape: report it and stop.', 'refusals not reshaped'],
+    ]);
+  });
+  test("the body's Review section comes from review-cycle's record of the branch", () => {
+    expectAnchors(section(text, '6. Write the pull request', 'ship'), 'ship review', [
+      [
+        'call it with `branch: true` after the push and write the Review section from its `branch` field by the reference',
+        'reads the branch',
+      ],
+      ['When `branch` holds an `error`, leave the section out and say why in the report.', 'error'],
+      [
+        "On the stack path, call it for each layer it writes, with `branch` set to that layer's name.",
+        'each layer',
+      ],
     ]);
   });
   test("the setting or the user's words, through act_on, publish", () => {
@@ -740,7 +753,13 @@ describe('ship: the pull request body reference', () => {
   });
 
   test('the template carries the sections a reader relies on', () => {
-    for (const heading of ['## Changes', '## Verification', '## Known issues', 'Closes <id>']) {
+    for (const heading of [
+      '## Changes',
+      '## Verification',
+      '## Review',
+      '## Known issues',
+      'Closes <id>',
+    ]) {
       expect(template).toContain(heading);
     }
   });
@@ -752,8 +771,21 @@ describe('ship: the pull request body reference', () => {
         'verification ran',
       ],
       [
-        '**Leave out:** review rounds, conversation history, screenshots, and agent attribution.',
+        "**Leave out:** the story of how review went, which the Review section's figures replace, conversation history, screenshots, and agent attribution.",
         'leave out',
+      ],
+      [
+        "**Review:** what review-cycle recorded for the branch, from its status tool's `branch` field",
+        'review source',
+      ],
+      [
+        'It opens `Recorded by review-cycle:`, since only reviews run on this machine are recorded.',
+        'local record',
+      ],
+      ['leaving out any the cycle did not record rather than writing zero', 'no invented zero'],
+      [
+        'With no kept cycle, one line: `Reviewed in <rounds> rounds before push.`; with no rounds either, leave the section out.',
+        'rounds fallback',
       ],
       ['**Lines:** one line per bullet.', 'one line per bullet'],
       [

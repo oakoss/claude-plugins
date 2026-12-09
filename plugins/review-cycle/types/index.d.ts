@@ -12,6 +12,8 @@ export type KeptLeg = {
   spawnTree: string | null;
   // The review base as the leg started, which its scope was read from.
   spawnBase?: string;
+  // The branch checked out as the leg started, which its review is filed under.
+  spawnBranch?: string | null;
   done: boolean;
   capped: boolean;
   counted: boolean;
@@ -46,7 +48,13 @@ export type KeptGrant = Readonly<{
 
 // What the review gate remembers.
 export type KeptReview = {
-  reviews: { type: string; trees: readonly [string, string]; reviewedPaths: readonly string[] }[];
+  reviews: {
+    type: string;
+    trees: readonly [string, string];
+    reviewedPaths: readonly string[];
+    branch?: string | null;
+    published?: true;
+  }[];
   legs: [string, KeptLeg][];
   round: { tree: string; n: number; first: string; counted: boolean } | null;
   // The latest message's turn, until the next message or the session ends.
@@ -59,7 +67,6 @@ export type KeptReview = {
   capped: string[];
   scratch: string[];
   reviewerChanges: string[];
-  roundsFrom: number;
   reviewing: string | null;
   // Each round's spawn tree since the cycle's churn began, and its session.
   roundTrees: string[];

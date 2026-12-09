@@ -842,6 +842,12 @@ describe('a force push', () => {
   });
 });
 
+// The remote side of a push, with `branch()` checked out.
+const onBranch =
+  (branch: () => string, side = remoteSide()) =>
+  (a: string) =>
+    a === 'git symbolic-ref --quiet --short HEAD' ? { stdout: `${branch()}\n` } : side(a);
+
 describe('a push the user asked for', () => {
   test('"delete the branch" deletes a remote branch', async ($, on) => {
     const gone = ['-\t:refs/heads/fix/x\t[deleted]'];
@@ -885,7 +891,7 @@ describe('a push the user asked for', () => {
   });
   test('a push records the review rounds since the last one, for the pushed tip', async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on, pushing({}));
+    const w = fakeWorld(on, pushing({ git: onBranch(() => 'fix/x') }));
     const status = async () =>
       JSON.parse(
         ((await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any).result,
@@ -899,8 +905,52 @@ describe('a push the user asked for', () => {
     await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const after = await status();
-    expect(after.rounds).toEqual([{ commit: 'd'.repeat(12), rounds: 2, date: expect.any(String) }]);
+    expect(after.rounds).toEqual([
+      { commit: 'd'.repeat(12), rounds: 2, date: expect.any(String), branch: 'fix/x' },
+    ]);
     expect(after.roundsSinceCommit).toBe(0);
+    // A client that does not know the option's schema sends `true` as text.
+    const asText = statusOf(
+      await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: 'true' }),
+    );
+    expect(asText.rounds).toEqual(after.rounds);
+  });
+  test("a push counts only its own branch's rounds, and the status tool reports a branch's", async ($, on) => {
+    fakeStore(on);
+    let checkedOut = 'other';
+    const w = fakeWorld(on, pushing({ git: onBranch(() => checkedOut) }));
+    await review($);
+    checkedOut = 'fix/x';
+    w.work = { 'a.ts': 'two' };
+    await review($);
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const branch = async (named: true | string) =>
+      JSON.parse(
+        ((await $.tool.call({ tool: 'mcp__review-cycle__status', branch: named })) as any).result,
+      ).branch;
+    expect(await branch(true)).toEqual({
+      branch: 'fix/x',
+      pushes: [{ commit: 'd'.repeat(12), rounds: 1, date: expect.any(String), branch: 'fix/x' }],
+      rounds: 1,
+      cycles: [],
+    });
+    expect(await branch('other')).toMatchObject({ branch: 'other', pushes: [], rounds: 0 });
+    expect(await branch('true')).toMatchObject({ branch: 'fix/x', rounds: 1 });
+    checkedOut = 'other';
+    const pending = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(pending.roundsSinceCommit).toBe(1);
+  });
+  test('a review is filed under the branch it started on, though it finished on another', async ($, on) => {
+    fakeStore(on);
+    let checkedOut = 'fix/x';
+    fakeWorld(on, pushing({ git: onBranch(() => checkedOut) }));
+    await review($, { during: () => (checkedOut = 'other') });
+    checkedOut = 'fix/x';
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', branch: true }));
+    expect(s.branch.rounds).toBe(1);
   });
   test('a commit records no rounds: the push that publishes it does', async ($, on) => {
     fakeStore(on);
@@ -909,12 +959,22 @@ describe('a push the user asked for', () => {
       shell(this: World) {
         this.head = 'd'.repeat(40);
       },
+      git: (a) => (a === 'git symbolic-ref --quiet --short HEAD' ? { stdout: 'fix/x\n' } : null),
     });
     await review($);
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git commit -am x'))).toBe(true);
     const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect([s.rounds, s.roundsSinceCommit]).toEqual([[], 1]);
+  });
+  test('on a detached HEAD no rounds are pending', async ($, on) => {
+    fakeStore(on);
+    fakeWorld(on, {
+      git: (a) => (a === 'git symbolic-ref --quiet --short HEAD' ? { exitCode: 1 } : null),
+    });
+    await review($);
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(s.roundsSinceCommit).toBe(0);
   });
   test("a push ends the cycle its legs' drops and changes belong to", async ($, on) => {
     fakeStore(on);
@@ -989,7 +1049,7 @@ describe('a push the user asked for', () => {
   });
   test('rounds are recorded only for a push the gate judged', async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on, pushing({}));
+    const w = fakeWorld(on, pushing({ git: onBranch(() => 'fix/x') }));
     const status = async () => {
       const r = (await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true })) as any;
       return JSON.parse(r.result);
@@ -1006,17 +1066,19 @@ describe('a push the user asked for', () => {
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     const pushed = await status();
     expect(pushed.rounds).toEqual([
-      { commit: 'd'.repeat(12), rounds: 2, date: expect.any(String) },
+      { commit: 'd'.repeat(12), rounds: 2, date: expect.any(String), branch: 'fix/x' },
     ]);
   });
   test('a rounds record the store cannot take is named, and the push still runs', async ($, on) => {
     fakeStore(on, { refuse: 'disk full' });
-    fakeWorld(on, pushing({}));
+    fakeWorld(on, pushing({ git: onBranch(() => 'fix/x') }));
     await review($);
     await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
     expect(ran(r)).toBe(true);
-    expect(has(contextOf(r), "could not record this push's review rounds (1 round:")).toBe(true);
+    expect(has(contextOf(r), "could not record this push's review rounds (fix/x, 1 round:")).toBe(
+      true,
+    );
     const s = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
     expect(JSON.parse(s.result).roundsSinceCommit).toBe(0);
   });

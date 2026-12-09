@@ -30,7 +30,8 @@ export function roundsOf(reviews: readonly { trees: readonly [string, string] }[
   return new Set(reviews.map((r) => r.trees[0])).size;
 }
 
-export type Rounds = Readonly<{ commit: string; rounds: number; date: string }>;
+// `branch` is absent on entries kept before it was recorded.
+export type Rounds = Readonly<{ commit: string; rounds: number; date: string; branch?: string }>;
 
 // Enough to compare before and after a change, small enough to read whole.
 export const KEPT = 50;
@@ -38,9 +39,13 @@ export const KEPT = 50;
 const isRounds = (x: unknown): x is Rounds =>
   typeof x === 'object' &&
   x !== null &&
-  typeof (x as Rounds).commit === 'string' &&
-  Number.isInteger((x as Rounds).rounds) &&
-  typeof (x as Rounds).date === 'string';
+  'commit' in x &&
+  typeof x.commit === 'string' &&
+  'rounds' in x &&
+  Number.isInteger(x.rounds) &&
+  'date' in x &&
+  typeof x.date === 'string' &&
+  (!('branch' in x) || typeof x.branch === 'string');
 
 const baseOf = (common: string) => `rounds:${hashOf(common)}@`;
 

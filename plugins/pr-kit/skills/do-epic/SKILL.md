@@ -87,7 +87,7 @@ Then, for each item in the branch:
 
 1. **Claim it:** `bd update <id> --claim`, or `tm start <id>`.
 2. **Implement it** to its description's "Done when", test first where the project has tests, following the project's `AGENTS.md` or `CLAUDE.md`.
-3. **Review and commit:** invoke `/review-cycle:review` via the Skill tool. Under the job it never stops to ask: it commits a clean result, or ends with `Final state: shelved (<why>)`. The commit message ends with `Closes <id>`. Note the status tool's `roundsSinceCommit` after the commit, less the value last noted on the branch (at its previous commit or shelve, else at the status call before the branch), as the item's review rounds for the report: `rounds` records one entry per push, and a push resets the count.
+3. **Review and commit:** invoke `/review-cycle:review` via the Skill tool. Under the job it never stops to ask: it commits a clean result, or ends with `Final state: shelved (<why>)`. The commit message ends with `Closes <id>`. Note the status tool's `roundsSinceCommit` after the commit, less the value last noted on the branch (at its previous commit or shelve, else 0, since the count is the checked-out branch's own), as the item's review rounds for the report: `rounds` records one entry per push, and a push of the branch resets its count.
 
 **Shelve** an item the review shelved, and one whose implementation cannot meet its "Done when" without a decision from the user, noting `roundsSinceCommit` as at a commit. The tree is set aside, not lost:
 

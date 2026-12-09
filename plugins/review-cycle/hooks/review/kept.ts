@@ -30,6 +30,7 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
         capped: l.capped,
         counted: l.counted,
         spawnedAt: l.spawnedAt,
+        spawnBranch: l.spawnBranch,
         spend: l.spend,
       } satisfies Record<keyof KeptLeg, unknown>,
     ]),
@@ -39,7 +40,6 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
     capped: s.capped,
     scratch: s.scratch,
     reviewerChanges: s.reviewerChanges,
-    roundsFrom: s.roundsFrom,
     reviewing: s.reviewing,
     roundTrees: s.roundTrees,
     churnSession: s.churnSession,
@@ -64,7 +64,6 @@ export function restoredReviewOf(k: KeptReview): RestoredReview {
     capped: k.capped,
     scratch: k.scratch,
     reviewerChanges: k.reviewerChanges,
-    roundsFrom: k.roundsFrom,
     reviewing: k.reviewing,
     roundTrees: k.roundTrees,
     churnSession: k.churnSession,
@@ -85,7 +84,9 @@ function isReview(r: unknown): boolean {
     Array.isArray(r.trees) &&
     r.trees.length === 2 &&
     isStrings(r.trees) &&
-    isStrings(r.reviewedPaths)
+    isStrings(r.reviewedPaths) &&
+    (r.branch === undefined || r.branch === null || typeof r.branch === 'string') &&
+    (r.published === undefined || r.published === true)
   );
 }
 
@@ -96,6 +97,9 @@ function isLeg(entry: unknown): boolean {
     typeof leg.type === 'string' &&
     (leg.spawnTree === null || typeof leg.spawnTree === 'string') &&
     (leg.spawnBase === undefined || typeof leg.spawnBase === 'string') &&
+    (leg.spawnBranch === undefined ||
+      leg.spawnBranch === null ||
+      typeof leg.spawnBranch === 'string') &&
     Number.isFinite(leg.spawnedAt) &&
     (leg.spend === undefined || isSpend(leg.spend)) &&
     flags(leg, ['counts', 'done', 'capped', 'counted'])
@@ -154,9 +158,6 @@ export function isKeptReview(k: unknown): k is KeptReview {
     isStrings(k.capped) &&
     isStrings(k.scratch) &&
     isStrings(k.reviewerChanges) &&
-    Number.isInteger(k.roundsFrom) &&
-    (k.roundsFrom as number) >= 0 &&
-    (k.roundsFrom as number) <= k.reviews.length &&
     (k.reviewing === null || typeof k.reviewing === 'string') &&
     isStrings(k.roundTrees) &&
     (k.churnSession === null || typeof k.churnSession === 'string')
