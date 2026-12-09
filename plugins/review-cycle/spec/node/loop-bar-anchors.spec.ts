@@ -37,11 +37,11 @@ test("the bar grades a finding by the change's intent, and the summary records g
   );
 });
 
-test('a contaminated target is attributed from the gate, Codex by elimination', () => {
+test('a contaminated target is attributed from the gate and codex_log', () => {
   const text = skillText('review-cycle', 'review');
-  expect(text).toContain("The status tool's `reviewerChanges` names each Claude reviewer command");
-  expect(text).toContain('The gate never compares around the Codex leg');
-  expect(text).toContain('read only the ones added since');
+  expect(text).toContain('`reviewerChanges` names each Claude reviewer command');
+  expect(text).toContain('For the Codex leg, which the gate cannot watch');
+  expect(text).toContain('read only the entries added since your count');
   expect(text).toContain('or could not check (a failed read)');
-  expect(text).toContain('it resets at each commit, so note its count at the snapshot');
+  expect(text).toContain('the count of its `reviewerChanges`');
 });

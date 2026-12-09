@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  codexChanges,
   containmentReport,
   insideRepo,
   ownConfig,
@@ -36,6 +37,76 @@ describe('repoChanges', () => {
   });
   test('an unreadable capture names every part', () => {
     expect(repoChanges(STATE, UNREAD).unreadable).toHaveLength(4);
+  });
+});
+
+const config = (...entries: string[]) => entries.join('\0');
+const at = (c: string): RepoState => ({ ...STATE, config: c });
+
+describe('codexChanges', () => {
+  const BASE = config('local', 'remote.origin.url\ngit@x:o/r.git', 'local', 'core.bare\nfalse');
+  const changed = (after: string) => codexChanges(at(BASE), at(after)).changed;
+
+  test("a push -u's new upstream entries are not a change", () => {
+    const pushed = config(
+      BASE,
+      'local',
+      'branch.fix/x.remote\norigin',
+      'local',
+      'branch.fix/x.merge\nrefs/heads/fix/x',
+    );
+    expect(changed(pushed)).toEqual([]);
+  });
+  test.each([
+    ['a pushRemote', config(BASE, 'local', 'branch.fix/x.pushremote\norigin')],
+    [
+      'an upstream naming a remote the config lacked',
+      config(BASE, 'local', 'branch.fix/x.remote\nfork'),
+    ],
+    ['an upstream that is a path', config(BASE, 'local', 'branch.fix/x.remote\n/tmp/r.git')],
+    [
+      'a changed entry',
+      config('local', 'remote.origin.url\n/tmp/r.git', 'local', 'core.bare\nfalse'),
+    ],
+    ['a removed entry', config('local', 'remote.origin.url\ngit@x:o/r.git')],
+    ['a worktree identity', config(BASE, 'worktree', 'user.email\nother@x')],
+    ['a repeated value', config(BASE, 'local', 'core.bare\nfalse')],
+    [
+      'the same entries in another order',
+      config('local', 'core.bare\nfalse', 'local', 'remote.origin.url\ngit@x:o/r.git'),
+    ],
+    [
+      'an upstream merging another branch',
+      config(
+        BASE,
+        'local',
+        'branch.fix/x.remote\norigin',
+        'local',
+        'branch.fix/x.merge\nrefs/heads/main',
+      ),
+    ],
+    [
+      'an upstream merge with no remote',
+      config(BASE, 'local', 'branch.fix/x.merge\nrefs/heads/fix/x'),
+    ],
+  ])('%s is a change', (_, after) => {
+    expect(changed(after)).toEqual(['the local git config']);
+  });
+  test('a second value for an upstream key already set is a change', () => {
+    const before = config(BASE, 'local', 'branch.fix/x.remote\nfork');
+    const after = config(before, 'local', 'branch.fix/x.remote\norigin');
+    expect(codexChanges(at(before), at(after)).changed).toEqual(['the local git config']);
+  });
+  test('a changed upstream entry is a change', () => {
+    const before = config(BASE, 'local', 'branch.fix/x.remote\norigin');
+    const after = config(BASE, 'local', 'branch.fix/x.remote\nfork');
+    expect(codexChanges(at(before), at(after)).changed).toEqual(['the local git config']);
+  });
+  test('the other parts are compared as repoChanges does', () => {
+    expect(codexChanges(STATE, { ...STATE, work: 'x', head: null })).toEqual({
+      changed: ['the working tree'],
+      unreadable: ['HEAD'],
+    });
   });
 });
 

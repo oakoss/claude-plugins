@@ -2,6 +2,7 @@ import type { Timer } from 'claude-code';
 
 import type { KeptReview, KeptSpend } from '../../types';
 import type { Equal } from '../base/equal';
+import type { Capture } from './containment';
 import type { Coverage } from './coverage-git';
 import type { RestoredReview } from './kept';
 import { describeUncovered, uncoveredOf, type Review } from './witness';
@@ -79,6 +80,8 @@ export type ReviewState = {
   reviewing: string | null;
   // Finished Codex logs codex_log read since the last summary: path to tokens.
   codexRead: Map<string, number>;
+  // Each Codex leg's checkout as codex_command found it, by the id its log names.
+  codexStarts: Map<string, { dir: string | null; capture: Capture | 'outside' }>;
   // Outlives endCycle: the sweep ends the cycle before the summary reads it,
   // and a re-review after the sweep belongs to the same cycle.
   roundTrees: string[];
@@ -106,6 +109,7 @@ export const reviewState: ReviewState = {
   nudge: true,
   reviewing: null,
   codexRead: new Map(),
+  codexStarts: new Map(),
   roundTrees: [],
   churnSession: null,
   summaryWarned: false,
@@ -119,6 +123,7 @@ type Unkept =
   | 'sweepServed'
   | 'nudge'
   | 'codexRead'
+  | 'codexStarts'
   | 'roundNote'
   | 'summaryWarned'
   | 'hint';
@@ -148,6 +153,7 @@ export function explain(c: Coverage): string {
 export function endCycle(): void {
   reviewState.round = null;
   reviewState.roundNote = null;
+  reviewState.codexStarts.clear();
 }
 
 // A kept summary, a landed push or a new session closes the cycle's churn; a

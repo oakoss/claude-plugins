@@ -245,8 +245,11 @@ test('review-pr says it takes no snapshot around its legs', () => {
     expectAnchors(line, 'review-pr', [
       ['nothing compares `<WT>` before', 'a reader may assume a contamination check exists'],
       ['known only from its own report', 'the coverage claim may outrun what is checked'],
-      ['but not around the Codex leg', "Codex's leg may read as covered by the gate"],
-      ['nor after a leg', 'a background command may read as compared when it finishes'],
+      [
+        "For the Codex leg, `codex_log`'s `repository` compares `<WT>`",
+        "Codex's leg may read as unchecked",
+      ],
+      ['but not after a leg', 'a background command may read as compared when it finishes'],
     ]);
   }
 });
@@ -303,19 +306,16 @@ test('both skills carry the effort-argument contract', () => {
   ]);
 });
 
-// Measured: `git push -u` adds branch.<name>.remote and .merge; a pushRemote, a
-// changed remote or a remote set to a path redirected a later bare `git push`.
-test("the config comparison ignores only a push's new upstream entries", () => {
+// codexChanges (spec/review/containment.spec.ts) applies the push -u rule; the
+// skill only has to read what the gate and codex_log report.
+test('the target check reads the gate and codex_log, before any fix', () => {
   expectAnchors(readFileSync(REVIEW_SKILL, 'utf8'), 'review', [
     [
-      'ignoring only `branch.<name>.remote` and `branch.<name>.merge` entries absent from the Phase 3 listing',
-      'a push -u reads as contamination',
+      "`mcp__review-cycle__codex_log`'s `repository` names what changed since `codex_command` built its command",
+      "the Codex leg's window goes unchecked",
     ],
-    ['or another `branch.*` key such as `pushRemote`, still counts', 'a push redirect hides'],
-    [
-      'when that `remote` names a remote the Phase 3 listing has (`remote.<value>.url`); a URL or path there',
-      'a remote set to a path hides',
-    ],
+    ['Before reading a single finding, or applying any fix,', 'a fix reads as contamination'],
+    ['or the local or worktree git config', 'a worktree identity goes unnamed'],
   ]);
 });
 

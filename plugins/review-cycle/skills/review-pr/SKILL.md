@@ -97,7 +97,7 @@ Record `<WT>` in the report draft immediately. **If the skill aborts at any poin
 
 **Call `mcp__review-cycle__scratch` once** and use the path it returns as `<SCRATCH>` in every reviewer prompt; Phase 7 sweeps it. If the tool is missing or fails, use a bare `mktemp -d` and say so in the report.
 
-**This skill takes no snapshot around its legs**, unlike the review cycle's Phase 3: nothing compares `<WT>` before and after they run, so a leg that writes there is known only from its own report. The gate still compares the user's checkout around each Bash command of a Claude leg spawned in it, and refuses that leg's edits there, but not around the Codex leg, nor after a leg's background command returns.
+**This skill takes no snapshot around its legs**: nothing compares `<WT>` before and after a Claude leg runs, so a Claude leg that writes there is known only from its own report. The gate still compares the user's checkout around each Bash command of a Claude leg spawned in it, and refuses that leg's edits there, but not after a leg's background command returns. For the Codex leg, `codex_log`'s `repository` compares `<WT>`, the `dir` its command was built with.
 
 **Compose the intent brief** — 2–4 sentences on what the PR is trying to accomplish and why, from its title, body, and commit subjects, plus the changed-file list. State intent, not hoped-for verdicts. Every reviewer gets it.
 

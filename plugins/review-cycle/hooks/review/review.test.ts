@@ -403,6 +403,7 @@ describe('the Codex command log', () => {
         },
       ],
       tokens: { sessionId: null, unavailable: 'the log names no session id' },
+      repository: { unchecked: expect.stringContaining('this log names no Codex leg') },
     });
   });
   test("codex_log sums the token totals of the review's sessions under CODEX_HOME", async ($, on) => {
@@ -493,6 +494,8 @@ describe('the Codex command log', () => {
   });
 });
 
+const legOf = (answer: string) => /^echo '(.*?)'/.exec(JSON.parse(answer).command)?.[1];
+
 const commandFor = async ($: any, over: Record<string, unknown> = {}) =>
   (
     (await $.tool.call({
@@ -518,6 +521,85 @@ describe('the Codex command', () => {
     expect(await commandFor($)).toContain(
       'review-cycle codex_command: no scratch directory. Call mcp__review-cycle__scratch first',
     );
+  });
+  test('codex_log compares each leg against the checkout its own command found', async ($, on) => {
+    const ORIGIN = 'local\0remote.origin.url\n/r.git\0';
+    let config = ORIGIN;
+    const w = fakeWorld(on, {
+      messages: [scratchAnswer('/tmp/review-cycle.old111')],
+      files: { '/tmp/none.out': LOG },
+      git: (a: string) => (a.includes('--show-scope') ? { stdout: config } : null),
+    });
+    await ($ as any).session.start({ source: 'startup' });
+    const leg = async (path: string) => {
+      const { command } = JSON.parse(await commandFor($));
+      (w.files ??= {})[path] = `${/^echo '(.*?)'/.exec(command)?.[1]}\n${LOG}`;
+    };
+    const log = async (path: string) => {
+      const r = (await $.tool.call({ tool: 'mcp__review-cycle__codex_log', path } as any)) as {
+        result: string;
+      };
+      return JSON.parse(r.result).repository;
+    };
+    expect(await log('/tmp/none.out')).toHaveProperty('unchecked');
+    await leg('/tmp/a.out');
+    config = `${ORIGIN}local\0branch.fix/x.remote\norigin\0local\0branch.fix/x.merge\nrefs/heads/fix/x\0`;
+    expect(await log('/tmp/a.out')).toMatchObject({ changed: [], unreadable: [] });
+    config = `${ORIGIN}worktree\0user.email\nother@x\0`;
+    await leg('/tmp/b.out');
+    await commandFor($, { brief: 'a "quoted" brief' });
+    expect(await log('/tmp/a.out')).toMatchObject({ changed: ['the local git config'] });
+    // No session id, so no tokens: that alone is no sign Codex is still running.
+    expect(await log('/tmp/b.out')).toEqual({ changed: [], unreadable: [] });
+    await $.tool.call({ tool: 'mcp__review-cycle__sweep' } as any);
+    expect(await log('/tmp/a.out')).toHaveProperty('unchecked');
+  });
+  test('a log is unfinished only while its rollout shows Codex running', async ($, on) => {
+    const dir = `/codex/sessions/${sessionDays(SESSION)[0]}`;
+    const child = `${dir}/rollout-2026-10-24T23-12-18-01a17142-6246-7073-970e-3dfdb1c5d68a.jsonl`;
+    let last = '"type":"task_started"';
+    const w = fakeWorld(on, {
+      env: { CODEX_HOME: '/codex' },
+      messages: [scratchAnswer('/tmp/review-cycle.old111')],
+      files: { [dir]: '' },
+      git: (a: string) => {
+        if (a.includes(`"parent_thread_id":"${SESSION}"`)) return { stdout: `${child}\n` };
+        if (a.startsWith('grep -oE') && a.endsWith(child)) {
+          return { stdout: `${rolloutUsage(100, 5)}\n${last}\n` };
+        }
+        return null;
+      },
+    });
+    await ($ as any).session.start({ source: 'startup' });
+    const { command } = JSON.parse(await commandFor($));
+    (w.files ??= {})['/tmp/codex.out'] = `${/^echo '(.*?)'/.exec(command)?.[1]}\n${SESSION_LOG}`;
+    const repository = async () => {
+      const r = (await $.tool.call({
+        tool: 'mcp__review-cycle__codex_log',
+        path: '/tmp/codex.out',
+      } as any)) as { result: string };
+      return JSON.parse(r.result).repository;
+    };
+    expect(await repository()).toHaveProperty('unfinished');
+    last = '"type":"task_complete"';
+    expect(await repository()).toEqual({ changed: [], unreadable: [] });
+  });
+  test('two commands built at once name different legs', async ($, on) => {
+    fakeWorld(on, { messages: [scratchAnswer('/tmp/review-cycle.old111')] });
+    await ($ as any).session.start({ source: 'startup' });
+    const [a, b] = await Promise.all([commandFor($), commandFor($)]);
+    expect(legOf(a)).not.toEqual(legOf(b));
+  });
+  test("a leg built with dir captures that checkout, not the session's", async ($, on) => {
+    const w = fakeWorld(on, { messages: [scratchAnswer('/tmp/review-cycle.old111')] });
+    await ($ as any).session.start({ source: 'startup' });
+    const { command } = JSON.parse(await commandFor($, { dir: '/wt' }));
+    (w.files ??= {})['/tmp/codex.out'] = `${/^echo '(.*?)'/.exec(command)?.[1]}\n${LOG}`;
+    await $.tool.call({ tool: 'mcp__review-cycle__codex_log', path: '/tmp/codex.out' } as any);
+    const atWt = w.calls.filter(
+      (c) => c.argv.includes('--show-toplevel') && (c.init as { cwd?: string })?.cwd === '/wt',
+    );
+    expect(atWt).toHaveLength(2);
   });
   test('a tier it does not know builds none', async ($, on) => {
     fakeWorld(on, { messages: [scratchAnswer('/tmp/review-cycle.old111')] });
