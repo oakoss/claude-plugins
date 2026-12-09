@@ -110,6 +110,7 @@ gh pr list --state merged --limit 20 --json title
 - **Title convention:** match the form of the merged titles.
 - **Title check:** when the repository lints commit messages (a `commitlint` config), run its linter on the title before using it; the title becomes the squash commit's subject.
 - **Known issues:** when the `mcp__review-cycle__ledger` tool exists, read it for the branch's changed files (`git diff --name-only origin/<default>...HEAD`) and list the entries dated on or after the branch's first commit. Add what this conversation deferred that the ledger lacks. On the stack path, read it per layer, over that layer's range.
+- **Review:** when the `mcp__review-cycle__status` tool exists, call it with `branch: true` after the push and write the Review section from its `branch` field by the reference. When `branch` holds an `error`, leave the section out and say why in the report. On the stack path, call it for each layer it writes, with `branch` set to that layer's name.
 - **Attribution:** none, unless the repository's template or contribution guide asks for disclosure, or the user does. Then disclose in the slot the repository names.
 
 Write the body to a file in the scratchpad and pass it with `--body-file`.

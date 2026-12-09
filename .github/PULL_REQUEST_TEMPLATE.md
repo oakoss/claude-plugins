@@ -19,6 +19,10 @@
 
 - `pnpm test` N passed.
 
+## Review
+
+<!-- What review-cycle recorded for the branch: each kept cycle's tier, iterations and findings, or the rounds before push. -->
+
 ## Known issues
 
 <!-- Optional: what was deferred or left alone, one line each, with its tracker id. Keep the section when only questions remain, under `### Open questions`. -->

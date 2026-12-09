@@ -22,6 +22,12 @@ In a repository that squash-merges with the pull request's title and body as the
 
 - `<command>` <result: counts or exit status>.
 
+## Review
+
+Recorded by review-cycle:
+
+- <tier> tier (<its reason>): <n> iterations, <n> findings fixed, <n> deferred.
+
 ## Known issues
 
 - <What was deferred or left alone, in one line> (<why>; <tracker id>).
@@ -41,9 +47,10 @@ Closes <id>
 - **Release:** each package the bump files name, with its level (`pr-kit minor`, `review-cycle patch`), or `none` when the bump file releases nothing. Leave the line out in repositories without bump files.
 - **Review focus:** one or two places that carry the risk. Leave the section out when nothing stands out.
 - **Verification:** the checks that ran for this pull request and what they printed. Never a check that was only configured, and never a narrative of how review went.
+- **Review:** what review-cycle recorded for the branch, from its status tool's `branch` field; leave the section out without review-cycle. It opens `Recorded by review-cycle:`, since only reviews run on this machine are recorded. One line per kept cycle, oldest first: its tier and the reason in parentheses, then its iterations, findings fixed and findings deferred, leaving out any the cycle did not record rather than writing zero. With no kept cycle, one line: `Reviewed in <rounds> rounds before push.`; with no rounds either, leave the section out. Add the section after Verification in a repository's own template too.
 - **Known issues:** only when something was deferred or left alone, or a question stays open, with the follow-up's tracker id when one exists. Open questions go under `### Open questions` inside it. Leave the section out otherwise.
 - **Closes:** one line per work item the branch finishes, in the tracker's own format (`cpl-v0gn`, `#42`, `ENG-123`). A related item the branch leaves open gets a `Refs` line instead.
-- **Leave out:** review rounds, conversation history, screenshots, and agent attribution.
+- **Leave out:** the story of how review went, which the Review section's figures replace, conversation history, screenshots, and agent attribution.
 - **Lines:** one line per bullet. GitHub rewraps the squash message, so a long bullet breaks across lines in `git log`.
 
 ## Example
