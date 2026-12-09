@@ -81,7 +81,7 @@ function pluginProse(rel: string): boolean {
 // anything in a plugin but its README, legal files and tests.
 export type Kind = 'media' | 'prose' | 'code';
 const WEIGHT: Record<Kind, number> = { media: 0, prose: 1, code: 2 };
-const MARKDOWN = /\.(?:md|markdown|mdx)$/i;
+export const MARKDOWN = /\.(?:md|markdown|mdx)$/i;
 
 export function kindOf(path: string, facts: Layout): Kind {
   const name = base(path);
@@ -119,21 +119,20 @@ export function changeKind(c: Change, facts: Facts): Kind {
 export function tierOf(changes: readonly Change[], facts: Facts): Verdict | null {
   if (changes.length === 0) return null;
   const paths = changes.flatMap((c) => pathsOf(c));
-  const kind = (c: Change): Kind => changeKind(c, facts);
-  const isCode = (c: Change) => kind(c) === 'code';
   let lines = 0;
   let codeLines = 0;
   const code: string[] = [];
   const binary: string[] = [];
   const skipped: string[] = [];
   for (const c of changes) {
-    if (isCode(c)) code.push(c.path);
+    const kind = changeKind(c, facts);
+    if (kind === 'code') code.push(c.path);
     if (uncounted(c.path, facts)) skipped.push(c.path);
     else if (c.added === null || c.deleted === null) {
-      if (kind(c) !== 'media') binary.push(c.path);
+      if (kind !== 'media') binary.push(c.path);
     } else {
       lines += c.added + c.deleted;
-      if (isCode(c)) codeLines += c.added + c.deleted;
+      if (kind === 'code') codeLines += c.added + c.deleted;
     }
   }
   const left = skipped.length === 0 ? '' : `; not counted: ${list(skipped)}`;
@@ -154,7 +153,7 @@ export function tierOf(changes: readonly Change[], facts: Facts): Verdict | null
   return { tier: 'full', reason: `${counted}, in ${list(code)}${left}`, lines };
 }
 
-function list(paths: readonly string[]): string {
+export function list(paths: readonly string[]): string {
   const shown = paths.slice(0, 3).join(', ');
   return paths.length > 3 ? `${shown} and ${paths.length - 3} more` : shown;
 }

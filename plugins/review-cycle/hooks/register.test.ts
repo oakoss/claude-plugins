@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import { ASK, asked, fakeWorld, say } from './fixtures';
+import { ALL_LEGS } from './review/reviewers';
 
 describe('the off switch', () => {
   test('only the user can change it', async ($, on) => {
@@ -42,21 +43,9 @@ describe('the tier tool', () => {
   test('names the legs a full review spawns, each with its reason', async ($, on) => {
     fakeWorld(on, { git: counted(20, 6) });
     const t = await tier($);
-    expect(t.legs.map((p: { leg: string }) => p.leg)).toEqual([
-      'code-reviewer',
-      'pr-test-analyzer',
-      'silent-failure-hunter',
-      'type-design-analyzer',
-      'maintainability-auditor',
-    ]);
+    expect(t.legs.map((p: { leg: string }) => p.leg)).toEqual([...ALL_LEGS]);
   });
-  const EVERY_LEG = [
-    'code-reviewer',
-    'pr-test-analyzer',
-    'silent-failure-hunter',
-    'type-design-analyzer',
-    'maintainability-auditor',
-  ].map((leg) => ({ leg, reason: 'no tier read' }));
+  const EVERY_LEG = ALL_LEGS.map((leg) => ({ leg, reason: 'no tier read' }));
   test('a failed read names every leg, for the full review it means', async ($, on) => {
     fakeWorld(on, { fail: (a) => a.includes('--numstat') });
     const t = await tier($);

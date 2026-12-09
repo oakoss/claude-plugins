@@ -4,16 +4,19 @@
 
 import { expect, test } from 'vitest';
 
+import { ALL_LEGS } from '../../hooks/review/reviewers';
 import { phase, skillText } from './agents';
+
+// Built from the tool's list, so a leg added there fails until the skills name it.
+const ticked = ALL_LEGS.map((leg) => `\`${leg}\``);
+const EVERY_LEG = `every leg: ${ticked.slice(0, -1).join(', ')} and ${ticked.at(-1)}.`;
 
 test('the review cycle takes its tier from the tool, and only raises it', () => {
   const text = skillText('review-cycle', 'review');
   const one = phase(text, 1, 'Preflight').join('\n');
   expect(one).toContain('**Take the tier from the `mcp__review-cycle__tier` tool**');
   expect(one).toContain('Record its `tier`, `reason`, `lines` and `legs`.');
-  expect(one).toContain(
-    'A `tier` of null, or no tool, means **full** with every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`.',
-  );
+  expect(one).toContain(`A \`tier\` of null, or no tool, means **full** with ${EVERY_LEG}`);
   expect(one).toContain('never lower full to light.');
   expect(one).not.toContain('~25 changed lines');
   expect(text).toContain('review `git diff <ref>...HEAD`, not the uncovered paths.');
@@ -46,9 +49,7 @@ test('review-pr spawns the legs the tool names on the full tier', () => {
   expect(text).toContain(
     "Its `legs` are the full tier's whatever the tier read, so a review you raise spawns them as they stand.",
   );
-  expect(text).toContain(
-    'never drop one. A `tier` of null, or no tool, spawns every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`.',
-  );
+  expect(text).toContain(`never drop one. A \`tier\` of null, or no tool, spawns ${EVERY_LEG}`);
   expect(text).not.toContain('if the diff touches error-handling code');
 });
 

@@ -1,8 +1,8 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
 import { nulList, reviewablePaths, type Git } from '../base/git';
-import { legsOf, type LegPick } from './reviewers';
-import { changeKind, pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
+import { legsFor, type LegPick } from './reviewers';
+import { pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
 
 export type TierRead = Verdict & Readonly<{ legs: readonly LegPick[] }>;
 
@@ -43,9 +43,8 @@ export async function readTier(
   const facts: Facts = { layouts: [before, after], ...attrs, submodules: parseSubmodules(raw) };
   const v = tierOf(changes, facts);
   if (v === null) return null;
-  const code = changes.filter((c) => changeKind(c, facts) === 'code').flatMap((c) => pathsOf(c));
   const reason = attrs.unread === null ? v.reason : `${v.reason}; ${attrs.unread}`;
-  return { ...v, reason, legs: legsOf(code) };
+  return { ...v, reason, legs: legsFor(changes, facts) };
 }
 
 const whyOf = (r: { exitCode: number; stderr: string }): string => {
