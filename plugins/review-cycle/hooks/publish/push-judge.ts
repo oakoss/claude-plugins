@@ -4,7 +4,7 @@
 
 import { messageOf, type Git } from '../base/git';
 import { pushTargets } from '../base/push-targets';
-import type { PushSpec } from '../base/shell/git-args';
+import { runTimeWords, type PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
 import { covers, type Grant } from './consent';
 import {
@@ -66,7 +66,7 @@ async function alwaysAsks(
   if (spec.deletes) return DELETES;
   if (spec.every && !core) return 'it pushes every branch';
   if (spec.tags && !core) return 'it pushes tags';
-  if (spec.argv === null) return 'its remote or branch is built at run time';
+  if (spec.argv === null) return runTimeWords(spec).why;
   if (spec.after !== null) {
     return `\`git ${spec.after}\` runs before it in the same command, which can change where it goes (run that step on its own first, and the push is judged after it)`;
   }
@@ -91,8 +91,8 @@ async function pushNeeds(
     };
   }
   if (spec.argv === null) {
-    const why = 'its remote or branch is built at run time, which hides where it goes';
-    return { change: { why, fix: 'Write the remote and branch out.' } };
+    const { why, fix } = runTimeWords(spec);
+    return { change: { why: `${why}, which hides where it goes`, fix } };
   }
   const t = await pushTargets(git, top, spec.argv);
   const u = unnamedTarget(t.refs, t.defaults, named, neededFor(spec), true);

@@ -1837,6 +1837,16 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'Write the remote and branch out.')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
+  test('a push whose lease is built at run time names the option', async ($, on) => {
+    fakeWorld(on, pushing({ settings: { local: stops('push') } }));
+    await say($, 'fix the parser');
+    const r = await bash(
+      $,
+      'git push --force-with-lease="fix/x:$(git rev-parse HEAD)" origin fix/x',
+    );
+    expect(denied(r, 'Write the option out.')).toBe(true);
+    expect(denied(r, 'remote or branch')).toBe(false);
+  });
   // The Review gate off, since a dry run that fails leaves coverage unchecked.
   test(
     'a push the user asked for that git partly rejects is judged by the refs it lands',
