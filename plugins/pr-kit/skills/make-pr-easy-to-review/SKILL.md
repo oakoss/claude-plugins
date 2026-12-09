@@ -94,11 +94,13 @@ Delete both refs once the push lands: `git update-ref -d refs/pr-kit/original-tr
 
 Only force-push after the tree check passes and the user has approved. Push the exact `HEAD` you verified — not a local branch name, which may be stale or absent — to the PR's **head** remote. For a PR from a fork that is the fork, not `origin`: pushing to `origin` targets the base repo and either fails or creates a stray same-named branch there while leaving the PR untouched. Add the fork remote only if you own it or `maintainerCanModify` is true. If you can't push to the head repo, stop and tell the user — don't rewrite history you can't publish.
 
-State the lease explicitly, against the head you recorded before rewriting. The bare `--force-with-lease` reads a remote-tracking ref, which a freshly added fork remote does not have — it is then rejected as `stale info` even though nothing is wrong. The explicit form carries the expected value itself, so it works for a fork and still refuses when the remote moved.
+State the lease explicitly, against the head you recorded before rewriting. The bare `--force-with-lease` reads a remote-tracking ref, which a freshly added fork remote does not have — it is then rejected as `stale info` even though nothing is wrong. The explicit form carries the expected value itself, so it works for a fork and still refuses when the remote moved. Read the recorded head first and write the sha it prints into the lease: review-cycle's gate refuses a push whose arguments are built at run time, a `$(…)` included. **If it prints no sha, stop:** the baseline is gone, so tell the user. Never fill the lease from `origin/<headRefName>`, `FETCH_HEAD` or a new fetch, which is `--force` by another route.
 
 ```bash
+git rev-parse --verify refs/pr-kit/original-head
+
 # same-repo PR
-git push --force-with-lease="<headRefName>:$(git rev-parse --verify refs/pr-kit/original-head)" \
+git push --force-with-lease="<headRefName>:<original-head sha>" \
   origin HEAD:refs/heads/<headRefName>
 
 # cross-repo PR — name the remote per PR, and confirm where it points before
@@ -107,7 +109,7 @@ git push --force-with-lease="<headRefName>:$(git rev-parse --verify refs/pr-kit/
 git remote remove pr-kit-head-<number> 2>/dev/null || true
 git remote add pr-kit-head-<number> "https://github.com/<headRepository.nameWithOwner>.git" &&
 git remote get-url pr-kit-head-<number>
-git push --force-with-lease="<headRefName>:$(git rev-parse --verify refs/pr-kit/original-head)" \
+git push --force-with-lease="<headRefName>:<original-head sha>" \
   pr-kit-head-<number> HEAD:refs/heads/<headRefName>
 ```
 

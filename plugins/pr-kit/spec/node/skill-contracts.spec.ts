@@ -68,6 +68,20 @@ describe('make-pr-easy-to-review: the tree guard', () => {
     expect(text).toContain('Do not push unless you see the literal line `TREES MATCH <sha>`.');
   });
 
+  // The gate refuses a push with an argument built at run time.
+  test('every push is written out, and a missing baseline stops it', () => {
+    const commands = fenceLines(
+      shellFences(text, 'make-pr-easy-to-review').map((f) => f.replaceAll('\\\n', ' ')),
+    );
+    const pushes = atLeast(
+      commands.filter((command) => /\bgit push\b/.test(command)),
+      2,
+      'push commands',
+    );
+    for (const command of pushes) expect(command, command).not.toMatch(/[$`]/);
+    expect(text).toContain('**If it prints no sha, stop:**');
+  });
+
   test('every capture resolves with --verify', () => {
     const captures = atLeast(
       lines.filter((line) => line.includes('git update-ref refs/pr-kit/original-')),
@@ -547,7 +561,7 @@ describe('ship: what it may do unasked', () => {
     expectAnchors(text, 'ship stops', [
       ['stop when the current branch is the default branch', 'default branch'],
       [
-        '(`*/version-packages`, `renovate/*`, `dependabot/*`), or the work is a `chore(release)` change.',
+        '(`version-packages`, `*/version-packages`, `changeset-release/*`, `renovate/*`, `dependabot/*`), or the work is a `chore(release)` change.',
         'bot and release branches',
       ],
       [
