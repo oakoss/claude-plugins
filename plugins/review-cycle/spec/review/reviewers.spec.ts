@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
-import { ALL_LEGS, everyLeg, legsOf } from '../../hooks/review/reviewers';
+import { ALL_LEGS, everyLeg, legsFor, legsOf } from '../../hooks/review/reviewers';
+import type { Facts } from '../../hooks/review/tier';
 
 const legs = (code: string[]) => legsOf(code).map((p) => p.leg);
+const change = (path: string, from?: string) => ({ path, from, added: 1, deleted: 1 });
 
 describe('legsOf', () => {
   test('a code change runs every leg, each naming the code once', () => {
@@ -37,6 +39,33 @@ describe('legsOf', () => {
   test('the reason names three paths and counts the rest', () => {
     const r = legsOf(['a.ts', 'b.rs', 'c.go', 'd.py'])[1]?.reason;
     expect(r).toBe('code changed: a.ts, b.rs, c.go and 1 more');
+  });
+});
+
+describe('legsFor', () => {
+  const facts: Facts = {
+    layouts: [{ roots: [], skills: [] }],
+    generated: new Set(),
+    kept: new Set(),
+  };
+  test('media and prose beside code are not named as code', () => {
+    const picks = legsFor(
+      [change('assets/logo.png'), change('NOTES.txt'), change('src/a.ts')],
+      facts,
+    );
+    expect(picks.map((p) => p.leg)).toEqual([...ALL_LEGS]);
+    expect(picks[1]?.reason).toBe('code changed: src/a.ts');
+  });
+
+  test('media alone runs code-reviewer alone', () => {
+    expect(legsFor([change('assets/logo.png')], facts)).toEqual([
+      { leg: 'code-reviewer', reason: 'always' },
+    ]);
+  });
+
+  test('a rename from code to markdown counts its old path', () => {
+    const picks = legsFor([change('docs/a.md', 'src/a.ts')], facts);
+    expect(picks[1]?.reason).toBe('code changed: src/a.ts');
   });
 });
 

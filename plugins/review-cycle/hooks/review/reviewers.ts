@@ -18,7 +18,6 @@ export type LegPick = Readonly<{ leg: Leg; reason: string }>;
 
 export const everyLeg = (reason: string): LegPick[] => ALL_LEGS.map((leg) => ({ leg, reason }));
 
-// `code`: the changed paths the tier counts as code, both sides of a rename.
 // Instruction markdown is code to the tier and prompt text to the legs. The
 // light tier's single leg is the skills' rule, so a tier they raise reads
 // these legs as they stand.
@@ -33,6 +32,7 @@ export function legsOf(code: readonly string[]): LegPick[] {
   ];
 }
 
+// The paths the tier counts as code, both sides of a rename.
 export function legsFor(changes: readonly Change[], facts: Facts): LegPick[] {
   return legsOf(changes.filter((c) => changeKind(c, facts) === 'code').flatMap((c) => pathsOf(c)));
 }
