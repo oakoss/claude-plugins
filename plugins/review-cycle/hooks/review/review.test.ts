@@ -590,6 +590,39 @@ describe('the Codex command', () => {
     const [a, b] = await Promise.all([commandFor($), commandFor($)]);
     expect(legOf(a)).not.toEqual(legOf(b));
   });
+  test('a leg built with no dir names the session checkout by path', async ($, on) => {
+    fakeWorld(on, { messages: [scratchAnswer('/tmp/review-cycle.old111')] });
+    await ($ as any).session.start({ source: 'startup' });
+    const { command } = JSON.parse(await commandFor($));
+    expect(command).toContain(" && cd '/repo' && ");
+    expect(command).not.toContain('rev-parse');
+  });
+  for (const [name, top, why] of [
+    ['a root the command cannot quote', { stdout: "/r/o'b\n/r/o'b/.git\n" }, 'cannot name'],
+    [
+      'a root that cannot be read',
+      { exitCode: 128, stderr: 'fatal: injected\n' },
+      'could not be read',
+    ],
+  ] as const)
+    test(`with ${name}, the leg still builds and its log says it was not compared`, async ($, on) => {
+      const w = fakeWorld(on, {
+        messages: [scratchAnswer('/tmp/review-cycle.old111')],
+        git: (a: string) => (a.includes('--show-toplevel') ? top : null),
+      });
+      await ($ as any).session.start({ source: 'startup' });
+      const answer = await commandFor($);
+      expect(JSON.parse(answer).command).toContain('cd "$(git rev-parse --show-toplevel)"');
+      (w.files ??= {})['/tmp/codex.out'] = `${legOf(answer)}\n${LOG}`;
+      const r = (await $.tool.call({
+        tool: 'mcp__review-cycle__codex_log',
+        path: '/tmp/codex.out',
+      } as any)) as { result: string };
+      const { repository } = JSON.parse(r.result);
+      expect(repository.changed).toEqual([]);
+      expect(repository.unreadable).toHaveLength(4);
+      expect(repository.why.join(' ')).toContain(why);
+    });
   test("a leg built with dir captures that checkout, not the session's", async ($, on) => {
     const w = fakeWorld(on, { messages: [scratchAnswer('/tmp/review-cycle.old111')] });
     await ($ as any).session.start({ source: 'startup' });

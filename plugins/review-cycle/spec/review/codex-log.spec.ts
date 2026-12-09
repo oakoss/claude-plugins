@@ -568,6 +568,8 @@ describe('codexTokens', () => {
     expect(await codexTokens(runner(answer(over)), exists, '/s', SID)).toEqual({
       sessionId: SID,
       unavailable: why,
+      // Only a turn left open marks Codex as still running.
+      ...(why.endsWith('has not finished') && { running: true }),
     });
   });
   test.each<[string, Answer, string]>([

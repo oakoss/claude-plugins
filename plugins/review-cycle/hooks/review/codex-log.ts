@@ -49,8 +49,15 @@ export type TokenUsage = {
 // `sessions` counts the review's descendants: its child, and any session that
 // child started, such as Codex's guardian.
 export type CodexTokens =
-  | ({ sessionId: string; sessions: number; unavailable?: never } & TokenUsage)
-  | { sessionId: string | null; unavailable: string; sessions?: never; total?: never };
+  | ({ sessionId: string; sessions: number; unavailable?: never; running?: never } & TokenUsage)
+  | {
+      sessionId: string | null;
+      unavailable: string;
+      // Its rollout's last turn has not completed: Codex is still running.
+      running?: true;
+      sessions?: never;
+      total?: never;
+    };
 
 type Run = (argv: readonly string[]) => Promise<{
   exitCode: number;
@@ -445,7 +452,7 @@ export async function codexTokens(
       return no(`grep exited ${events.exitCode}: ${events.stderr.trim()}`);
     }
     if ([...events.stdout.matchAll(TURN)].at(-1)?.[1] !== 'complete') {
-      return no(`${file} has not finished`);
+      return { sessionId, unavailable: `${file} has not finished`, running: true };
     }
     const usage = lastTokenUsage(events.stdout);
     if (usage === null) return no(`no token total in ${file}`);

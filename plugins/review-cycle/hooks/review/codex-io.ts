@@ -2,7 +2,7 @@ import type { MatchedHook } from 'claude-code';
 
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { messageOf, repoAt } from '../base/git';
-import { codexCommand, configuredEffort, EFFORTS, isEffort } from './codex-command';
+import { codexCommand, configuredEffort, EFFORTS, isEffort, quotable } from './codex-command';
 import { type CodexTokens, codexTokens, readCodexLog } from './codex-log';
 import { codexChanges, repoStateOf, UNREAD, type Capture } from './containment';
 import { scratchFromTranscript } from './scratch';
@@ -18,7 +18,7 @@ export async function registerCodexLog($: $): Promise<void> {
     await $.tool.register({
       name: 'codex_log',
       description:
-        "Reads a `codex review` output file and lists every command Codex ran, in order: the command, its working directory, `status` (`succeeded`, `exited`, `rejected` when Codex refused to run it, or `unfinished` when the log ends with no status for it), `exitCode`, `durationMs`, `guessed` (true when overlapping commands, or a log without color, leave it unclear which command a status belongs to), `masked` (true when the command chains parts with `;`, a newline, `||`, `|` or `&`, so its exit code is only the last part's), and the first and last non-empty lines of its output, each clipped at 200 characters. `tokens` is the review's token usage, summed over the sessions Codex ran it in (`sessions`: its child, and any session that child started): `input`, `cachedInput` (counted within `input`), `output`, `reasoningOutput` and `total`, or `unavailable` saying why not, as for a review not yet finished. Answers with an error, not an empty list, for a file that is not a Codex log. Build the Codex leg's execution receipt from this, not from its verdict. `repository` names what in the checkout Codex reviews (its `dir`, else the session's repository: HEAD, the staged content, the working tree, the local and worktree git config) changed since codex_command built this leg's command, which the log names: `changed` and `unreadable`, `why` when a read failed, `unfinished` while its rollout shows Codex still running, leaving out the upstream entries `git push -u` adds; or `unchecked` and why. Read it before applying a fix, which is a change too. Read-only.",
+        "Reads a `codex review` output file and lists every command Codex ran, in order: the command, its working directory, `status` (`succeeded`, `exited`, `rejected` when Codex refused to run it, or `unfinished` when the log ends with no status for it), `exitCode`, `durationMs`, `guessed` (true when overlapping commands, or a log without color, leave it unclear which command a status belongs to), `masked` (true when the command chains parts with `;`, a newline, `||`, `|` or `&`, so its exit code is only the last part's), and the first and last non-empty lines of its output, each clipped at 200 characters. `tokens` is the review's token usage, summed over the sessions Codex ran it in (`sessions`: its child, and any session that child started): `input`, `cachedInput` (counted within `input`), `output`, `reasoningOutput` and `total`, or `unavailable` saying why not, as for a review not yet finished. Answers with an error, not an empty list, for a file that is not a Codex log. Build the Codex leg's execution receipt from this, not from its verdict. `repository` names what in the checkout Codex reviews (its `dir`, else the session's repository: HEAD, the staged content, the working tree, the local and worktree git config) changed since codex_command built this leg's command, which the log names: `changed` and `unreadable`, `why` when a read failed, `unfinished` while its rollout shows Codex still running (`tokens.running`), leaving out the upstream entries `git push -u` adds; or `unchecked` and why. Read it before applying a fix, which is a change too. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -101,6 +101,11 @@ export type Repository =
   | { unchecked: string }
   | { changed: string[]; unreadable: string[]; why?: string[]; unfinished?: string };
 
+const LEG = /^review-cycle codex leg (\S+)$/m;
+
+// Taken before the capture awaits, so two commands built at once differ.
+let legs = 0;
+
 export async function onCodexCommand(
   $: $,
   e: Input<CodexCommandHook>,
@@ -134,6 +139,20 @@ export async function onCodexCommand(
       result: 'review-cycle codex_command: tier, pass, brief or checks is missing or invalid.',
     };
   }
+  // The command names the checkout by path, so it and its capture reach the
+  // same one wherever the agent's shell stands; when it cannot, the capture is
+  // unreadable and says why rather than read another checkout.
+  let unnamed: string | null = null;
+  let at = dir ?? null;
+  if (dir === undefined) {
+    try {
+      const root = await ensureRoot($);
+      if (root !== null && quotable(root.top)) at = root.top;
+      else if (root !== null) unnamed = `the command cannot name ${root.top} safely`;
+    } catch (error) {
+      unnamed = `the session's repository could not be read: ${messageOf(error)}`;
+    }
+  }
   const codexHome = (await $.env.get('CODEX_HOME')) ?? '';
   const userHome = (await $.env.get('HOME')) ?? '';
   const home = codexHome !== '' ? codexHome : userHome !== '' ? `${userHome}/.codex` : null;
@@ -153,7 +172,7 @@ export async function onCodexCommand(
       effort: effort ?? null,
       brief,
       checks,
-      ...(dir !== undefined && { dir }),
+      ...(at !== null && { dir: at }),
       ...(modules !== undefined && { modules }),
     },
     scratch,
@@ -165,16 +184,11 @@ export async function onCodexCommand(
   // no input from the agent.
   legs += 1;
   const id = `${Date.now().toString(36)}${legs.toString(36)}`;
-  const at = dir ?? null;
-  reviewState.codexStarts.set(id, { dir: at, capture: await captureRepo($, at) });
+  const capture = unnamed === null ? await captureRepo($, at) : { state: UNREAD, why: unnamed };
+  reviewState.codexStarts.set(id, { dir: at, capture });
   const command = `echo 'review-cycle codex leg ${id}' && ${built.command}`;
   return { result: JSON.stringify({ ...built, command }, null, 2) };
 }
-
-const LEG = /^review-cycle codex leg (\S+)$/m;
-
-// Taken before the capture awaits, so two commands built at once differ.
-let legs = 0;
 
 async function repository($: $, log: string, finished: boolean): Promise<Repository> {
   const start = reviewState.codexStarts.get(LEG.exec(log)?.[1] ?? '');
@@ -243,13 +257,8 @@ export async function onCodexLog(
         {
           commands,
           tokens,
-          // Only a rollout codexTokens saw still running is unfinished; tokens
-          // missing for any other reason say nothing about Codex's state.
-          repository: await repository(
-            $,
-            log,
-            !(tokens.unavailable ?? '').includes('has not finished'),
-          ),
+          // Only a turn left open marks Codex unfinished; missing tokens say nothing.
+          repository: await repository($, log, tokens.running !== true),
         },
         null,
         2,
