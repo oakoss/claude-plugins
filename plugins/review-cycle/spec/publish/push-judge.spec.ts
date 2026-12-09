@@ -328,10 +328,18 @@ describe('a refusal offers what the push writes, not a stand-in', () => {
     ['git push remote.git feat/y', [NEW], { origin: '/other.git' }],
     ['git push --force-with-lease origin :old', [DELETED], undefined],
     ['git push origin HEAD:refs/for/main', ['*\tHEAD:refs/for/main\t[new reference]'], undefined],
+    ['git push origin feat/c++', ['*\tHEAD:refs/heads/feat/c++\t[new branch]'], undefined],
   ])('%s keeps the stand-in offer', async (command, dry, remotes) => {
     const r = await judge(command, world(dry, 'main', remotes), grant(), 'push');
     expect(r).toMatchObject({ deny: expect.stringContaining('"branch":"fix/x"') });
     expect(r).not.toMatchObject({ deny: expect.stringMatching(/"branch":"(?!fix\/x")/) });
+  });
+  test('a dry run git cannot start still refuses, with the stand-in offer', async () => {
+    const w = world();
+    const git: Git = (argv, opts) =>
+      argv.includes('--porcelain') ? Promise.reject(new Error('spawn EAGAIN')) : w.git(argv, opts);
+    const r = await judge('git push origin feat/y', { ...w, git }, grant(), 'push');
+    expect(r).toMatchObject({ deny: expect.stringContaining('"branch":"fix/x"') });
   });
 });
 
