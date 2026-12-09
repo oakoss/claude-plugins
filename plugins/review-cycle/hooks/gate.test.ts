@@ -788,10 +788,11 @@ describe('a push the user did not ask for', () => {
     expect(ran(await bash($, 'git push'))).toBe(false);
   });
   test('a request typed in while the gate checks a push stops it once; the retry runs', async ($, on) => {
+    let armed = false;
     let typed = false;
     fakeWorld(on, {
       git: (a) => {
-        if (!typed && a.startsWith('git for-each-ref')) {
+        if (armed && !typed && a.startsWith('git for-each-ref')) {
           typed = true;
           void queue($, 'Lets file the beads');
         }
@@ -799,6 +800,7 @@ describe('a push the user did not ask for', () => {
       },
     });
     await asked($, ASK.ship);
+    armed = true;
     expect(denied(await bash($, 'git push'), 'sent a new message')).toBe(true);
     expect(ran(await bash($, 'git push'))).toBe(true);
   });
