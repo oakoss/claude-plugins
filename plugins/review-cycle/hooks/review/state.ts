@@ -85,9 +85,9 @@ export type ReviewState = {
   // The session whose cycle roundTrees belongs to.
   churnSession: string | null;
   summaryWarned: boolean;
-  // What the prompt's hint line shows: read at each turn's end, so a render
-  // never runs git; a reload starts it empty until the next turn ends.
-  hint: { unreviewed: number; held: boolean };
+  // Read at a turn's end so a render never runs git; `stale` lets a turn that
+  // changed no files skip the read (186 ms measured on 390 files).
+  hint: { unreviewed: number; held: boolean; stale: boolean };
 };
 
 export const reviewState: ReviewState = {
@@ -109,7 +109,7 @@ export const reviewState: ReviewState = {
   roundTrees: [],
   churnSession: null,
   summaryWarned: false,
-  hint: { unreviewed: 0, held: false },
+  hint: { unreviewed: 0, held: false, stale: true },
 };
 
 // Each kept field matches the gate's own type exactly, so a field added to one
@@ -194,7 +194,8 @@ export function drop(agentId: string, text: string): void {
 const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
 
 // A leg that ended without a turn.complete reads as running until this; a
-// pending, waiting or idle agent is still alive.
+// pending, waiting or idle agent is still alive. A dead teammate pane can stay
+// `idle` and hide the hint line, which beats ending a live leg's containment.
 export function settleEndedLegs(agents: readonly { id: string; status: string }[]): void {
   const alive = new Set(agents.filter((a) => !ENDED.has(a.status)).map((a) => a.id));
   for (const [id, leg] of reviewState.legs) {

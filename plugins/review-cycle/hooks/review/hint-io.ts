@@ -7,6 +7,7 @@ import { uncoveredOf } from './witness';
 // Counts what no reviewer has seen, as the push gate reads it; a count git
 // cannot give leaves the line empty rather than guessed.
 export async function refreshHint($: $): Promise<void> {
+  reviewState.hint.stale = false;
   try {
     if ([...reviewState.legs.values()].some((leg) => leg.counts && !leg.done)) {
       settleEndedLegs(await $.agent.list());
@@ -22,5 +23,6 @@ export async function refreshHint($: $): Promise<void> {
     reviewState.hint.unreviewed = c === null ? 0 : uncoveredOf(c.rows).length;
   } catch {
     reviewState.hint.unreviewed = 0;
+    reviewState.hint.stale = true;
   }
 }

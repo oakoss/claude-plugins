@@ -216,9 +216,10 @@ async function keptTurnComplete(
       }
     }
     // Awaited, so the line is current when the prompt comes back.
-    if (baseState.gates.review && (!e.agentId || reviewState.legs.has(e.agentId))) {
-      await refreshHint($);
-    }
+    const counts = e.agentId
+      ? reviewState.legs.has(e.agentId)
+      : reviewState.hint.stale || [...reviewState.legs.values()].some((l) => l.counts && !l.done);
+    if (baseState.gates.review && counts) await refreshHint($);
     void keep($);
   }
 }
@@ -448,6 +449,12 @@ async function onStatus(
   return { result: JSON.stringify(status, null, 2) };
 }
 
+// A tool that can change files makes the hint line's count worth reading again.
+function staled<E>(e: E): E {
+  reviewState.hint.stale = true;
+  return e;
+}
+
 // A day given as anything but a string reaches cyclesIn's format error.
 const dayOf = (x: unknown) => (x === undefined || typeof x === 'string' ? x : JSON.stringify(x));
 
@@ -628,6 +635,10 @@ export const register: Register = (on, options) => {
     onBashEdits($, e, next, (agentId) => runningLeg(agentId) !== null),
   );
   if (review) {
+    on('tool.call', { tool: 'Bash' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'Edit' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'Write' }, (_$, e, next) => next(staled(e)));
+    on('tool.call', { tool: 'NotebookEdit' }, (_$, e, next) => next(staled(e)));
     on('ui.render', { component: 'PromptHint' }, (_$, e, next) => {
       const reviewing = [...reviewState.legs.values()].some((l) => l.counts && !l.done);
       const tail = withTail(e.props.tail, hintTail({ ...reviewState.hint, reviewing }));

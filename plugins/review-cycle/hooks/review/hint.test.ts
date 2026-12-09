@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  bash,
   endTurn,
   fakeStore,
   fakeWorld,
@@ -45,6 +46,39 @@ describe("the prompt hint line's tail", () => {
     await review($);
     await settle();
     expect(await tail($)).toBeUndefined();
+  });
+
+  test('a turn that ran no tool able to change files skips the read', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    hintLine(on);
+    await startSession($);
+    const reads = () => w.calls.filter((c) => c.argv.join(' ') === 'git write-tree').length;
+    await endTurn($);
+    const first = reads();
+    expect(first).toBeGreaterThan(0);
+    await endTurn($);
+    expect(reads()).toBe(first);
+    await bash($, 'ls');
+    await endTurn($);
+    expect(reads()).toBeGreaterThan(first);
+  });
+
+  test('a read git failed is tried again at the next turn end', async ($, on) => {
+    fakeStore(on);
+    let failing = true;
+    const w = fakeWorld(on, {
+      git: (a) => (failing && a === 'git write-tree' ? { exitCode: 128, stderr: 'locked' } : null),
+    });
+    const tail = hintLine(on);
+    await startSession($);
+    await endTurn($);
+    expect(await tail($)).toBeUndefined();
+    failing = false;
+    const before = w.calls.length;
+    await endTurn($);
+    expect(w.calls.length).toBeGreaterThan(before);
+    expect(await tail($)).toBe('review-cycle: 1 file unreviewed');
   });
 
   test('shows nothing while a reviewer runs', async ($, on) => {

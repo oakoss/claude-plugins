@@ -267,7 +267,7 @@ When you ask for a step, the agent calls `mcp__review-cycle__act_on` with your w
 
 ### The review state on the hint line
 
-With the Review gate on, the dim hint line under the prompt ends with the review state when it needs you, in the terminal: `review-cycle: 2 files unreviewed` when the branch holds changes no reviewer has seen, the same count the push gate reads, and `review-cycle: findings held for your call` when a review round's findings came mostly from the cycle's own fixes and wait on your decision. It says nothing while reviewers run, when every change is reviewed, and with the gate off. The count is read when a turn or a reviewer finishes, so an edit made since shows from the next turn's end; when git cannot read it, the line says nothing rather than guess. Text another plugin added to the line stays, with review-cycle's after it.
+With the Review gate on, the dim hint line under the prompt ends with the review state when it needs you, in the terminal: `review-cycle: 2 files unreviewed` when the branch holds changes no reviewer has seen, the same count the push gate reads, and `review-cycle: findings held for your call` when a review round's findings came mostly from the cycle's own fixes and wait on your decision. It says nothing while reviewers run, when every change is reviewed, and with the gate off. The count is read when a reviewer finishes, and when a turn ends that ran a tool able to change files (Bash, Edit, Write or NotebookEdit) or left a reviewer unfinished, so a turn that only talked costs nothing; an edit made since shows from the next such turn's end; when git cannot read it, the line says nothing rather than guess. Text another plugin added to the line stays, with review-cycle's after it.
 
 ### The review nudge
 

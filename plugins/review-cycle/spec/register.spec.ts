@@ -95,7 +95,7 @@ describe('each switch registers its own hooks', () => {
   });
   test('the Publish gate off keeps the review hooks and act_on', () => {
     const hooks = load(true, undefined, { publish: 'off' });
-    expect(hooks.get('tool.call:Edit')).toHaveLength(2);
+    expect(hooks.get('tool.call:Edit')).toHaveLength(3);
     expect(hooks.has('agent.spawn:')).toBe(true);
     expect(hooks.has('tool.call:mcp__review-cycle__act_on')).toBe(true);
   });
@@ -138,10 +138,10 @@ describe('the findings ledger with the gate off', () => {
 });
 
 describe('with the gate on', () => {
-  test('reviewer containment and the switch guard both hook Edit and Write', () => {
+  test('reviewer containment, the switch guard and the hint line all hook Edit and Write', () => {
     const hooks = load(true);
-    expect(hooks.get('tool.call:Edit')).toHaveLength(2);
-    expect(hooks.get('tool.call:Write')).toHaveLength(2);
+    expect(hooks.get('tool.call:Edit')).toHaveLength(3);
+    expect(hooks.get('tool.call:Write')).toHaveLength(3);
   });
   test('the stop-before value from the options reaches the gate', async () => {
     const logs: string[] = [];
