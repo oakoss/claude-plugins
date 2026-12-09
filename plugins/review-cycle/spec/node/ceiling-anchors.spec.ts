@@ -10,7 +10,7 @@ test('the ceiling is 2 light and 3 full, and the last iteration holds its findin
   const text = skillText('review-cycle', 'review');
   expect(text).toContain('overriding the tier default (3 for the full tier, 2 for light;');
   expect(text).toContain('default iteration ceiling 2 (an explicit user `max` still wins)');
-  expect(text).toContain('Full conditional fan-out, default ceiling 3,');
+  expect(text).toContain('Fan-out of the legs the tool names, default ceiling 3,');
   expect(phase(text, 5, 'Apply').join('\n')).toContain(
     '- On the iteration that reaches the ceiling, or one whose status `ownWork.hold` is true (count it first, as Phase 6 says), apply no fix: no reviewer would see it, so the gate would refuse the push. Hold each finding you would have fixed, with its severity and leg, for Phase 10\n',
   );
