@@ -36,6 +36,7 @@ import {
   REPO_ROOT,
   section as h2Section,
   skillText,
+  type Anchor,
 } from './agents';
 
 const REVIEW_SKILL = path.join(REPO_ROOT, 'plugins/review-cycle/skills/review/SKILL.md');
@@ -143,9 +144,31 @@ test('every agent, cleanup included, carries the never-evade rule', () => {
 // by clauses parked on the cleanup prompt — both measured survivors.
 // `prompt: "Review` matches the reviewer prompts and excludes cleanup's
 // `prompt: "Run cleanup`, which intentionally carries no containment.
+const REVIEW_HEAD = 'prompt: "Review the changes in <PROJECT_ROOT> since <reviewBase>';
+const reviewerPrompts = (text: string, skill: string, head: string): string[] =>
+  phase(text, 3, skill).filter(
+    (line) => /^[ \t\v\f\r]*prompt: "/.test(line) && line.includes(head),
+  );
+
+// The containment clauses every reviewer prompt carries, but its copy command,
+// which differs by skill.
+const CLAUSES: readonly Anchor[] = [
+  [PRIVATE_DIR_ANCHOR, 'lost mktemp -d'],
+  ['never a shared scratchpad', 'lost the scratchpad ban'],
+  ['never reshape a command to slip past a guard', 'lost the never-evade clause'],
+  [NAME_DIR_ANCHOR, 'lost the name-directory clause'],
+  [WRITE_NOWHERE_ANCHOR, 'lost the write-nowhere clause'],
+  [NO_SYMLINK_ANCHOR, 'lost the symlink ban'],
+  [NO_INSTALL_ANCHOR, 'lost the install ban'],
+  [BY_PATH_ANCHOR, 'lost the tools-by-path rule'],
+  [WRAPPER_ANCHOR, 'lost the failing-wrapper rule'],
+  [SCRIPT_DIR_ANCHOR, 'lost the script directory rule'],
+  [RM_PATH_ANCHOR, 'lost the rm path rule'],
+];
+
 test('every reviewer spawn prompt carries the containment clauses on its own line', () => {
   const heads: Record<string, string> = {
-    review: 'prompt: "Review the changes in <PROJECT_ROOT> since <reviewBase>',
+    review: REVIEW_HEAD,
     'review-pr': 'prompt: "Review git diff',
   };
   // A PR's worktree has no node_modules, so its legs take them from <ROOT>.
@@ -158,9 +181,7 @@ test('every reviewer spawn prompt carries the containment clauses on its own lin
     // renamed heading, and a prose decoy defeating a file-wide or mid-line
     // match. Residual: a verbatim line-start counterfeit inside Phase 3 passes.
     const head = heads[skill] ?? '';
-    const prompts = phase(skillText('review-cycle', skill), 3, skill).filter(
-      (line) => /^[ \t\v\f\r]*prompt: "/.test(line) && line.includes(head),
-    );
+    const prompts = reviewerPrompts(skillText('review-cycle', skill), skill, head);
     expect
       .soft(
         prompts.length,
@@ -169,51 +190,49 @@ test('every reviewer spawn prompt carries the containment clauses on its own lin
       .toBe(1);
     if (prompts.length !== 1) continue;
     expectAnchors(prompts[0] ?? '', skill, [
-      [PRIVATE_DIR_ANCHOR, 'the reviewer prompt lost mktemp -d'],
-      ['never a shared scratchpad', 'the reviewer prompt lost the scratchpad ban'],
-      [
-        'never reshape a command to slip past a guard',
-        'the reviewer prompt lost the never-evade clause',
-      ],
-      [NAME_DIR_ANCHOR, 'the reviewer prompt lost the name-directory clause'],
-      [WRITE_NOWHERE_ANCHOR, 'the reviewer prompt lost the write-nowhere clause'],
+      ...CLAUSES.map(([a, why]): Anchor => [a, `the reviewer prompt ${why}`]),
       [copies[skill] ?? '', 'the reviewer prompt lost the copy command'],
-      [NO_SYMLINK_ANCHOR, 'the reviewer prompt lost the symlink ban'],
-      [NO_INSTALL_ANCHOR, 'the reviewer prompt lost the install ban'],
-      [BY_PATH_ANCHOR, 'the reviewer prompt lost the tools-by-path rule'],
-      [WRAPPER_ANCHOR, 'the reviewer prompt lost the failing-wrapper rule'],
-      [SCRIPT_DIR_ANCHOR, 'the reviewer prompt lost the script directory rule'],
-      [RM_PATH_ANCHOR, 'the reviewer prompt lost the rm path rule'],
     ]);
   }
 });
 
-// Phase 7's report-only containment sentence is a separate site with its own
-// drift history — a reverted copy left the file-wide form green, and a
-// verbatim sentence relocated to unrelated prose survived a bare count guard.
-// Binding to the paragraph marker line forces a decoy to counterfeit the
-// whole paragraph header, and the marker is required exactly once.
-test("the review skill's Phase 7 containment sentence stands on its own", () => {
+// Phase 7 points at Phase 3's containment text instead of keeping a copy that
+// drifted before. The bounds must each occur once in the reviewer prompt, and
+// every clause must sit between them, so the auditor's copy loses none and
+// takes no leg-only text.
+test("the review skill's Phase 7 auditor carries Phase 3's containment text whole", () => {
+  const text = readFileSync(REVIEW_SKILL, 'utf8');
   const line = markedLine(
-    phase(readFileSync(REVIEW_SKILL, 'utf8'), 7, 'review'),
+    phase(text, 7, 'review'),
     'The report-only spawn carries the containment sentence',
     'review: Phase 7 containment paragraph expected exactly once in Phase 7',
   );
   if (line === undefined) return;
+  const from = 'Do not edit, stage, or commit anything in <PROJECT_ROOT>';
+  const to = 'outlives both you and the directory.';
   expectAnchors(line, 'review', [
-    ['work only on a copy in a private', 'Phase 7 sentence lost its private-workdir clause'],
-    ['never a shared scratchpad', 'Phase 7 sentence lost the scratchpad ban'],
-    ['reshape a command', 'Phase 7 sentence lost the never-evade clause'],
-    [NAME_DIR_ANCHOR, 'Phase 7 sentence lost the name-directory clause'],
-    [WRITE_NOWHERE_ANCHOR, 'Phase 7 sentence lost the write-nowhere clause'],
-    [COPY_ANCHOR, 'Phase 7 sentence lost the copy command'],
-    [NO_SYMLINK_ANCHOR, 'Phase 7 sentence lost the symlink ban'],
-    [NO_INSTALL_ANCHOR, 'Phase 7 sentence lost the install ban'],
-    [BY_PATH_ANCHOR, 'Phase 7 sentence lost the tools-by-path rule'],
-    [WRAPPER_ANCHOR, 'Phase 7 sentence lost the failing-wrapper rule'],
-    [SCRIPT_DIR_ANCHOR, 'Phase 7 sentence lost the script directory rule'],
-    [RM_PATH_ANCHOR, 'Phase 7 sentence lost the rm path rule'],
+    ["Phase 3's spawn pattern's text, verbatim and whole", 'Phase 7 lost its pointer'],
+    [`from "${from}" through "${to}"`, 'Phase 7 pointer lost its bounds'],
   ]);
+  const [prompt = ''] = reviewerPrompts(text, 'review', REVIEW_HEAD);
+  expect(prompt.split(from).length, 'the pointer start must occur once in the prompt').toBe(2);
+  expect(prompt.split(to).length, 'the pointer end must occur once in the prompt').toBe(2);
+  const start = prompt.indexOf(from);
+  const end = prompt.indexOf(to);
+  expect(end, 'the pointer end must follow its start').toBeGreaterThan(start);
+  const sentence = prompt.slice(start, end + to.length);
+  expectAnchors(sentence, 'review', [
+    ...CLAUSES.map(([a, why]): Anchor => [a, `the text Phase 7 carries ${why}`]),
+    [COPY_ANCHOR, 'the text Phase 7 carries lost the copy command'],
+    ['delete it when you finish', 'the text Phase 7 carries lost the cleanup clause'],
+    [
+      'End every process you started before you report',
+      'the text Phase 7 carries lost the end-process rule',
+    ],
+  ]);
+  expect(sentence, 'the text Phase 7 carries took the leg-only question').not.toContain(
+    'Settle this first',
+  );
 });
 
 test('review-pr says it takes no snapshot around its legs', () => {
