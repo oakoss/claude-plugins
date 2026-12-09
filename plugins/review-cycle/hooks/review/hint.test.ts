@@ -64,22 +64,27 @@ describe("the prompt hint line's tail", () => {
     expect(reads()).toBeGreaterThan(first);
   });
 
-  test('a read git failed is tried again at the next turn end', async ($, on) => {
-    fakeStore(on);
-    let failing = true;
-    const w = fakeWorld(on, {
-      git: (a) => (failing && a === 'git write-tree' ? { exitCode: 128, stderr: 'locked' } : null),
+  for (const [read, fails] of [
+    ['a snapshot', (a: string) => a === 'git write-tree'],
+    ['a coverage diff', (a: string) => a.startsWith('git diff-tree')],
+  ] as const) {
+    test(`a read of ${read} git failed is tried again at the next turn end`, async ($, on) => {
+      fakeStore(on);
+      let failing = true;
+      const w = fakeWorld(on, {
+        git: (a) => (failing && fails(a) ? { exitCode: 128, stderr: 'locked' } : null),
+      });
+      const tail = hintLine(on);
+      await startSession($);
+      await endTurn($);
+      expect(await tail($)).toBeUndefined();
+      failing = false;
+      const before = w.calls.length;
+      await endTurn($);
+      expect(w.calls.length).toBeGreaterThan(before);
+      expect(await tail($)).toBe('review-cycle: 1 file unreviewed');
     });
-    const tail = hintLine(on);
-    await startSession($);
-    await endTurn($);
-    expect(await tail($)).toBeUndefined();
-    failing = false;
-    const before = w.calls.length;
-    await endTurn($);
-    expect(w.calls.length).toBeGreaterThan(before);
-    expect(await tail($)).toBe('review-cycle: 1 file unreviewed');
-  });
+  }
 
   test('shows nothing while a reviewer runs', async ($, on) => {
     fakeStore(on);
