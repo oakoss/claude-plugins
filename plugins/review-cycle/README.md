@@ -50,7 +50,7 @@ git commit ── the gate checks: every path reviewed?
 
 One-time setup helper. Run after installing the plugin to:
 
-- Check for the optional Codex CLI, verify `multi_agent = true` in `~/.codex/config.toml`, and report stored-login state (advisory — auth doesn't gate the leg)
+- Check for the optional Codex CLI and report stored-login state (advisory — auth doesn't gate the leg)
 - Check that `git` is present and that the gate loaded (see [Requirements](#requirements))
 - Optionally append the fix-vs-defer and evidence policies to your global or project `CLAUDE.md`; comment rules are your project's own, and the `comment-check` plugin flags comment slop as files are written
 
@@ -195,22 +195,13 @@ That makes the plugin usable where Codex isn't — CI, a teammate who hasn't ins
 
    Only the Codex CLI binary is used; the Codex Claude plugin is not a dependency.
 
-2. **Multi-agent enabled** in `~/.codex/config.toml`:
-
-   ```toml
-   [features]
-   multi_agent = true
-   ```
-
-   This lets Codex spawn parallel review agents internally during a single `codex review` call, replacing the need for multiple sequential Codex invocations.
-
 The one status the cycle treats as an error is a leg that passes the preflight probe and then dies mid-review: a regression, reported as `failed` rather than folded into the routine skips.
 
 ### Review depth follows the tier
 
 The `mcp__review-cycle__tier` tool reads the tier for both skills: with no input, the paths no reviewer has seen since the branch left the default branch; with `base`, everything since its merge base with HEAD; with `dir`, another checkout, as `review-pr` does for its worktree. It answers `tier`, a `reason` naming what decided it, and `lines`, the changed lines that size the cleanup. A diff is light when every changed path is prose, or when its changed lines of code are 25 or fewer; a release note's lines do not count toward that. Markdown a tool loads as instructions counts as code: `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `copilot-instructions.md`, anything under `.claude/`, `.agents/`, `.cursor/`, `.windsurf/`, `.clinerules/`, `.github/instructions/` or `.github/prompts/`, markdown in a directory holding a `SKILL.md`, and anything in a plugin but its README, legal files and `tests/`. Plugin and skill directories are read from both sides of the diff, so deleting a plugin still counts its agents as code. A legal file is one named `LICENSE`, `NOTICE`, `COPYING` or `CHANGELOG` in capitals, with no extension or a prose one; `license-check.ts` is code. Build inputs named like notes (`CMakeLists.txt`, `requirements*.txt`, `constraints*.txt`) are code. Images and fonts are inert, any other binary file makes the diff full, and so does a submodule bump, whose two changed lines say nothing of what it pulls in. Lockfiles (`pnpm-lock.yaml`, `Cargo.lock`, `go.sum` and the like) and files `.gitattributes` marks `linguist-generated` stay out of the count but are still reviewed; mark a lockfile `-linguist-generated` to count it. It reads `.gitattributes` from the reviewed tree with `git check-attr --source`, which needs git 2.40; an older git counts every file, and the reason says so. When it cannot read the diff, or the scope is empty, it answers `tier: null`, and the skills run a full review; they may raise light to full, never lower full to light. Each kept cycle records the tier with its reason.
 
-A two-line `.gitignore` fix doesn't need the same depth as a 500-line refactor. Light-tier diffs ask Codex for `low` reasoning effort when that would actually be lower than your configured value — if you already run at `low`, `minimal`, or `none`, nothing is overridden. Full-tier diffs pass no override at all and inherit whatever your `~/.codex/config.toml` sets. With `multi_agent = true` the effort applies to Codex's internal review agents too, so the reduction compounds.
+A two-line `.gitignore` fix doesn't need the same depth as a 500-line refactor. Light-tier diffs ask Codex for `low` reasoning effort when that would actually be lower than your configured value — if you already run at `low`, `minimal`, or `none`, nothing is overridden. Full-tier diffs pass no override at all and inherit whatever your `~/.codex/config.toml` sets.
 
 The tier adjustment only ever goes down. If you configured `medium` globally, a large diff won't be silently upgraded to `high` — your config is the ceiling. The one thing that outranks both the tier and the config is you, per invocation: say `effort medium` (or any of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) in the arguments to `/review-cycle:review` or `/review-cycle:review-pr` and the Codex leg runs at exactly that effort, raising included — a small diff to a gate condition is light on line count and exactly where deeper reasoning pays. The summary reports which applied (`participated (effort: low)` vs `(effort: inherited)` vs `(effort: medium (explicit))`).
 
@@ -334,7 +325,7 @@ The agent tried to push past your stop-before setting, and should now be asking 
 A hook that rewrites files (a formatter) changes what the review saw, so the push refuses it as edited after the last review. Run the formatter before the review — the cycle's canonicalize phase does this when it can find the project's commands — or scope the hook to staged files.
 
 **Codex is missing or not authenticated.**
-A missing CLI is not an error — the cycle skips that leg, runs Claude-only, and names the skip in its summary. To add the leg back: `npm install -g @openai/codex`, then `codex login`, and verify `multi_agent = true` in `~/.codex/config.toml`.
+A missing CLI is not an error — the cycle skips that leg, runs Claude-only, and names the skip in its summary. To add the leg back: `npm install -g @openai/codex`, then `codex login`.
 
 Missing auth reads differently: the CLI is present, so the leg runs and then fails: measured on codex-cli 0.159.2 with no credentials and no terminal, `codex review` retried and exited 1 after about 15 seconds with `401 Unauthorized`, and did not wait for a login. The summary reports the auth state the preflight observed — `stored session (not exercised)`, `no stored session`, or `unknown (probe unsupported)` — and suggests `codex login` only for `no stored session`. `unknown` means the probe itself didn't run, not that your credentials are wrong. Exit 0 from the probe only means `auth.json` exists and parses; it reports the same for a session whose refresh token has been revoked. A `failed` leg with a stored session means something broke mid-review — a revoked session, or a rate limit.
 
