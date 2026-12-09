@@ -258,6 +258,13 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('granted by "merge 446"');
     expect(await mergeRan($)).toBe(true);
   });
+  test("a bare yes grants this repository's pull request by number after a question giving its full name", async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Merge o/r#446?');
+    await say($, 'yes');
+    expect(await actOn($, { ...MERGE_446, quote: 'yes' })).toContain('granted by "yes"');
+    expect(await mergeRan($)).toBe(true);
+  });
   test('the same quote and step grants once, and not again once it ran', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 446');
