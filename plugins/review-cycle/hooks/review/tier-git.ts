@@ -1,17 +1,21 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
 import { nulList, reviewablePaths, type Git } from '../base/git';
-import { tierOf, type Change, type Facts, type Verdict } from './tier';
+import { legsOf, type LegPick } from './reviewers';
+import { changeKind, pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
+
+export type TierRead = Verdict & Readonly<{ legs: readonly LegPick[] }>;
 
 // The tier of the reviewable changes from `from` to the tree `to`, limited to
-// `paths` when given. null for no change. Throws naming the git step that failed.
+// `paths` when given, and the legs it spawns. null for no change. Throws
+// naming the git step that failed.
 export async function readTier(
   git: Git,
   root: string,
   from: string,
   to: string,
   paths?: readonly string[],
-): Promise<Verdict | null> {
+): Promise<TierRead | null> {
   const scope = paths ?? (await reviewablePaths(git, root, from, to));
   if (scope === null) throw new Error('listing the changed paths failed');
   if (scope.length === 0) return null;
@@ -19,7 +23,7 @@ export async function readTier(
   if (changes.length === 0) {
     throw new Error(`git counted no lines in ${scope.length} changed paths`);
   }
-  const touched = changes.flatMap((c) => (c.from === undefined ? [c.path] : [c.from, c.path]));
+  const touched = changes.flatMap((c) => pathsOf(c));
   // A deleted or moved plugin or skill keeps its markers only in `from`.
   const before = await layoutOf(git, root, from, touched);
   const after = await layoutOf(git, root, to, touched);
@@ -39,7 +43,9 @@ export async function readTier(
   const facts: Facts = { layouts: [before, after], ...attrs, submodules: parseSubmodules(raw) };
   const v = tierOf(changes, facts);
   if (v === null) return null;
-  return attrs.unread === null ? v : { ...v, reason: `${v.reason}; ${attrs.unread}` };
+  const code = changes.filter((c) => changeKind(c, facts) === 'code').flatMap((c) => pathsOf(c));
+  const reason = attrs.unread === null ? v.reason : `${v.reason}; ${attrs.unread}`;
+  return { ...v, reason, legs: legsOf(code) };
 }
 
 const whyOf = (r: { exitCode: number; stderr: string }): string => {

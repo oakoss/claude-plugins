@@ -99,24 +99,27 @@ export const isProse = (path: string, facts: Layout): boolean => kindOf(path, fa
 const uncounted = (path: string, facts: Facts): boolean =>
   facts.generated.has(path) || (LOCKFILES.has(base(path)) && !facts.kept.has(path));
 
-const pathsOf = (c: Change): string[] => (c.from === undefined ? [c.path] : [c.from, c.path]);
+export const pathsOf = (c: Change): string[] =>
+  c.from === undefined ? [c.path] : [c.from, c.path];
+
+// A rename is as heavy as the heavier of its two paths, under either tree.
+export function changeKind(c: Change, facts: Facts): Kind {
+  let heaviest: Kind = 'media';
+  for (const p of pathsOf(c)) {
+    for (const layout of facts.layouts) {
+      const k = kindOf(p, layout);
+      if (WEIGHT[k] > WEIGHT[heaviest]) heaviest = k;
+    }
+  }
+  return heaviest;
+}
 
 // null for an empty diff. Prose lines stay out of the tier's count but in
 // `lines`, which sizes the cleanup.
 export function tierOf(changes: readonly Change[], facts: Facts): Verdict | null {
   if (changes.length === 0) return null;
   const paths = changes.flatMap((c) => pathsOf(c));
-  // A rename is as heavy as the heavier of its two paths, under either tree.
-  const kind = (c: Change): Kind => {
-    let heaviest: Kind = 'media';
-    for (const p of pathsOf(c)) {
-      for (const layout of facts.layouts) {
-        const k = kindOf(p, layout);
-        if (WEIGHT[k] > WEIGHT[heaviest]) heaviest = k;
-      }
-    }
-    return heaviest;
-  };
+  const kind = (c: Change): Kind => changeKind(c, facts);
   const isCode = (c: Change) => kind(c) === 'code';
   let lines = 0;
   let codeLines = 0;

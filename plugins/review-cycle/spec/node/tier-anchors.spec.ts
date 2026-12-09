@@ -10,7 +10,10 @@ test('the review cycle takes its tier from the tool, and only raises it', () => 
   const text = skillText('review-cycle', 'review');
   const one = phase(text, 1, 'Preflight').join('\n');
   expect(one).toContain('**Take the tier from the `mcp__review-cycle__tier` tool**');
-  expect(one).toContain('A `tier` of null, or no tool, means **full**.');
+  expect(one).toContain('Record its `tier`, `reason`, `lines` and `legs`.');
+  expect(one).toContain(
+    'A `tier` of null, or no tool, means **full** with every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`.',
+  );
   expect(one).toContain('never lower full to light.');
   expect(one).not.toContain('~25 changed lines');
   expect(text).toContain('review `git diff <ref>...HEAD`, not the uncovered paths.');
@@ -19,6 +22,34 @@ test('the review cycle takes its tier from the tool, and only raises it', () => 
   );
   expect(text).toContain('- **A full review** — `full review`, `review it fully` → the full tier');
   expect(text).toContain("Tier: light | full (<the tool's reason, or why you raised it>)");
+});
+
+test('the review cycle spawns the legs the tool names, adding but never dropping one', () => {
+  const text = skillText('review-cycle', 'review');
+  const three = phase(text, 3, 'Fan-out').join('\n');
+  expect(three).toContain("spawn each leg the tier tool's `legs` names");
+  expect(three).toContain(
+    'You may add a leg the tool left out, saying why; never drop one it named.',
+  );
+  expect(three).not.toContain('if diff touches error-handling code');
+  expect(phase(text, 7, 'Post-loop').join('\n')).toContain(
+    "on the full tier, raised or not, when Phase 1's `legs` named it",
+  );
+  expect(phase(text, 1, 'Preflight').join('\n')).toContain(
+    "`legs` are the full tier's whatever the tier read, so a review you raise spawns them as they stand.",
+  );
+});
+
+test('review-pr spawns the legs the tool names on the full tier', () => {
+  const text = skillText('review-cycle', 'review-pr');
+  expect(text).toContain("Full tier spawns each leg the tier tool's `legs` names");
+  expect(text).toContain(
+    "Its `legs` are the full tier's whatever the tier read, so a review you raise spawns them as they stand.",
+  );
+  expect(text).toContain(
+    'never drop one. A `tier` of null, or no tool, spawns every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`.',
+  );
+  expect(text).not.toContain('if the diff touches error-handling code');
 });
 
 test('review-pr takes its tier from the tool on the pull request worktree', () => {

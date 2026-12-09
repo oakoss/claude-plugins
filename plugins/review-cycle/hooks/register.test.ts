@@ -33,10 +33,48 @@ const tier = async ($: any, input: object = {}) =>
 describe('the tier tool', () => {
   test('reads the paths no reviewer saw, light at 25 changed lines of code', async ($, on) => {
     fakeWorld(on, { git: counted(20, 5) });
-    expect(await tier($)).toEqual({
+    expect(await tier($)).toMatchObject({
       tier: 'light',
       reason: '25 changed lines of code',
       lines: 25,
+    });
+  });
+  test('names the legs a full review spawns, each with its reason', async ($, on) => {
+    fakeWorld(on, { git: counted(20, 6) });
+    const t = await tier($);
+    expect(t.legs.map((p: { leg: string }) => p.leg)).toEqual([
+      'code-reviewer',
+      'pr-test-analyzer',
+      'silent-failure-hunter',
+      'type-design-analyzer',
+      'maintainability-auditor',
+    ]);
+  });
+  const EVERY_LEG = [
+    'code-reviewer',
+    'pr-test-analyzer',
+    'silent-failure-hunter',
+    'type-design-analyzer',
+    'maintainability-auditor',
+  ].map((leg) => ({ leg, reason: 'no tier read' }));
+  test('a failed read names every leg, for the full review it means', async ($, on) => {
+    fakeWorld(on, { fail: (a) => a.includes('--numstat') });
+    const t = await tier($);
+    expect(t.tier).toBe(null);
+    expect(t.legs).toEqual(EVERY_LEG);
+  });
+  test('nothing in scope names every leg', async ($, on) => {
+    fakeWorld(on, { git: (a) => (a.includes('--name-only') ? { stdout: '' } : null) });
+    const t = await tier($);
+    expect(t).toEqual({ tier: null, empty: 'nothing changed in scope', legs: EVERY_LEG });
+  });
+  test('input that is not a string names every leg', async ($, on) => {
+    fakeWorld(on, {});
+    const t = await tier($, { base: 1 });
+    expect(t).toEqual({
+      tier: null,
+      error: 'base and dir are strings when given',
+      legs: EVERY_LEG,
     });
   });
   test('is full one line past the limit', async ($, on) => {

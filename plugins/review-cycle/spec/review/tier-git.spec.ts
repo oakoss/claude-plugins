@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { Git } from '../../hooks/base/git';
+import { ALL_LEGS } from '../../hooks/review/reviewers';
 import {
   parseAttrs,
   parseLayout,
@@ -106,6 +107,42 @@ describe('readTier', () => {
     const paths = ['plugins/p/.claude-plugin/plugin.json', 'plugins/p/agents/a.md'];
     const v = await readTier(git, '/r', 'before', 'after', paths);
     expect(v?.tier).toBe('full');
+  });
+
+  test('a full review of source names every leg', async () => {
+    const git = gitOf([
+      [/--numstat/, { stdout: z('20\t10\tsrc/a.ts', '3\t0\tREADME.md') }],
+      NO_ATTRS,
+    ]);
+    const v = await readTier(git, '/r', 'a', 'b', ['src/a.ts', 'README.md']);
+    expect(v?.legs.map((p) => p.leg)).toEqual([...ALL_LEGS]);
+    expect(v?.legs[1]?.reason).toBe('code changed: src/a.ts');
+  });
+
+  test('a light read names the full tier legs, for a review raised to full', async () => {
+    const git = gitOf([[/--numstat/, { stdout: z('5\t5\tsrc/auth.ts') }], NO_ATTRS]);
+    const v = await readTier(git, '/r', 'a', 'b', ['src/auth.ts']);
+    expect(v?.tier).toBe('light');
+    expect(v?.legs.map((p) => p.leg)).toEqual([...ALL_LEGS]);
+  });
+
+  test('a rename from code to markdown still counts its old path', async () => {
+    const git = gitOf([
+      [/--numstat/, { stdout: z('20\t20\t', 'src/a.ts', 'notes/a.md') }],
+      NO_ATTRS,
+    ]);
+    const v = await readTier(git, '/r', 'a', 'b', ['notes/a.md']);
+    expect(v?.legs.map((p) => p.leg)).toEqual([...ALL_LEGS]);
+  });
+
+  test('instruction markdown and prose name code-reviewer alone', async () => {
+    const git = gitOf([
+      [/--numstat/, { stdout: z('40\t0\tAGENTS.md', '3\t0\tLICENSE') }],
+      NO_ATTRS,
+    ]);
+    const v = await readTier(git, '/r', 'a', 'b', ['AGENTS.md', 'LICENSE']);
+    expect(v?.tier).toBe('full');
+    expect(v?.legs).toEqual([{ leg: 'code-reviewer', reason: 'always' }]);
   });
 
   test('a submodule bump reads full', async () => {

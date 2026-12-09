@@ -16,7 +16,9 @@ test('a fix to imported code names its importers, and the next iteration measure
   expect(six).toContain(
     'Find those importers with one search for the end of the module path, whatever prefix importers write before it (`./shell`, `../hooks/shell`, an alias), such as `/shell["\']` for `shell.ts`: a multi-line import puts only its last line next to the path. Name them in the summary draft.',
   );
-  expect(six).toContain('`code-reviewer` always among them when importers were named;');
+  expect(six).toContain(
+    'plus `code-reviewer`, and on the full tier the other legs the tier tool names for the fixes, called again with no input so it reads only the paths the fixes changed',
+  );
   expect(phase(text, 3, 'Fan-out').join('\n')).toContain(
     'From iteration 2, when Phase 6 named importers outside the diff, ask instead which of those callers behave differently, measured old against new on their existing inputs.',
   );
