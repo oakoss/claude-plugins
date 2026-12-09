@@ -41,8 +41,6 @@ export async function repoAt(git: Git, dir: string | null, cwd?: string): Promis
   throw new Error(`git rev-parse failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
 }
 
-// HEAD's commit, or EMPTY_TREE on an unborn branch or when HEAD names a
-// missing object; a throw when git failed.
 // The branch checked out, or null on a detached HEAD; a throw when git failed.
 export async function currentBranchOf(git: Git, root: string): Promise<string | null> {
   const r = await git(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root });
@@ -51,6 +49,8 @@ export async function currentBranchOf(git: Git, root: string): Promise<string | 
   throw new Error(`git symbolic-ref HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
 }
 
+// HEAD's commit, or EMPTY_TREE on an unborn branch or when HEAD names a
+// missing object; a throw when git failed.
 export async function headOf(git: Git, root: string): Promise<string> {
   const r = await git(['git', 'rev-parse', '--verify', '-q', 'HEAD^{commit}'], { cwd: root });
   if (r.exitCode === 0) {
