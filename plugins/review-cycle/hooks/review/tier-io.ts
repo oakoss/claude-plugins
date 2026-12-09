@@ -3,9 +3,9 @@ import type { MatchedHook } from 'claude-code';
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { messageOf, repoAt, reviewBaseRead, worktreeTree, type Git } from '../base/git';
 import { coverageOf } from './coverage-git';
+import { everyLeg, type LegPick } from './reviewers';
 import { reviewState } from './state';
-import type { Verdict } from './tier';
-import { readTier } from './tier-git';
+import { readTier, type TierRead } from './tier-git';
 import { type Review, uncoveredOf } from './witness';
 
 type TierHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__tier' }>;
@@ -15,7 +15,7 @@ export async function registerTier($: $): Promise<void> {
     await $.tool.register({
       name: 'tier',
       description:
-        "A review's tier, `light` or `full`, with the reason and `lines`, the changed lines that size the cleanup. With no input it reads what the review cycle scopes to: the paths no reviewer has seen, since where the branch left the default branch. `base` reads everything changed since its merge base with HEAD instead, and `dir` reads another checkout, such as a pull request's worktree. Light means every changed path is prose, or 25 or fewer changed lines of code; instruction markdown (SKILL.md, AGENTS.md, CLAUDE.md, GEMINI.md, .claude/, .agents/, .cursor/, markdown beside a SKILL.md, a plugin's files but its README, legal files and tests) is code, images and fonts are inert, any other binary is full, lockfiles and linguist-generated files are not counted. `tier: null` with `error` when it could not read the diff, or with `empty` when nothing changed: run a full review for either. Read-only.",
+        "A review's tier, `light` or `full`, with the reason and `lines`, the changed lines that size the cleanup. With no input it reads what the review cycle scopes to: the paths no reviewer has seen, since where the branch left the default branch. `base` reads everything changed since its merge base with HEAD instead, and `dir` reads another checkout, such as a pull request's worktree. Light means every changed path is prose, or 25 or fewer changed lines of code; instruction markdown (SKILL.md, AGENTS.md, CLAUDE.md, GEMINI.md, .claude/, .agents/, .cursor/, markdown beside a SKILL.md, a plugin's files but its README, legal files and tests) is code, images and fonts are inert, any other binary is full, lockfiles and linguist-generated files are not counted. `legs` lists the reviewer agents a full review spawns, each with its reason, whatever the tier read, so a review raised to full reads them as they stand: code-reviewer always; when any path counted as code changed but markdown (config, data and scripts included, both sides of a rename), also pr-test-analyzer, silent-failure-hunter, type-design-analyzer and maintainability-auditor. A light review spawns code-reviewer alone. `tier: null` with `error` when it could not read the diff, or with `empty` when nothing changed, lists every leg: run a full review for either. Read-only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -45,21 +45,27 @@ export async function onTier(
     (base !== undefined && typeof base !== 'string') ||
     (dir !== undefined && typeof dir !== 'string')
   ) {
-    return answer({ tier: null, error: 'base and dir are strings when given' });
+    return answer(noTier({ error: 'base and dir are strings when given' }));
   }
   try {
     const git = gitOf($);
     const repo = dir === undefined ? await ensureRoot($) : await repoAt(git, dir);
     if (repo === null || repo === 'none')
-      return answer({ tier: null, error: 'not in a git repository' });
+      return answer(noTier({ error: 'not in a git repository' }));
     const reviews = dir === undefined && base === undefined ? reviewState.reviews : null;
     return answer(await tierAt(git, repo.top, base, reviews));
   } catch (error) {
-    return answer({ tier: null, error: messageOf(error) });
+    return answer(noTier({ error: messageOf(error) }));
   }
 }
 
-export type TierAnswer = Verdict | { tier: null; error: string } | { tier: null; empty: string };
+// A null tier is a full review, so it carries every leg for the skill to read.
+type Why = Readonly<{ error: string; empty?: never }> | Readonly<{ empty: string; error?: never }>;
+type NoTier = Readonly<{ tier: null; legs: readonly LegPick[] }> & Why;
+
+export type TierAnswer = TierRead | NoTier;
+
+const noTier = (why: Why): NoTier => ({ ...why, tier: null, legs: everyLeg('no tier read') });
 
 const answer = (body: TierAnswer) => ({ result: JSON.stringify(body) });
 
@@ -80,7 +86,7 @@ export async function tierAt(
     paths = uncoveredOf(c.rows).map((r) => r.path);
   }
   return (
-    (await readTier(git, top, from, to, paths)) ?? { tier: null, empty: 'nothing changed in scope' }
+    (await readTier(git, top, from, to, paths)) ?? noTier({ empty: 'nothing changed in scope' })
   );
 }
 

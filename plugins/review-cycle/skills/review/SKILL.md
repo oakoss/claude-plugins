@@ -83,10 +83,10 @@ git diff --shortstat <reviewBase> <worktreeTree> -- <uncovered paths>
 
 Hand reviewers those paths; the brief says the branch's other changes match what earlier reviewers saw. Tell the user any `reviewBaseNote`. With a base, reviewers diff from `git merge-base <ref> HEAD`, not `<reviewBase>`. Without the tool the gate is not loaded: scope to the branch since the default branch, and say so prominently in the summary.
 
-**Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason` and `lines`. A `tier` of null, or no tool, means **full**. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light.
+**Take the tier from the `mcp__review-cycle__tier` tool**: with no input for the uncovered paths, or with `base: "<ref>"` when a base was given. Record its `tier`, `reason`, `lines` and `legs`. A `tier` of null, or no tool, means **full** with every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`. You may raise light to full, when the user asked for a full review or the change touches security or data handling; never lower full to light. `legs` are the full tier's whatever the tier read, so a review you raise spawns them as they stand.
 
 - **light** — Reduced: fan-out is `code-reviewer` plus Codex when available (and spec conformance in iteration 1), default iteration ceiling 2 (an explicit user `max` still wins), and the Codex leg may run at reduced reasoning effort (Phase 3 checks the configured value first).
-- **full** — Full conditional fan-out, default ceiling 3, Codex at the user's configured effort.
+- **full** — Fan-out of the legs the tool names, default ceiling 3, Codex at the user's configured effort.
 
 Cleanup mode (Phase 7) is decided by the tool's `lines` alone: huge prose is where the cleanup agent pays for itself.
 
@@ -166,12 +166,7 @@ In a single conversation turn, invoke ALL of the following:
 
    Run the `command` it returns as given, with `Bash` and `run_in_background: true`, and record the `effort` it returns (`low`, `inherited`, or `<level> (explicit)`) in the summary draft at the spawn. When the tool is missing, or answers that there is no scratch directory, skip the leg and record it as `skipped (codex_command unavailable)` or `skipped (no scratch directory)`. Codex still reads the repo's `AGENTS.md`. Save the shell ID; you read its output when notified.
 
-2. **Bundled review subagents (parallel)** — spawn each applicable agent via the `Agent` tool, which runs it in the background, in the same single message as the codex invocation. Dispatch by the tier decided in Phase 1 — on the **light** tier, spawn `review-cycle:code-reviewer`, plus spec conformance in iteration 1 (below), and nothing else. On the **full** tier, conditional dispatch:
-
-   - `review-cycle:code-reviewer` — always
-   - `review-cycle:pr-test-analyzer` — if the diff changes source code at all, test paths touched or not: a source change that ships **no** corresponding test is precisely the case to flag.
-   - `review-cycle:silent-failure-hunter` — if diff touches error-handling code (try/catch, `Result<`, `.catch(`, error returns)
-   - `review-cycle:type-design-analyzer` — if diff adds or modifies type declarations (interfaces, structs, classes, type aliases), OR introduces type-boundary smells anywhere (`any`, an un-narrowed `unknown`, `as` casts, non-null `!`, or newly optional fields/params)
+2. **Bundled review subagents (parallel)** — spawn each applicable agent via the `Agent` tool, which runs it in the background, in the same single message as the codex invocation. Dispatch by the tier decided in Phase 1 — on the **light** tier, spawn `review-cycle:code-reviewer`, plus spec conformance in iteration 1 (below), and nothing else. On the **full** tier, spawn each leg the tier tool's `legs` names (as `review-cycle:<leg>`), but `maintainability-auditor`, and name each with its reason in the summary draft. You may add a leg the tool left out, saying why; never drop one it named.
 
    - `review-cycle:spec-conformance-analyzer` — **iteration 1 only, on either tier**, when a spec source is discoverable: the diff's commits reference an issue/task ID, a spec or PRD file matches the branch/feature, or the user passed a spec path. Name a source in its prompt only when the user named one or the commits under review reference it: the agent treats a source it is handed as current, so let it find and label any other source itself. Reviewing the working tree on a branch with commits, its prompt lists them with their trailers (`git log <default branch>..HEAD`) as reviewed work, not to be judged again. With no spec source, skip it and note "no spec source found" in the summary.
 
@@ -276,7 +271,7 @@ Then decide. The loop converges on an iteration that applies **no** fixes: every
 
 - NO inline fixes applied and none held at the ceiling (everything clean or correctly deferred) → exit loop, converged.
 - Fixes applied AND iteration count < ceiling → GOTO Phase 3, scoped by what the fixes were:
-  - at least one **substantive** fix → re-run Codex (when its leg is eligible) plus the subagents whose domain the substantive fixes touched, `code-reviewer` always among them when importers were named; a spec defect fix's domain is spec conformance, scoped to the requirement it addressed. A Codex leg that failed gets exactly one retry across the whole cycle. Report the union across iterations, and let any failure stick: `failed (iteration 1: <error>; recovered iteration 3)`, not a bare `participated`.
+  - at least one **substantive** fix → re-run Codex (when its leg is eligible) plus `code-reviewer`, and on the full tier the other legs the tier tool names for the fixes, called again with no input so it reads only the paths the fixes changed, or every leg without the tool, `maintainability-auditor` left to Phase 7; a spec defect fix's domain is spec conformance, scoped to the requirement it addressed. A Codex leg that failed gets exactly one retry across the whole cycle. Report the union across iterations, and let any failure stick: `failed (iteration 1: <error>; recovered iteration 3)`, not a bare `participated`.
   - only **mechanical** and **verified message** fixes → a confirmation pass: `review-cycle:code-reviewer` alone, scoped to the fixes' delta, asked whether the fixes are correct and the change is ready to commit, reporting only findings at its threshold; this is what lets the fixed content count as seen. When a fix carries a claim local verification could not reach (the valve), add the Codex leg, its command from `mcp__review-cycle__codex_command` with `pass: "confirmation"`, which runs it at the explicit effort when one was given and otherwise lowers it as the light tier does. Grade its findings by Phase 4's labels before any fix is applied: a `static-analysis-only` pass contributes questions, not fixes. Name the claim in the summary if no leg could settle it.
 - Findings held at the ceiling (Phase 5) → exit loop **held**. Their iteration covers every path; Phase 10 says what to do with them.
 
@@ -284,7 +279,7 @@ Then decide. The loop converges on an iteration that applies **no** fixes: every
 
 Run the maintainability auditor **once** here, against the final post-fix state, together with cleanup. Spawn both in a single turn when no changed path is runtime markdown (Phase 1's split), since cleanup's comment and prose edits don't change a structural verdict. When one is, a cleanup rewording would change what the auditor is reading, so cleanup (inline or spawned) runs only after its report lands:
 
-1. **`review-cycle:maintainability-auditor`** — if the diff includes non-trivial source-code changes (new or substantially reworked functions, modules, types, or logic). Skip it when the diff is only docs, config, version bumps, or a handful of trivial lines — its ambitious suggestions are noise on small changes.
+1. **`review-cycle:maintainability-auditor`** — on the full tier, raised or not, when Phase 1's `legs` named it: its ambitious suggestions are noise on the light tier's small changes and on markdown alone.
 
 2. **Cleanup** — comment policy + de-slopify (below).
 

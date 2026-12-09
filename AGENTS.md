@@ -95,6 +95,8 @@ Hooks here are hooks modules: TypeScript that Claude Code runs itself, named in 
 
 review-cycle's gate catches a well-meaning agent publishing unreviewed work or pushing too early in an ordinary command; it is not a sandbox (its README, "What it guards against"). A finding that needs a deliberately obscure command to get past a guard, such as an obscure shell construct or an environment trick, is out of scope: rebut it as such rather than harden against it. A gap an ordinary command falls into is still a bug.
 
+A check that recognizes free text (a shell command, a pattern in changed code) takes a coarse rule that errs toward the safe answer; it never grows a parser to close the cases reviews find, because every review finds another form. Measured twice: the settings-write guard (CPL-556) drew new misses each of its two rounds until cut to its core rule, and the diff-content leg picker (CPL-568) drew about twenty in one round before it was cut to paths alone. Checking the result after the fact instead is untested here (CPL-560).
+
 ## Skill conventions
 
 - Set `disable-model-invocation: true` only for skills that bypass a safety gate (e.g. marking state as reviewed without reviewing it) or perform meta-setup the user should explicitly initiate (e.g. writing global config). Local side effects like editing files don't qualify on their own — Claude already edits files freely, and the relevant boundary (commit, push, send) should be enforced by a hook, not by hiding the skill. When disabled, the skill is reachable only via `/<plugin>:<skill>` or a hook's `additionalContext` directive.

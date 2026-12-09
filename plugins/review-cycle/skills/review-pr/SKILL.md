@@ -89,7 +89,7 @@ echo "TMP=$TMP"
 
 **Record `<TMP>` (printed above) and `<WT>` = `<TMP>/wt` as literals alongside the Phase 1 values, and substitute them yourself into every later command.** A live `$WT` in a later call expands to nothing — and `cd ""` succeeds silently, leaving Codex to review whatever directory it happened to inherit. None of the `<...>` placeholders below is a shell variable.
 
-**Take the tier** from `mcp__review-cycle__tier` with `dir: "<WT>"` and `base: "<REMOTE>/<baseRefName>"`, which reads the PR's diff from its merge base. A `tier` of null, or no tool, means **full**. You may raise light to full when the user asked for a full review or the PR touches security or data handling, never lower full to light.
+**Take the tier** from `mcp__review-cycle__tier` with `dir: "<WT>"` and `base: "<REMOTE>/<baseRefName>"`, which reads the PR's diff from its merge base. A `tier` of null, or no tool, means **full**. You may raise light to full when the user asked for a full review or the PR touches security or data handling, never lower full to light. Its `legs` are the full tier's whatever the tier read, so a review you raise spawns them as they stand.
 
 Record `<WT>` in the report draft immediately. **If the skill aborts at any point after this — any reason, any phase — run the Phase 7 cleanup before stopping**, so the worktree is removed; if cleanup itself is impossible, tell the user the `<TMP>` path.
 
@@ -117,14 +117,9 @@ In a single conversation turn, invoke ALL of the following:
 
 1. **Codex review (background)** — only when Phase 1 recorded `eligible`. Get its command from `mcp__review-cycle__codex_command` with `base: "<REMOTE>/<baseRefName>"`, `dir: "<WT>"`, `modules: "<ROOT>"`, the `tier`, `pass: "review"`, the explicit `effort` when one was parsed, the `brief`, and the `checks` the legs run in their copy (`""` for none). It runs Codex in `<WT>` under the same read-only profile as the working-tree review, writing only `<SCRATCH>`. Run the `command` it returns as given via `Bash` with `run_in_background: true`, save the shell ID, and record the `effort` it returns in the report draft at spawn time. When the tool is missing, or answers that there is no scratch directory, skip the leg and record it as `skipped (codex_command unavailable)` or `skipped (no scratch directory)`. The remote-tracking ref works as the base from a detached worktree, and Codex still discovers the repo's `AGENTS.md` (both verified on v0.147.0).
 
-2. **Review subagents (parallel, background, no `name:`)** — all pointed at the worktree, all told they are report-only. Light tier spawns `review-cycle:code-reviewer` alone. Full tier dispatches conditionally:
+2. **Review subagents (parallel, background, no `name:`)** — all pointed at the worktree, all told they are report-only. Light tier spawns `review-cycle:code-reviewer` alone. Full tier spawns each leg the tier tool's `legs` names, as `review-cycle:<leg>`, and names each with its reason in the report; you may add a leg it left out, saying why, never drop one. A `tier` of null, or no tool, spawns every leg: `code-reviewer`, `pr-test-analyzer`, `silent-failure-hunter`, `type-design-analyzer` and `maintainability-auditor`. The full tier also spawns:
 
-   - `review-cycle:code-reviewer` — always
-   - `review-cycle:pr-test-analyzer` — if the diff changes source code at all; a source change shipping no test is precisely the case to flag
-   - `review-cycle:silent-failure-hunter` — if the diff touches error-handling code (try/catch, `Result<`, `.catch(`, error returns)
-   - `review-cycle:type-design-analyzer` — if the diff adds or modifies type declarations, or introduces type-boundary smells (`any`, un-narrowed `unknown`, `as` casts, non-null `!`, newly optional fields/params)
    - `review-cycle:spec-conformance-analyzer` — if a spec source is discoverable: the PR body links an issue, commits reference a task ID, or a spec/PRD file matches the branch. Otherwise skip and note "no spec source found".
-   - `review-cycle:maintainability-auditor` — if the diff includes non-trivial source changes; skip for docs, config, version bumps, or a handful of trivial lines.
 
    On the full tier the report-only pair runs in this same single fan-out — with no fix loop there is no intermediate state to shield them from. On the light tier they don't run at all, and the report says so.
 
