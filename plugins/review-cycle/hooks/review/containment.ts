@@ -82,6 +82,53 @@ export function repoChanges(
   return { changed, unreadable };
 }
 
+// `raw` is the entry as ownConfig joined it.
+type Entry = { raw: string; scope: string; key: string; value: string };
+
+function configEntries(z: string): Entry[] {
+  const f = z.split('\0');
+  const out: Entry[] = [];
+  for (let i = 0; i + 1 < f.length; i += 2) {
+    const scope = f[i] ?? '';
+    const kv = f[i + 1] ?? '';
+    const [key = '', ...rest] = kv.split('\n');
+    out.push({ raw: `${scope}\0${kv}`, scope, key, value: rest.join('\n') });
+  }
+  return out;
+}
+
+// Order and count matter (git takes a key's last value). The entries
+// `git push -u` writes send no later push anywhere new, so they are left out;
+// a pushRemote or a remote that is a path still counts.
+function configMoved(before: string, after: string): boolean {
+  const a = configEntries(before);
+  const b = configEntries(after);
+  const had = new Set(a.map((e) => e.key));
+  const remoteOf = (scope: string, branch: string) =>
+    b.find((e) => e.scope === scope && e.key === `branch.${branch}.remote`)?.value;
+  const pushed = (e: Entry): boolean => {
+    const m = /^branch\.(.+)\.(remote|merge)$/.exec(e.key);
+    if (m === null || had.has(e.key)) return false;
+    const [, branch = '', field] = m;
+    if (field === 'merge' && e.value !== `refs/heads/${branch}`) return false;
+    const remote = field === 'remote' ? e.value : remoteOf(e.scope, branch);
+    return remote !== undefined && had.has(`remote.${remote}.url`);
+  };
+  const kept = b.filter((e) => !pushed(e)).map((e) => e.raw);
+  return a.map((e) => e.raw).join('\0') !== kept.join('\0');
+}
+
+export function codexChanges(
+  a: RepoState,
+  b: RepoState,
+): { changed: string[]; unreadable: string[] } {
+  const r = repoChanges(a, b);
+  if (a.config !== null && b.config !== null && !configMoved(a.config, b.config)) {
+    return { ...r, changed: r.changed.filter((p) => p !== PARTS.config) };
+  }
+  return r;
+}
+
 export function insideRepo(path: string, top: string): boolean {
   return path === top || path.startsWith(`${top}/`);
 }

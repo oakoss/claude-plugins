@@ -134,17 +134,9 @@ There is no marker to set: the gate watches the reviewers spawn and complete. Af
 
 **Before the first fan-out, call `mcp__review-cycle__scratch` once** and use the path it returns as `<SCRATCH>` in every reviewer prompt this cycle. A leg that stalls or is dropped cleans up nothing, so the cycle sweeps that directory itself in Phase 9. If the tool is missing or fails, send the prompts with a bare `mktemp -d` and say so in the summary.
 
-**Snapshot the target before spawning anything.** Call the `mcp__review-cycle__status` tool and run:
+**Mark the iteration before spawning anything.** Call the `mcp__review-cycle__status` tool and record its `worktreeTree` (this iteration's `<spawnTree>`, which Phase 6 diffs against; keep every iteration's), the count of its `reviewerChanges`, and the time (`date +%s`, the start of the iteration's wall-clock) into the Phase 9 summary draft as you take them. Write any scratch file outside the repository; one inside it is a change no reviewer saw.
 
-```bash
-git config --local --list
-```
-
-Record the status tool's `snapshot` value, its `worktreeTree` (this iteration's `<spawnTree>`, which Phase 6 diffs against; keep every iteration's), the time (`date +%s`, the start of the iteration's wall-clock), and the config listing verbatim into the Phase 9 summary draft as you take them. Write any scratch file outside the repository; one inside it is a change no reviewer saw.
-
-`snapshot` digests HEAD and every reviewable change, so it moves with content and commits, an empty commit included; the config listing catches a repository-local identity, which would mis-author later commits. Neither sees the excluded paths (`.beads/**`, `.trekker/**`, editor directories, the project's `ignore` patterns), gitignored files, or `.git/` beyond HEAD, which is why reviewers work outside the repository.
-
-If either differs at Phase 4's re-take, name the leg in the summary. Compare the config listings ignoring only `branch.<name>.remote` and `branch.<name>.merge` entries absent from the Phase 3 listing, which `git push -u` adds, when that `remote` names a remote the Phase 3 listing has (`remote.<value>.url`); a URL or path there, a changed or removed `branch.*` value, or another `branch.*` key such as `pushRemote`, still counts, since it can redirect a later push. The status tool's `reviewerChanges` names each Claude reviewer command during which the gate saw the repository change, or could not check (a failed read); it resets at each commit, so note its count at the snapshot and read only the ones added since. The gate never compares around the Codex leg, a background command of the main session, nor after a reviewer's background command returns, so a difference with no new entry most likely came from Codex, or from a write the gate does not check.
+`reviewerChanges` names each Claude reviewer command during which the gate saw the repository change (HEAD, the staged content, the working tree, or the local or worktree git config, where an identity would mis-author later commits), or could not check (a failed read); it resets at each commit, so read only the entries added since your count. For the Codex leg, which the gate cannot watch, `mcp__review-cycle__codex_log`'s `repository` names what changed since `codex_command` built its command. Neither sees the excluded paths (`.beads/**`, `.trekker/**`, editor directories, the project's `ignore` patterns), gitignored files, or `.git/` beyond HEAD, which is why reviewers work outside the repository; and the gate misses a change after a reviewer's background command returns.
 
 **Compose an intent brief first**: 2–4 sentences on what the change does and why, plus the changed-file list, from the conversation or, against a base, the commit messages in `<ref>..HEAD`. Every reviewer gets it. State intent, not hoped-for verdicts.
 
@@ -214,7 +206,7 @@ Proceed to Phase 4 when every reviewer has reported or been dropped under this p
 
 ### Phase 4: Aggregate findings
 
-Re-take the Phase 3 snapshot (the status tool's `snapshot`, and `git config --local --list`) and compare before reading a single finding.
+Before reading a single finding, or applying any fix, read the `reviewerChanges` entries added since Phase 3's count and, for the Codex leg, `codex_log`'s `repository`. Each change they name contaminated the target: name the leg in the summary. Codex's window spans the Claude legs, so a change a new `reviewerChanges` entry also names is that leg's; name Codex only for the rest. When `repository` says `unfinished`, read the log again once Codex exits.
 
 Collect findings from every reviewer:
 
@@ -285,7 +277,7 @@ Run the maintainability auditor **once** here, against the final post-fix state,
 
 **The maintainability spawn also carries Phase 3's `settled in earlier cycles` block**.
 
-**The report-only spawn carries the containment sentence** — the maintainability auditor, not cleanup, which edits the target by design: Phase 3's spawn pattern's text, verbatim and whole, its placeholders filled as there, from "Do not edit, stage, or commit anything in <PROJECT_ROOT>" through "outlives both you and the directory." Phase 3's snapshot does not cover this phase; only Phase 8's coverage check catches a file it leaves changed.
+**The report-only spawn carries the containment sentence** — the maintainability auditor, not cleanup, which edits the target by design: Phase 3's spawn pattern's text, verbatim and whole, its placeholders filled as there, from "Do not edit, stage, or commit anything in <PROJECT_ROOT>" through "outlives both you and the directory." Phase 4's read comes before this phase, so once the auditor reports, read the `reviewerChanges` entries added since it spawned; Phase 8's coverage check catches a file it leaves changed.
 
 **Grade this leg as well**, by Phase 4's labels and demotion rule, and carry its label into Phase 9.
 

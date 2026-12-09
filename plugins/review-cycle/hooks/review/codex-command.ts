@@ -96,6 +96,10 @@ export function containmentOf(
   return `The repository is read-only for this review, by design: write only inside ${scratch}, making your own directory there with mktemp -d ${scratch}/codex.XXXXXX and pointing TMPDIR at it. A command that writes inside the repository fails with Operation not permitted, and you have no network; neither is a defect in the change nor a reason to request wider permissions. Run tests and builds in a copy you make with ${copy}, ${using}. A tool mise wraps, such as cargo, runs as the shell finds it; when its wrapper fails, report that rather than reach the tool another way.`;
 }
 
+export function quotable(path: string): boolean {
+  return !/['"\\$`\n]/.test(path);
+}
+
 export function codexCommand(
   req: CodexRequest,
   scratch: string,
@@ -127,7 +131,7 @@ export function codexCommand(
     return { refused: `the base \`${req.scope.base}\` cannot be quoted safely.` };
   }
   for (const path of [scratch, copyTree, req.dir ?? '', req.modules ?? '']) {
-    if (/['"\\$`\n]/.test(path)) return { refused: `the path ${path} cannot be quoted safely.` };
+    if (!quotable(path)) return { refused: `the path ${path} cannot be quoted safely.` };
   }
   if (req.dir !== undefined && !req.dir.startsWith('/')) {
     return { refused: `\`dir\` must be an absolute path.` };
