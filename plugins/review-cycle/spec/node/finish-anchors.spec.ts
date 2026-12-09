@@ -46,12 +46,9 @@ test('the review skill commits a clean result and pushes only when the gate allo
   expect(text).toContain(
     "When its `prUpdates` is not `ask`, also push a fix to the user's own open, unapproved pull request without asking",
   );
-  expect(text).toContain('neither their stop-before nor their prUpdates setting allows');
   expect(text).toContain('Open a pull request only when the status reports `mayOpenPr`');
+  // How to ask is the gate refusal's own text, pinned by spec/publish/offers.spec.ts.
   expect(text).toContain(
-    'The gate refuses it; ask them in your own words in your reply, naming what it pushes and where, and end your turn.',
-  );
-  expect(text).toContain(
-    'When they answer, call `mcp__review-cycle__act_on` with their words, verbatim, and the step the refusal names',
+    "neither the user's words nor their settings cover: the gate refuses it and says how to ask them.",
   );
 });
