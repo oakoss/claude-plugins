@@ -78,8 +78,16 @@ describe('make-pr-easy-to-review: the tree guard', () => {
       2,
       'push commands',
     );
-    for (const command of pushes) expect(command, command).not.toMatch(/[$`]/);
-    expect(text).toContain('**If it prints no sha, stop:**');
+    for (const command of pushes) {
+      expect(command, command).not.toMatch(/[$`]/);
+      expect(command, command).toContain('--force-with-lease="<headRefName>:<original-head sha>"');
+    }
+    const lease = text.split('\n\n').find((p) => p.startsWith('State the lease explicitly'));
+    expect(lease, 'the lease paragraph').toContain('**If it prints no sha, stop:**');
+    expect(lease, 'the lease paragraph').toContain(
+      'Never fill the lease from `origin/<headRefName>`, `FETCH_HEAD` or a new fetch',
+    );
+    expect(text).toContain('a push rejected as `stale info` is not such an abort');
   });
 
   test('every capture resolves with --verify', () => {

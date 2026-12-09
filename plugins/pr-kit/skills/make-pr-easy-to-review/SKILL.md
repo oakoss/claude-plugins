@@ -70,7 +70,7 @@ git checkout --detach refs/pr-kit/original-head
 
 This is also what makes "push the exact `HEAD` you verified" true rather than assumed, and it covers the same-repo path when the local branch is stale or absent.
 
-Write those refs **once per run**, from `origin/<headRefName>` or `FETCH_HEAD` immediately after a successful fetch — never from `HEAD` or a local branch, which records the rewrite you are trying to check rather than the baseline. If a run aborts, clear them and start from a fresh fetch:
+Write those refs **once per run**, from `origin/<headRefName>` or `FETCH_HEAD` immediately after a successful fetch — never from `HEAD` or a local branch, which records the rewrite you are trying to check rather than the baseline. If a run aborts before its push, clear them and start from a fresh fetch; a push rejected as `stale info` is not such an abort (see below):
 
 ```bash
 git update-ref -d refs/pr-kit/original-tree; git update-ref -d refs/pr-kit/original-head

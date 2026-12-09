@@ -121,7 +121,7 @@ In a single conversation turn, invoke ALL of the following:
 
    - `review-cycle:spec-conformance-analyzer` — if a spec source is discoverable: the PR body links an issue, commits reference a task ID, or a spec/PRD file matches the branch. Otherwise skip and note "no spec source found".
 
-   On the full tier the report-only pair, the spec analyzer and the maintainability auditor when `legs` names it, runs in this same single fan-out — with no fix loop there is no intermediate state to shield them from. On the light tier they don't run at all, and the report says so.
+   On the full tier the report-only pair (the spec analyzer, and the maintainability auditor when `legs` names it) runs in this same single fan-out — with no fix loop there is no intermediate state to shield them from. On the light tier they don't run at all, and the report says so.
 
    ```js
    Agent({
