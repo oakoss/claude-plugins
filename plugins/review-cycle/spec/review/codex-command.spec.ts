@@ -138,7 +138,7 @@ describe('codexCommand', () => {
 
   const SCRIPTED =
     'a script holding the command, such as a package.json script, named in its place';
-  const LINES = '`;` between commands and a space within one, in place of each line break';
+  const LINES = '`&&` between commands and a space within one, in place of each line break';
   test.each([
     ['grep "a b" f', 'a double quote', 'single quotes for double quotes'],
     [String.raw`grep a\.b f`, 'a backslash', SCRIPTED],

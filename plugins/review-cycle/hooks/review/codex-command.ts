@@ -44,8 +44,8 @@ export function effortOf(
 // What these do in a check depends on its shell, so only a command that holds
 // them elsewhere keeps its meaning.
 const SCRIPTED = 'a script holding the command, such as a package.json script, named in its place';
-// `;`, not `&&`: lines run on whatever the one before exits with.
-const LINES = '`;` between commands and a space within one, in place of each line break';
+// `&&`, not `;`: Codex runs the checks as given, and `;` hides a failed one.
+const LINES = '`&&` between commands and a space within one, in place of each line break';
 
 // The brief rides a TOML basic string inside shell double quotes, so these end
 // or bend it. Each carries how a check, being a command, does without it while
