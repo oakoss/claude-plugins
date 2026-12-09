@@ -455,6 +455,10 @@ describe("another repository's pull request", () => {
         expect(yes(pulls, question)).toBeNull();
       });
 
+      test("a bare yes after PR#446 grants this repository's pull request without reading it", () => {
+        expect(yes(['446'], 'Merge PR#446?', null)).toBeNull();
+      });
+
       test.each([
         ['another repository', ['446'], 'Merge other/x#446?', here],
         ['an unread session repository', ['446'], 'Merge own/repo#446?', null],

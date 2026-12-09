@@ -246,7 +246,7 @@ function namedIn(t: Target, quote: string, question: string, here: string | null
 // repository's pull request: `#500` or `owner/name#500`.
 function askedIn(t: Target, question: string, here: string | null): boolean {
   if (t.pattern.test(question)) return true;
-  if (t.number === undefined || here === null || identityOf(t, here) !== HERE) return false;
+  if (t.number === undefined || identityOf(t, here) !== HERE) return false;
   return mentionsOf(question, t.number, here).has(HERE);
 }
 
