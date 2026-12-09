@@ -40,9 +40,10 @@ export async function recallStoredReviews($: $): Promise<void> {
         `review-cycle took back the kept reviews git could find, but git warned: ${warning}`,
       );
     }
-    const usable = stored.filter((r) => r.trees.every((t) => held.has(t)));
+    const usable = stored
+      .filter((r) => r.trees.every((t) => held.has(t)))
+      .map((r) => ({ ...r, published: true as const }));
     reviewState.reviews = [...usable, ...reviewState.reviews];
-    reviewState.roundsFrom += usable.length;
   } catch (error) {
     $.ui.toast(
       `review-cycle could not take back the reviews kept from earlier sessions, so that work is reviewed again: ${messageOf(error)}`,

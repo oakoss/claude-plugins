@@ -90,7 +90,7 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-20');
+    expect(kept?.shape).toBe('gate-21');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
@@ -149,15 +149,27 @@ describe('a reload of the module', () => {
     expect(ran(await bash($, 'git add -A && git commit -m x'))).toBe(true);
   });
 
-  test('takes back where the rounds count from', async ($, on) => {
+  test("takes back which rounds a push has not counted, and counts the branch's", async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on);
-    const review = (files: Record<string, string>) => {
+    const w = fakeWorld(on, {
+      git: (a) => (a === 'git symbolic-ref --quiet --short HEAD' ? { stdout: 'fix/x\n' } : null),
+    });
+    const review = (files: Record<string, string>, more: object) => {
       const tree = treeId(w, files);
-      return { type: 'review-cycle:code-reviewer', trees: [tree, tree], reviewedPaths: ['a.ts'] };
+      return {
+        type: 'review-cycle:code-reviewer',
+        trees: [tree, tree],
+        reviewedPaths: ['a.ts'],
+        ...more,
+      };
     };
-    const reviews = [review({ 'a.ts': 'x' }), review({ 'a.ts': 'y' }), review(w.work)];
-    reloadInto(on, keptRecord({ reviews, roundsFrom: 1 }));
+    const reviews = [
+      review({ 'a.ts': 'x' }, { branch: 'fix/x', published: true }),
+      review({ 'a.ts': 'y' }, { branch: 'fix/x' }),
+      review({ 'a.ts': 'z' }, { branch: 'other' }),
+      review(w.work, { branch: 'fix/x' }),
+    ];
+    reloadInto(on, keptRecord({ reviews }));
     await startSession($);
     const r = (await $.tool.call({ tool: 'mcp__review-cycle__status' })) as any;
     const status = JSON.parse(r.result);
@@ -325,9 +337,14 @@ describe('a reload of the module', () => {
   for (const [name, fields] of [
     ['a review without its paths', { reviews: [{ type: 'code-reviewer', trees: ['a', 'b'] }] }],
     ['a message without its flags', { message: {} }],
-    ['a rounds index past its reviews', { roundsFrom: 2 }],
-    ['a rounds index below zero', { roundsFrom: -1 }],
-    ['no rounds index', { roundsFrom: undefined }],
+    [
+      'a review published as a string',
+      {
+        reviews: [
+          { type: 'code-reviewer', trees: ['a', 'b'], reviewedPaths: [], published: 'yes' },
+        ],
+      },
+    ],
     ['a review skill that is not a path', { reviewing: 1 }],
   ] as const) {
     test(`sets aside a record holding ${name}`, async ($, on) => {
@@ -515,7 +532,6 @@ describe('a reload of the module', () => {
           messages: 4,
           lastAnswer: 'Push it?',
           mandate: { epic: 'cpl-czgp' },
-          roundsFrom: 1,
         }),
       );
       const saved: Record<string, any[]> = { gate: [], publish: [] };
@@ -539,7 +555,6 @@ describe('a reload of the module', () => {
           },
           messages: 4,
           lastAnswer: '',
-          roundsFrom: 1,
         }),
       );
       expect(saved.gate?.at(-1)).toEqual(left.gate);

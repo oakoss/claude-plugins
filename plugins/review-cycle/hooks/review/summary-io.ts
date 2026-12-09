@@ -1,5 +1,5 @@
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/engine';
-import { headOf, messageOf, treeOf, worktreeTree } from '../base/git';
+import { currentBranchOf, headOf, messageOf, treeOf, worktreeTree } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
 import { churnLines, readChurn } from './churn';
 import {
@@ -106,7 +106,12 @@ async function recordSummary($: $, text: string): Promise<string | null> {
   // The tree of that commit, not HEAD's again, so a commit made meanwhile
   // cannot pair one commit with another's tree.
   const tree = commit === null ? null : await treeOf(gitOf($), root.top, commit).catch(() => null);
-  const cycle = { ...cycleOf(text, new Date(now).toISOString().slice(0, 10), head), tree };
+  const branch = await currentBranchOf(gitOf($), root.top).catch(() => null);
+  const cycle = {
+    ...cycleOf(text, new Date(now).toISOString().slice(0, 10), head),
+    tree,
+    ...(branch === null ? {} : { branch }),
+  };
   // Taken with no await between, so a summary running beside this one cannot
   // count the same legs, and put back if the cycle is not kept.
   const finished = [...reviewState.legs].filter(([, l]) => l.counts && l.done);

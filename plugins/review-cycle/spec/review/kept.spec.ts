@@ -41,7 +41,6 @@ function source(): KeptReviewSource {
     capped: ['y'],
     scratch: ['/tmp/s'],
     reviewerChanges: ['git add'],
-    roundsFrom: 1,
     reviewing: '# Review cycle',
     roundTrees: ['t0', 't1'],
     churnSession: 's1',
@@ -70,7 +69,6 @@ describe('keptReviewOf', () => {
       capped: ['y'],
       scratch: ['/tmp/s'],
       reviewerChanges: ['git add'],
-      roundsFrom: 1,
       reviewing: '# Review cycle',
       roundTrees: ['t0', 't1'],
       churnSession: 's1',
@@ -154,8 +152,9 @@ describe('isKeptReview', () => {
     ['a turn flag that is missing', (k) => delete k.turn.prWindow],
     ['a dropped review without its text', (k) => delete k.dropped[0].text],
     ['a capped leg that is not a string', (k) => (k.capped = [1])],
-    ['rounds counted past the reviews', (k) => (k.roundsFrom = 2)],
-    ['negative rounds', (k) => (k.roundsFrom = -1)],
+    ['a review branch that is a number', (k) => (k.reviews[0].branch = 1)],
+    ['a review published as false', (k) => (k.reviews[0].published = false)],
+    ['a leg spawn branch that is a number', (k) => (k.legs[0][1].spawnBranch = 1)],
     ['a review skill text that is a number', (k) => (k.reviewing = 1)],
     ['no turn', (k) => delete k.turn],
     ['a turn that is a list', (k) => (k.turn = [])],
@@ -176,7 +175,6 @@ describe('isKeptReview', () => {
     ['a dropped review whose age is a string', (k) => (k.dropped[0].old = 'no')],
     ['a scratch directory that is a number', (k) => (k.scratch = [1])],
     ['a reviewer change that is a number', (k) => (k.reviewerChanges = [1])],
-    ['fractional rounds', (k) => (k.roundsFrom = 0.5)],
     ['review trees that are null', (k) => (k.reviews[0].trees = null)],
     ['no round', (k) => delete k.round],
     ['a round numbered zero', (k) => (k.round.n = 0)],
@@ -202,7 +200,7 @@ describe('isKeptReview', () => {
 
   test('takes a record with no review running', () => {
     const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
-    Object.assign(k, { reviewing: null, legs: [], roundsFrom: 0, round: null });
+    Object.assign(k, { reviewing: null, legs: [], round: null });
     expect(isKeptReview(k)).toBe(true);
   });
 

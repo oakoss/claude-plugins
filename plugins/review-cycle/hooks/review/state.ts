@@ -13,6 +13,7 @@ export type Leg = {
   counts: boolean;
   spawnTree: string | null;
   spawnBase?: string;
+  spawnBranch?: string | null;
   done: boolean;
   // Fires once the leg outlives its budget; cancelled when it finishes.
   timer: Timer | null;
@@ -73,8 +74,6 @@ export type ReviewState = {
   reviewerChanges: string[];
   // The user's /config value for the end-of-turn review nudge.
   nudge: boolean;
-  // Where in `reviews` the next push's rounds start counting.
-  roundsFrom: number;
   // The review skill's text from when it loads until a commit lands or the
   // session ends, so a compaction can hand back what its re-attached copy drops.
   reviewing: string | null;
@@ -102,7 +101,6 @@ export const reviewState: ReviewState = {
   sweepServed: false,
   reviewerChanges: [],
   nudge: true,
-  roundsFrom: 0,
   reviewing: null,
   codexRead: new Map(),
   roundTrees: [],

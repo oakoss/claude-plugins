@@ -40,6 +40,9 @@ export type Review = {
   // Paths the reviewed tree changed against HEAD at the time: what the
   // reviewer was shown. A review covers only these.
   reviewedPaths: readonly string[];
+  branch?: string | null;
+  // Counted by a push already, or kept from an earlier session, which counts for none.
+  published?: true;
 };
 
 export type PathState = 'covered' | 'edited-after-review' | 'never-reviewed';

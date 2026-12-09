@@ -14,7 +14,7 @@ const RULE = 'typescript(no-unsafe-type-assertion)';
 const ALLOWED: Record<string, number> = {
   'comment-check': 0,
   'pr-watch': 0,
-  'review-cycle': 73,
+  'review-cycle': 68,
   session: 0,
 };
 

@@ -108,18 +108,26 @@ export function coverageLookups(
   };
 }
 
-// Records the rounds reviewed since the last entry, once a push lands; a count
-// the store does not take is named in the error.
+// Records, once a push lands, each pushed branch's rounds reviewed on the local
+// branch of that name since a push last counted them, so a push that renames
+// (`local:other`) counts none; a count the store does not take is named in the
+// error.
 export async function recordPushRounds(
   $: $,
   root: Repo,
-  pushed: readonly { name: string; id: string }[],
+  pushed: readonly { name: string; id: string; branch: string }[],
 ): Promise<void> {
-  const after = pushed.at(-1)?.id;
-  if (after === undefined) return;
-  const from = reviewState.roundsFrom;
-  const rounds = roundsOf(reviewState.reviews.slice(from));
-  reviewState.roundsFrom = reviewState.reviews.length;
+  if (pushed.length === 0) return;
+  const counts = pushed.map((p) => {
+    const mine = reviewState.reviews.filter((r) => !r.published && r.branch === p.branch);
+    return { p, local: p.branch, rounds: roundsOf(mine) };
+  });
+  const branches = new Set(counts.map((c) => c.local));
+  reviewState.reviews = reviewState.reviews.map((r) =>
+    !r.published && typeof r.branch === 'string' && branches.has(r.branch)
+      ? { ...r, published: true as const }
+      : r,
+  );
   endCycle();
   endChurn();
   reviewState.reviewing = null;
@@ -132,23 +140,22 @@ export async function recordPushRounds(
   }
   void keepReview($);
   const now = await $.clock.now();
-  roundsAt = Math.max(now, roundsAt + 1);
-  const entry = {
-    commit: after.slice(0, 12),
-    rounds,
-    date: new Date(now).toISOString().slice(0, 10),
-  };
-  try {
-    await within(
-      $,
-      recordRounds(storeOf($), root.common, entry, roundsAt, STORE_TAG),
-      'recording review rounds',
-    );
-  } catch (error) {
-    throw new Error(`${rounds} round${rounds === 1 ? '' : 's'}: ${messageOf(error)}`, {
-      cause: error,
-    });
+  const date = new Date(now).toISOString().slice(0, 10);
+  const failed: string[] = [];
+  for (const { p, local, rounds } of counts) {
+    roundsAt = Math.max(now, roundsAt + 1);
+    const entry = { commit: p.id.slice(0, 12), rounds, date, branch: local };
+    try {
+      await within(
+        $,
+        recordRounds(storeOf($), root.common, entry, roundsAt, STORE_TAG),
+        'recording review rounds',
+      );
+    } catch (error) {
+      failed.push(`${local}, ${rounds} round${rounds === 1 ? '' : 's'}: ${messageOf(error)}`);
+    }
   }
+  if (failed.length > 0) throw new Error(failed.join('; '));
 }
 
 // Orders this session's entries even when the clock does not move between them.

@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import {
+  ASK,
+  asked,
   bash,
   denied,
   fakeStore,
   fakeWorld,
+  pushing,
   ran,
+  remoteSide,
   review,
   settle,
   startSession,
@@ -55,6 +59,25 @@ describe('reviews kept across sessions', () => {
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.reviews).toBe(1);
     expect(status.roundsSinceCommit).toBe(0);
+  });
+  test("a kept review on the pushed branch counts toward none of its push's rounds", async ($, on) => {
+    const side = remoteSide();
+    const w = fakeWorld(
+      on,
+      pushing({
+        git: (a) =>
+          a === 'git symbolic-ref --quiet --short HEAD' ? { stdout: 'fix/x\n' } : side(a),
+      }),
+    );
+    const store = fakeStore(on);
+    store.set(`${BASE}1-old`, { ...storedFor(w), branch: 'fix/x' });
+    await startSession($);
+    w.work = { 'a.ts': 'two' };
+    await review($);
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const pushed = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', branch: true }));
+    expect(pushed.branch.rounds).toBe(1);
   });
   test('a kept review whose tree git no longer holds covers nothing', async ($, on) => {
     const w = fakeWorld(on, {

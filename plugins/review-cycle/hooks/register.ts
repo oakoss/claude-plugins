@@ -19,7 +19,15 @@ import {
   type NextOf,
   type Output,
 } from './base/engine';
-import { headOf, messageOf, reviewBaseRead, snapshotOf, worktreeTree } from './base/git';
+import {
+  currentBranchOf,
+  headOf,
+  messageOf,
+  reviewBaseRead,
+  snapshotOf,
+  worktreeTree,
+  type Repo,
+} from './base/git';
 import { MCP_GITHUB } from './base/github';
 import { readOwnAliases } from './base/shell/aliases-io';
 import { baseState, HUMAN } from './base/state';
@@ -43,6 +51,7 @@ import { answeredTurn, heardPrompt } from './publish/prompt';
 import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/push-check';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
+import { branchReviewOf, type BranchReview } from './review/branch-review';
 import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
 import { coverageOf } from './review/coverage-git';
@@ -307,6 +316,11 @@ async function onSessionStart(
             description:
               'Adds the rollup, totalling only the cycles kept before this UTC day, as YYYY-MM-DD.',
           },
+          branch: {
+            type: ['boolean', 'string'],
+            description:
+              "True, or a branch's name, to add `branch`: what this machine's review-cycle recorded for the branch checked out, or the one named, for a pull request's body: the pushes the gate recorded for it and their rounds, and the kept summaries of cycles run on it (tier and its reason, iterations, findings fixed and deferred).",
+          },
         },
       },
     });
@@ -376,7 +390,12 @@ async function onStatus(
     status.changed = c?.rows.length ?? null;
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;
-    status.roundsSinceCommit = roundsOf(reviewState.reviews.slice(reviewState.roundsFrom));
+    const checkedOut = await currentBranchOf(gitOf($), root.top).catch(() => null);
+    // On a detached HEAD no branch's rounds are pending.
+    status.roundsSinceCommit =
+      checkedOut === null
+        ? 0
+        : roundsOf(reviewState.reviews.filter((r) => !r.published && r.branch === checkedOut));
     if (reviewState.round !== null) {
       const unread = churnUnread();
       status.churn =
@@ -390,6 +409,14 @@ async function onStatus(
     if (e.rollup === true || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
       const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
       await addRollup($, root.common, status, window);
+    }
+    if (e.branch === true || (typeof e.branch === 'string' && e.branch !== '')) {
+      const named = typeof e.branch === 'string' ? e.branch : null;
+      status.branch = await within(
+        $,
+        branchFor($, root, named),
+        "reading the branch's review",
+      ).catch((error: unknown) => ({ error: messageOf(error) }));
     }
     if (e.findings !== undefined) {
       // Counted even when ownWork errs: the error tells the agent to count by hand.
@@ -410,6 +437,17 @@ async function onStatus(
 
 // A day given as anything but a string reaches cyclesIn's format error.
 const dayOf = (x: unknown) => (x === undefined || typeof x === 'string' ? x : JSON.stringify(x));
+
+// What was recorded for `named`, or for the branch checked out when it is null.
+async function branchFor($: $, root: Repo, named: string | null): Promise<BranchReview> {
+  const branch = named ?? (await currentBranchOf(gitOf($), root.top));
+  if (branch === null) throw new Error('HEAD is detached, so no branch is checked out');
+  const [rounds, cycles] = await Promise.all([
+    readRounds(storeOf($), root.common),
+    readCycles(storeOf($), root.common),
+  ]);
+  return branchReviewOf(branch, rounds, cycles);
+}
 
 // How past pushes and cycles went and what legs spent, each null with the reason
 // when unreadable, so the rest of the status still holds.

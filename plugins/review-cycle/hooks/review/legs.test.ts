@@ -13,6 +13,7 @@ import {
   finishLeg,
   legUnderWay,
   pushing,
+  remoteSide,
   queue,
   ran,
   RECEIPT,
@@ -1014,7 +1015,14 @@ describe('the own-work note', () => {
   });
   test('a push the gate records starts a new cycle', async ($, on) => {
     fakeStore(on);
-    const w = fakeWorld(on, pushing({}));
+    const side = remoteSide();
+    const w = fakeWorld(
+      on,
+      pushing({
+        git: (a) =>
+          a === 'git symbolic-ref --quiet --short HEAD' ? { stdout: 'fix/x\n' } : side(a),
+      }),
+    );
     await round($, w, 'one');
     await round($, w, 'two');
     // The fake Agent call ran `pushing`'s shell too, moving origin already.
