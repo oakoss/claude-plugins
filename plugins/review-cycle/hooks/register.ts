@@ -406,12 +406,15 @@ async function onStatus(
               (error: unknown) => ({ error: messageOf(error) }),
             );
     }
-    if (e.rollup === true || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
+    // `true` as text too, as a client without the option's schema sends it.
+    if (String(e.rollup) === 'true' || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
       const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
       await addRollup($, root.common, status, window);
     }
-    if (e.branch === true || (typeof e.branch === 'string' && e.branch !== '')) {
-      const named = typeof e.branch === 'string' ? e.branch : null;
+    // A client that does not know the option's schema sends `true` as text.
+    const current = e.branch === true || e.branch === 'true';
+    const named = !current && typeof e.branch === 'string' && e.branch !== '' ? e.branch : null;
+    if (current || named !== null) {
       status.branch = await within(
         $,
         branchFor($, root, named),

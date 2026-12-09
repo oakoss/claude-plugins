@@ -909,6 +909,11 @@ describe('a push the user asked for', () => {
       { commit: 'd'.repeat(12), rounds: 2, date: expect.any(String), branch: 'fix/x' },
     ]);
     expect(after.roundsSinceCommit).toBe(0);
+    // A client that does not know the option's schema sends `true` as text.
+    const asText = statusOf(
+      await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: 'true' }),
+    );
+    expect(asText.rounds).toEqual(after.rounds);
   });
   test("a push counts only its own branch's rounds, and the status tool reports a branch's", async ($, on) => {
     fakeStore(on);
@@ -931,6 +936,7 @@ describe('a push the user asked for', () => {
       cycles: [],
     });
     expect(await branch('other')).toMatchObject({ branch: 'other', pushes: [], rounds: 0 });
+    expect(await branch('true')).toMatchObject({ branch: 'fix/x', rounds: 1 });
     checkedOut = 'other';
     const pending = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(pending.roundsSinceCommit).toBe(1);
