@@ -123,6 +123,7 @@ describe('a push the user did not ask for', () => {
     ['git push --all origin', 'it pushes every branch'],
     ['git push --tags origin', 'it pushes tags'],
     ['git push origin "$BRANCH"', 'its remote or branch is built at run time'],
+    ['git push "$REMOTE" fix/x', 'its remote or branch is built at run time'],
     ['git fetch && git push origin fix/x', '`git fetch` runs before it in the same command'],
   ])('%s asks whatever the setting: %s', async (command, why) => {
     const r = await judge(command, world(), grant(), 'release');

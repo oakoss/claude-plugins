@@ -1837,7 +1837,7 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'Write the remote and branch out.')).toBe(true);
     expect(denied(r, 'mcp__review-cycle__act_on')).toBe(false);
   });
-  test('a push whose lease is built at run time names the option', async ($, on) => {
+  test('the Review gate names the option when a push builds its lease at run time', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('push') } }));
     await say($, 'fix the parser');
     const r = await bash(
