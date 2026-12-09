@@ -444,6 +444,35 @@ describe("another repository's pull request", () => {
         expect(ask({ step: 'merge', pulls: ['own/repo#446'] }, 'Merge #446?')).toBeNull();
       });
 
+      const yes = (pulls: string[], question: string, repo: string | null = here) =>
+        actOnRefusal(offer({ step: 'merge', pulls }), 'yes', said('yes', question), ON_FIX, repo);
+
+      test.each([
+        ['the number alone, after the full name', ['446'], 'Merge own/repo#446?'],
+        ['the number alone, after the URL', ['446'], 'Merge https://github.com/own/repo/pull/446?'],
+        ['the full name, after the number alone', ['own/repo#446'], 'Merge #446?'],
+      ])("a bare yes grants this repository's pull request offered as %s", (_, pulls, question) => {
+        expect(yes(pulls, question)).toBeNull();
+      });
+
+      test("a bare yes after PR#446 grants this repository's pull request without reading it", () => {
+        expect(yes(['446'], 'Merge PR#446?', null)).toBeNull();
+      });
+
+      test.each([
+        ['another repository', ['446'], 'Merge other/x#446?', here],
+        ['an unread session repository', ['446'], 'Merge own/repo#446?', null],
+        ["this repository's, for another's offered", ['other/x#446'], 'Merge #446?', here],
+        [
+          "this repository's in full, for another's offered",
+          ['other/x#446'],
+          'Merge own/repo#446?',
+          here,
+        ],
+      ])('a bare yes still names nothing after %s', (_, pulls, question, repo) => {
+        expect(yes(pulls, question, repo)).toContain('neither the quote nor the question');
+      });
+
       test('offered in full when the session repository could not be read, the refusal says so', () => {
         const r = actOnRefusal(
           offer({ step: 'merge', pulls: ['own/repo#446'] }),
