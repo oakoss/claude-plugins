@@ -40,6 +40,14 @@ export type PushSpec = {
   after: string | null;
 };
 
+// Why a push with a null argv cannot be read, and what to write out: the
+// remote or branch only when one of them is the word built at run time.
+export function runTimeWords(spec: PushSpec): { why: string; fix: string } {
+  return spec.remote === 'dynamic' || spec.refspecs === null
+    ? { why: 'its remote or branch is built at run time', fix: 'Write the remote and branch out.' }
+    : { why: 'an option of it is built at run time', fix: 'Write the option out.' };
+}
+
 // `value` takes the rest of the word or else the next word (`--x=v` or
 // `--x v` for a long one); `attached` takes only the rest of the word, so
 // `-uno` and `--signed=if-asked` but never the next word; a refusal stops

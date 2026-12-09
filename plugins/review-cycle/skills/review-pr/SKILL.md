@@ -7,7 +7,7 @@ allowed-tools: Bash, Read, Write, Glob, Grep, Agent, SendMessage, AskUserQuestio
 
 # Review a pull request
 
-Single-pass, report-only review of a GitHub PR, run locally. It shares the review cycle's reviewer agents and tiering but none of its loop: no fixes, no iterations. The commit gate does not count these reviewers toward your local changes: it sees this skill start, and the legs it spawns review the PR, not your tree. The deliverable is a findings report with explicit coverage — and, only when asked, a posted PR review.
+Single-pass, report-only review of a GitHub PR, run locally. It shares the review cycle's reviewer agents and tiering but none of its loop: no fixes, no iterations. The gate does not count these reviewers toward your local changes: it sees this skill start, and the legs it spawns review the PR, not your tree. The deliverable is a findings report with explicit coverage — and, only when asked, a posted PR review.
 
 ## Embedded policy
 
@@ -43,7 +43,7 @@ gh pr diff <selector> --name-only
 ```
 
 - `state: MERGED` → report that and stop; reviewing a merged PR produces findings nobody can act on in place.
-- `state: CLOSED` → say so and ask before proceeding.
+- `state: CLOSED` → say so and ask before proceeding, with AskUserQuestion: a new message from the user ends this skill's run for the gate, and legs spawned after it count toward your own tree.
 - `isDraft: true` → proceed (the user pointed at it deliberately) and carry "draft" into the report header.
 
 **The tier** decides the fan-out and whether Codex's effort is capped. Phase 2 takes it from the `mcp__review-cycle__tier` tool once the worktree exists; decide it once and name it in the report with its reason.
@@ -97,7 +97,7 @@ Record `<WT>` in the report draft immediately. **If the skill aborts at any poin
 
 **Call `mcp__review-cycle__scratch` once** and use the path it returns as `<SCRATCH>` in every reviewer prompt; Phase 7 sweeps it. If the tool is missing or fails, use a bare `mktemp -d` and say so in the report.
 
-**This skill takes no snapshot around its legs**, unlike the review cycle's Phase 3: nothing compares `<WT>` before and after they run, so a leg that writes there is known only from its own report. The commit gate still compares the user's checkout around each Bash command of a Claude leg spawned in it, and refuses that leg's edits there, but not around the Codex leg, nor after a leg's background command returns.
+**This skill takes no snapshot around its legs**, unlike the review cycle's Phase 3: nothing compares `<WT>` before and after they run, so a leg that writes there is known only from its own report. The gate still compares the user's checkout around each Bash command of a Claude leg spawned in it, and refuses that leg's edits there, but not around the Codex leg, nor after a leg's background command returns.
 
 **Compose the intent brief** — 2–4 sentences on what the PR is trying to accomplish and why, from its title, body, and commit subjects, plus the changed-file list. State intent, not hoped-for verdicts. Every reviewer gets it.
 
@@ -121,7 +121,7 @@ In a single conversation turn, invoke ALL of the following:
 
    - `review-cycle:spec-conformance-analyzer` — if a spec source is discoverable: the PR body links an issue, commits reference a task ID, or a spec/PRD file matches the branch. Otherwise skip and note "no spec source found".
 
-   On the full tier the report-only pair runs in this same single fan-out — with no fix loop there is no intermediate state to shield them from. On the light tier they don't run at all, and the report says so.
+   On the full tier the report-only pair (the spec analyzer, and the maintainability auditor when `legs` names it) runs in this same single fan-out — with no fix loop there is no intermediate state to shield them from. On the light tier they don't run at all, and the report says so.
 
    ```js
    Agent({
@@ -168,7 +168,7 @@ Findings: <count>
   - ...
 
 Spec conformance (report-only): <spec source | no spec source found | not run — light tier>
-Structural suggestions (report-only): <items | not run — diff too small | not run — light tier>
+Structural suggestions (report-only): <items | not run — only markdown changed | not run — light tier>
 Pre-existing (predates this PR, not counted): <items | none>
 
 Verdict: clean (full coverage) | <N> findings | partial coverage — not reviewable as clean

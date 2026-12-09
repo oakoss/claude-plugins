@@ -21,7 +21,7 @@ gh stack view --json
 ```
 
 - **Default branch:** `defaultBranchRef.name`. It may be `main`, `master`, or anything else; use what it says.
-- **Not this skill's branch:** stop when the current branch is the default branch, or a release or dependency branch (`*/version-packages`, `renovate/*`, `dependabot/*`), or the work is a `chore(release)` change. Those are opened by their tools.
+- **Not this skill's branch:** stop when the current branch is the default branch, or a release or dependency branch (`version-packages`, `*/version-packages`, `changeset-release/*`, `renovate/*`, `dependabot/*`), or the work is a `chore(release)` change. Those are opened by their tools.
 - **Not the user's repository:** proceed when the owner is the user's own login or `viewerPermission` is `ADMIN` or `MAINTAIN`, and `isFork` is false, since a fork's pull request goes to someone else's project. Otherwise stop before pushing, and tell the user the project's contribution and AI policy decide what a pull request may contain, and that this skill writes for their own repositories.
 - **Path:** pick it from the request and the pull request's state.
   - `gh pr view` exits 1 with `no pull requests found`: the **publish** path on "ship it". On "push it" there is nothing to update, so ask whether to publish.

@@ -251,6 +251,14 @@ test('review-pr says it takes no snapshot around its legs', () => {
   }
 });
 
+// A new user message clears prWindow (nudge-io.ts freshTurn), so legs spawned
+// after a prose ask would count toward the user's own tree.
+test('review-pr asks about a closed pull request within the turn', () => {
+  expect(phase(skillText('review-cycle', 'review-pr'), 1, 'review-pr').join('\n')).toContain(
+    "`state: CLOSED` → say so and ask before proceeding, with AskUserQuestion: a new message from the user ends this skill's run for the gate, and legs spawned after it count toward your own tree.",
+  );
+});
+
 // A PR's legs copy node_modules from the main checkout, so a PR that changes
 // dependencies is tested against the old ones unless the brief and report say so.
 test("review-pr names a PR's changed dependencies in the briefs and the report", () => {

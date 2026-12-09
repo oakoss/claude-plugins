@@ -80,7 +80,7 @@ Vocabulary tells rotate by model generation — the "delve"/"tapestry" set faded
 ## Delegation
 
 - **Scan a repository for documentation files that need de-slopifying**: Use `Explore` agent
-- **Rewrite an entire documentation site to remove AI artifacts**: Use `Task` agent
+- **Rewrite an entire documentation site to remove AI artifacts**: Use a `general-purpose` agent via the Agent tool
 - **Plan a documentation voice guide and editorial workflow**: Use `Plan` agent
 - **Review AI-generated code for slop patterns**: Use `code-reviewer` agent
 

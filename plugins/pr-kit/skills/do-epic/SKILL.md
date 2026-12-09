@@ -5,7 +5,7 @@ description: Run a beads or tm epic from one message to reviewable pull requests
 
 # Do epic
 
-Take an epic from the user's one message to open pull requests, without asking anything until the report. The typed command is the consent: review-cycle's gate starts a job on that epic only from `/pr-kit:do-epic <id>`, never from the same words typed as prose, and the job lets pushes and pull requests run until the user's next message that starts a turn. A merge, a release, a push to the default branch or of a tag, and a bare force push still stop at the gate, and this skill never attempts them: merging is the user's, after the report.
+Take an epic from the user's one message to open pull requests, without asking anything until the report. The typed command is the consent: review-cycle's gate starts a job on that epic only from `/pr-kit:do-epic <id>`, never from the same words typed as prose, and the job lets pushes and pull requests run until the user's next message that starts a turn. A merge, a release, a push to the default branch or of a tag, and a force push, leased or bare, other than `gh stack`'s own, still stop at the gate, and this skill never attempts them: merging is the user's, after the report.
 
 Nobody answers mid-run. Every question, refusal and judgment call the job meets goes into the report, and the job moves on to the next branch it can still build.
 

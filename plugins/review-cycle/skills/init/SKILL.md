@@ -1,6 +1,6 @@
 ---
 name: init
-description: One-time setup for review-cycle. Checks for the optional Codex CLI and multi_agent config, checks that the gate can load, and optionally appends the fix-vs-defer and evidence policies to CLAUDE.md (global or project). Idempotent — safe to run multiple times.
+description: One-time setup for review-cycle. Checks for the optional Codex CLI, checks that the gate can load, and optionally appends the fix-vs-defer and evidence policies to CLAUDE.md (global or project). Idempotent — safe to run multiple times.
 disable-model-invocation: true
 allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 ---
@@ -11,13 +11,12 @@ One-time setup for using `review-cycle`. Run it once; re-running is safe and add
 
 ## What this skill does
 
-Five named checks, each idempotent:
+Four named checks, each idempotent:
 
 1. **Gate prerequisites** — verifies `git` is on `$PATH`, and that the gate loaded in this session. The gate is a mod; where mods do not load, nothing is gated.
 2. **Codex CLI** (optional) — verifies `codex --version` works
-3. **Codex multi_agent** (optional) — verifies `~/.codex/config.toml` has `multi_agent = true`
-4. **Codex auth** (optional) — reports stored-login state via `codex login status`, advisory only
-5. **CLAUDE.md policies** — offers to append the fix-vs-defer and evidence policies (global or project scope)
+3. **Codex auth** (optional) — reports stored-login state via `codex login status`, advisory only
+4. **CLAUDE.md policies** — offers to append the fix-vs-defer and evidence policies (global or project scope)
 
 Each step checks state first. If something is already configured, it reports "✓ already done" and continues.
 
@@ -70,28 +69,9 @@ codex --version
   codex login
   ```
 
-  Continue; steps 3 and 4 are moot without the CLI, so skip them.
+  Continue; step 3 is moot without the CLI, so skip it.
 
-### Step 3: Codex multi_agent config
-
-Read `~/.codex/config.toml` if it exists. Look for `multi_agent = true` (any whitespace) under `[features]`.
-
-If missing:
-
-- Use `AskUserQuestion` with options:
-  - "Enable multi_agent in ~/.codex/config.toml (recommended)"
-  - "Skip — I'll configure manually"
-- If user enables: append (or create) the config:
-
-  ```toml
-  [features]
-  multi_agent = true
-  ```
-
-  Backup existing config to `~/.codex/config.toml.bak` first if the file exists.
-- If user skips: note in summary, continue.
-
-### Step 4: Codex auth check
+### Step 3: Codex auth check
 
 ```bash
 codex login status
@@ -101,7 +81,7 @@ codex login status
 - Reports not logged in: use the `-` glyph, not `⚠` — this is unconfirmed, not broken. "no stored login — fine if you authenticate via `OPENAI_API_KEY`, else run `codex login`". The command only sees a stored session, so it says `Not logged in` for a working env-var setup, which is the normal CI arrangement.
 - Subcommand unrecognized (older CLI): report `- Codex auth: unknown (probe unsupported on this CLI)`. Don't silently drop the line — a check that vanishes reads as a check that passed.
 
-### Step 5: CLAUDE.md policies
+### Step 4: CLAUDE.md policies
 
 These two policies are about how the agent works, so review-cycle offers them. Comment and style rules are the project's own: init offers none, and leaves alone a comment policy a `CLAUDE.md` already holds.
 
@@ -130,7 +110,7 @@ For each chosen target file:
 
 If user chose "Skip", print the fix-vs-defer and evidence snippets to the conversation so they can paste manually later. Note: snippets are also always available at `${CLAUDE_PLUGIN_ROOT}/reference/policies.md`.
 
-### Step 6: Summary
+### Step 5: Summary
 
 Print a compact checklist of what was done. One line per item, single status glyph at the start of each line:
 
@@ -143,7 +123,6 @@ Print a compact checklist of what was done. One line per item, single status gly
 review-cycle init summary:
   ✓ Prereqs: git; gate loaded
   ✓ Codex CLI: codex-cli 0.130.0
-  ✓ multi_agent enabled
   - Codex auth: no stored login — fine if you authenticate via OPENAI_API_KEY, else run codex login
   ✓ Policies appended to ~/.claude/CLAUDE.md (backup: .bak)
 
@@ -157,7 +136,6 @@ When something needs manual action, surface it inline with `⚠` and a clear nex
 review-cycle init summary:
   ⚠ Prereqs: gate not loaded — off in /config, or mods did not load (README Requirements)
   - Codex CLI: not installed — review runs Claude-only (npm i -g @openai/codex to add it)
-  - multi_agent: n/a without the CLI
   - Codex auth: n/a without the CLI
   - Policies: skipped by user (snippets at ${CLAUDE_PLUGIN_ROOT}/reference/policies.md)
 
@@ -170,16 +148,12 @@ Keep each line short. Avoid bracketed status fields (`[✓]`) that widen the lay
 
 - **CLAUDE.md exists but is empty or only contains imports**: backup, then append policies. Safe.
 - **CLAUDE.md has different policy text already**: don't clobber, and decide per policy rather than for the file as a whole. A heading that is present is the user's version — leave it alone; a heading that is absent gets appended. Skipping the whole file because one heading matched would mean an upgrade that adds a policy never installs it.
-- **~/.codex/config.toml doesn't exist**: create with `[features]\nmulti_agent = true\n` if user opts in.
-- **~/.codex/config.toml exists but no `[features]` section**: append `[features]\nmulti_agent = true\n` at the end.
-- **`[features]` section exists with other entries**: insert `multi_agent = true` line within that section.
 - **User runs from outside a project**: still useful for global setup (Codex + global CLAUDE.md). Offer only the global CLAUDE.md scope.
 - **User runs init twice**: idempotent. Each check verifies state first.
 
 ## Things to NOT do
 
-- Do NOT enable `multi_agent` without `AskUserQuestion` confirmation. User's codex config requires consent.
 - Do NOT append to CLAUDE.md without confirmation (or without backup). User's instructions are sensitive.
 - Do NOT run `codex login` automatically. It requires an interactive browser flow.
-- Do NOT modify any file outside `~/.codex/`, `~/.claude/`, or the project's `CLAUDE.md`.
+- Do NOT modify any file outside `~/.claude/` or the project's `CLAUDE.md`.
 - Do NOT abort if one step fails. Each step is independent; continue and report state in the final summary.

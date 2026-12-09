@@ -5,7 +5,7 @@
 import { basesWith, defaultBases, failure, reviewablePaths, sha, type Git } from '../base/git';
 import { NO_DEFAULT_BRANCH, pushTargets } from '../base/push-targets';
 import { EMPTY_TREE } from '../base/repo-config';
-import type { PushSpec } from '../base/shell/git-args';
+import { runTimeWords, type PushSpec } from '../base/shell/git-args';
 import { remoteTips, stackPushed, type LeaseIo } from '../base/shell/stack';
 import { coverageAt } from './coverage-git';
 import { describeUncovered, uncoveredOf, type Review } from './witness';
@@ -120,12 +120,8 @@ export async function gitPushUnreviewed(
   reviews: readonly Review[],
 ): Promise<Coverage> {
   if (spec.argv === null) {
-    return {
-      deny: unchecked(
-        'its remote or branch is built at run time',
-        'Write the remote and branch out.',
-      ),
-    };
+    const { why, fix } = runTimeWords(spec);
+    return { deny: unchecked(why, fix) };
   }
   // A dry run before that step would read targets the step can change.
   if (spec.after !== null) {

@@ -123,6 +123,7 @@ describe('a push the user did not ask for', () => {
     ['git push --all origin', 'it pushes every branch'],
     ['git push --tags origin', 'it pushes tags'],
     ['git push origin "$BRANCH"', 'its remote or branch is built at run time'],
+    ['git push "$REMOTE" fix/x', 'its remote or branch is built at run time'],
     ['git fetch && git push origin fix/x', '`git fetch` runs before it in the same command'],
   ])('%s asks whatever the setting: %s', async (command, why) => {
     const r = await judge(command, world(), grant(), 'release');
@@ -215,8 +216,21 @@ describe('a push the user asked for', () => {
     });
     const built = await judge('git push origin "$BRANCH"', world(), grant({ push: 'push' }));
     expect(built).toMatchObject({
-      deny: expect.stringContaining('built at run time'),
+      deny: expect.stringContaining('Write the remote and branch out.'),
     });
+  });
+
+  test('an option built at run time is named, not the remote or branch', async () => {
+    const option = await judge('git push -o "$OPT" origin fix/x', world(), grant(), 'release');
+    expect(option).toMatchObject({
+      deny: expect.stringContaining(
+        'asks whatever the setting: an option of it is built at run time',
+      ),
+    });
+    const command = 'git push --force-with-lease="fix/x:$(git rev-parse HEAD)" origin fix/x';
+    const leased = await judge(command, world(), grant({ push: 'lease' }));
+    expect(leased).toMatchObject({ deny: expect.stringContaining('Write the option out.') });
+    expect(leased).not.toMatchObject({ deny: expect.stringContaining('remote or branch') });
   });
 });
 

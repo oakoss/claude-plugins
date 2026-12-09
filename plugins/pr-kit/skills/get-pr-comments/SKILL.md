@@ -104,4 +104,4 @@ Open questions (still need an answer):
 
 End with a one-line read: is this PR blocked, and on what.
 
-To act on the list, hand it to the fix-vs-defer policy — fix the blocking and should-address items inline, decide the nits. When review-cycle's `mcp__review-cycle__reply` tool exists, answer each thread through it by its id once the fix is pushed, citing the fix commit, rather than with `gh`: it runs unasked when the user's `prUpdates` setting allows it, and says why and what to ask when it does not.
+To act on the list, hand it to the fix-vs-defer policy — fix the blocking and should-address items inline, decide the nits. When review-cycle's `mcp__review-cycle__reply` tool exists, answer each thread through it by its id once the fix is pushed, citing the fix commit, rather than with `gh`: it runs unasked only on threads a bot opened on the user's own open, unapproved pull request, when their `prUpdates` setting allows it; a thread a person opened needs the user's request. It says why and what to ask when it does not.
