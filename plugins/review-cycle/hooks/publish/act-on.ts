@@ -242,6 +242,14 @@ function namedIn(t: Target, quote: string, question: string, here: string | null
   return mentioned.size === 0 ? self === HERE : mentioned.size === 1 && mentioned.has(self);
 }
 
+// The answered question names the target in either spelling of this
+// repository's pull request: `#500` or `owner/name#500`.
+function askedIn(t: Target, question: string, here: string | null): boolean {
+  if (t.pattern.test(question)) return true;
+  if (t.number === undefined || here === null || identityOf(t, here) !== HERE) return false;
+  return mentionsOf(question, t.number, here).has(HERE);
+}
+
 function otherMentions(t: Target, quote: string, question: string, here: string | null) {
   const mentioned = mentionedFor(t, quote, question, here);
   if (mentioned === null || mentioned.size < 2 || !mentioned.has(identityOf(t, here))) return [];
@@ -471,7 +479,7 @@ export function actOnRefusal(
     }
     return null;
   }
-  if (targets.length > 0 && !targets.every((t) => t.pattern.test(question))) {
+  if (targets.length > 0 && !targets.every((t) => askedIn(t, question, here))) {
     if (!IMPLICIT.has(o.step) || !('branch' in o)) {
       return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one`;
     }
