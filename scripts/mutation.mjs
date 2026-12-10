@@ -14,7 +14,12 @@ const root = realpathSync(process.cwd());
 const REPORT = join(root, 'reports/mutation/mutation.json');
 
 // Each module as Stryker matches it: its real path, relative to the repository.
-const modules = process.argv.slice(2).map((m) => {
+const named = process.argv.slice(2);
+if (named.length === 0) {
+  console.error('Name the modules to mutate, e.g. plugins/review-cycle/hooks/publish/consent.ts');
+  process.exit(2);
+}
+const modules = named.map((m) => {
   try {
     const path = relative(root, realpathSync(resolve(root, m)));
     return path.startsWith('..') ? null : path;
@@ -22,10 +27,9 @@ const modules = process.argv.slice(2).map((m) => {
     return null;
   }
 });
-if (modules.length === 0 || modules.includes(null)) {
-  console.error(
-    'Name modules in this repository, e.g. plugins/review-cycle/hooks/publish/consent.ts',
-  );
+const outside = named.filter((_, i) => modules[i] === null);
+if (outside.length > 0) {
+  console.error(`Not a file in this repository: ${outside.join(', ')}`);
   process.exit(2);
 }
 
@@ -52,7 +56,12 @@ if (specs.length === 0) {
 }
 console.log(`Specs that import it:\n${specs.map((s) => `  ${relative(root, s)}`).join('\n')}`);
 
-rmSync(REPORT, { force: true });
+try {
+  rmSync(REPORT, { force: true });
+} catch (error) {
+  console.error(`Could not remove the last report, ${relative(root, REPORT)} (${error.message}).`);
+  process.exit(2);
+}
 const run = spawnSync(
   join(root, 'node_modules/.bin/stryker'),
   ['run', '--mutate', modules.join(',')],
@@ -72,7 +81,13 @@ if (run.signal) {
 if (run.status !== 0) process.exit(run.status ?? 1);
 
 // Stryker passes a run that mutated nothing, so each module must have mutants.
-const files = JSON.parse(readFileSync(REPORT, 'utf8')).files ?? {};
+let files;
+try {
+  files = JSON.parse(readFileSync(REPORT, 'utf8')).files ?? {};
+} catch (error) {
+  console.error(`Stryker left no readable report (${error.message}), so the run proves nothing.`);
+  process.exit(2);
+}
 const empty = modules.filter((m) => (files[m]?.mutants?.length ?? 0) === 0);
 if (empty.length > 0) {
   console.error(`Stryker mutated nothing in ${empty.join(', ')}.`);
