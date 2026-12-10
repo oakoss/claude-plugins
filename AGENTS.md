@@ -175,7 +175,10 @@ With both set, an edit to a hooks module takes effect in the session that made i
 pnpm test          # vitest: modules' pure logic and prose anchors
 pnpm test:hooks    # claude plugin test: the modules' hooks
 pnpm typecheck && pnpm lint && pnpm format:check
+pnpm test:mutation <module>   # Stryker on one pure module, with the specs that import it
 ```
+
+`pnpm test:mutation` answers which guards in a module survive being broken, the question a test review otherwise answers by mutating code by hand: on `consent.ts` it took 11 to 35 s (measured 2026-12-10). It runs only the specs that import the module directly, so a module tested only through another refuses, and a survivor may be one an indirect spec would catch. A surviving mutant is a question, not a finding, since some cannot be caught by any test (`>=` for `>` where equal values give the same result). It is on demand, not in CI.
 
 review-cycle grants a step past the stop-before setting only through its `act_on` tool (`hooks/publish/act-on.ts` checks, `act-on-io.ts` runs it): the agent quotes the user's latest message and names the step, and the grant stands until the step has run (`standing.ts`). A refusal hands the agent the step's act_on input (`offers.ts` `askUser`). A step added to `OFFER_STEPS` needs its grant in `act-on.ts` and its words in `STEP_WORDS`; `spec/publish/act-on.spec.ts` pins each step's grant and that a refusal's input reads back as the same step.
 

@@ -9,11 +9,14 @@
     "lint:fix": "oxlint --fix",
     "test": "vitest run",
     "test:hooks": "claude plugin test plugins/review-cycle && claude plugin test plugins/pr-watch && claude plugin test plugins/session && claude plugin test plugins/comment-check",
+    "test:mutation": "node scripts/mutation.mjs",
     "typecheck": "tsc -p plugins/review-cycle && tsc -p plugins/pr-watch && tsc -p plugins/session && tsc -p plugins/comment-check"
   },
   "devDependencies": {
     "@commitlint/config-conventional": "^21.3.0",
     "@oakoss/oakum": "0.20.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@tanstack/oracles": "0.0.1",
     "commitlint": "^21.3.0",
     "fast-check": "^4.11.0",
