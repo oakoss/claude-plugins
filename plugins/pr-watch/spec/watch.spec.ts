@@ -25,6 +25,7 @@ import {
   isQuotaLow,
   isReleasePull,
   isNetworkError,
+  isTimedOut,
   isRateLimited,
   offlineDelayOf,
   pauseOf,
@@ -769,6 +770,23 @@ describe('isRateLimited', () => {
     expect(isRateLimited(JSON.stringify({ data: { title: 'rate limit' } }), '')).toBe(false);
     expect(isRateLimited('not json', '')).toBe(false);
     expect(isRateLimited('', 'gh: Rate limiting is not enabled. (HTTP 404)')).toBe(false);
+  });
+});
+
+describe('isTimedOut', () => {
+  test('reads a run the host stopped for running too long', () => {
+    expect(isTimedOut('pr-watch: $.process.run(gh) aborted: still running after 30000ms')).toBe(
+      true,
+    );
+  });
+
+  test('is not a command that could not start, or a refusal', () => {
+    for (const error of [
+      'pr-watch: $.process.run: spawn gh ENOENT',
+      'gh: Bad credentials (HTTP 401)',
+    ]) {
+      expect(isTimedOut(error), error).toBe(false);
+    }
   });
 });
 

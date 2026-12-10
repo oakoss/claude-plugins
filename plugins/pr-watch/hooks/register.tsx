@@ -88,6 +88,7 @@ import {
   isReleasePull,
   isNetworkError,
   isRateLimited,
+  isTimedOut,
   OFFLINE_TELL_MS,
   pauseOf,
   untilText,
@@ -533,7 +534,10 @@ async function readGh<T>(
   if (before && (await $.clock.now()) < before.until) {
     throw new RateLimited(before.until);
   }
-  const r = await $.process.run(argv);
+  const r = await $.process.run(argv).catch((error: unknown) => {
+    if (isTimedOut(errorText(error))) throw new Offline(errorText(error), { cause: error });
+    throw error;
+  });
   const left = parseQuota(r.stdout);
   const was = quota.get(host);
   // Reads finish out of order: within one reset window, the lowest count is the latest.

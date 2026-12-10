@@ -445,6 +445,12 @@ export function isNetworkError(stderr: string): boolean {
   return UNREACHABLE.test(stderr);
 }
 
+// A gh that does not answer: a real host rejects the run with "aborted: still
+// running after 30000ms" (measured on Claude Code 2.1.319 and 2.1.341).
+export function isTimedOut(error: string): boolean {
+  return /still running after/i.test(error);
+}
+
 // How long out of reach before someone is told: GIVE_UP_AFTER failed reads' worth.
 export const OFFLINE_TELL_MS = 15 * 60_000;
 

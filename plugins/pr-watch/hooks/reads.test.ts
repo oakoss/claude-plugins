@@ -733,6 +733,40 @@ describe('GitHub out of reach', () => {
     expect(reads(seen.runs) - before).toBe(3);
   });
 
+  test('a gh that never answers is retried as out of reach, never given up on', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await clock.advance(1000);
+    const ui = await band($);
+    gh.rejects = 'aborted: still running after 30000ms';
+    await clock.advance(30 * 60_000);
+    expect(await lineIn(ui)).toMatch(/ · offline, retrying$/);
+    expect(seen.toasts).toEqual([
+      expect.stringMatching(/^pr-watch cannot reach github\.com: .*still running after 30000ms/),
+    ]);
+    gh.rejects = undefined;
+    await clock.advance(61_000);
+    expect(await lineIn(ui)).toMatch(/^#128 ● CI \d+m\d\ds$/);
+  });
+
+  test('a gh that cannot start still gives up after 8 reads', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await clock.advance(1000);
+    gh.rejects = 'spawn gh ENOENT';
+    await clock.advance(30 * 60_000);
+    expect(await lineIn(await band($))).toBeUndefined();
+    expect(seen.toasts).toEqual([
+      expect.stringMatching(/^pr-watch stopped watching #128: .*spawn gh ENOENT$/),
+    ]);
+  });
+
   test('one read at a time tries the host, and every line on it says so', async ($, on) => {
     const clock = mock.clock(on, { now: T0 });
     const gh: Gh = {
