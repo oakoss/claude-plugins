@@ -943,9 +943,9 @@ describe('GitHub out of reach', () => {
     await create($, 'git push -u origin feat/x');
     await clock.advance(16 * 60_000);
     expect(await pushLineIn(await band($))).toBeUndefined();
-    expect(
-      seen.toasts.filter((t) => t.startsWith('pr-watch cannot reach github.com')),
-    ).toHaveLength(1);
+    expect(seen.toasts).toEqual([
+      'pr-watch cannot reach github.com: Post "https://api.github.com/graphql": net/http: TLS handshake timeout. It stopped watching the lines waiting on it; watch them again once it answers.',
+    ]);
   });
 
   test('a push GitHub could not be asked about stays past 90 s', async ($, on) => {
