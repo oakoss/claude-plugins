@@ -328,7 +328,7 @@ async function onSessionStart(
           },
           cyclesBy: {
             type: 'string',
-            enum: ['day', 'week', 'month'],
+            enum: [...PERIODS],
             description:
               "Adds the rollup and `cyclesBy`: the window's cycles totalled for each UTC day, week (from its Monday) or month, oldest first, each without `recent`.",
           },
@@ -507,7 +507,7 @@ async function addRollup(
     if (by !== undefined) {
       const period = PERIODS.find((p) => p === by);
       if (period === undefined) {
-        throw new TypeError(`${JSON.stringify(by)} is no period: give day, week or month`);
+        throw new TypeError(`${JSON.stringify(by)} is no period: give ${PERIODS.join(', ')}`);
       }
       status.cyclesBy = groupBy(cycles, period).map(([from, group]) => {
         const { recent: _, ...totals } = rollupOf(group);

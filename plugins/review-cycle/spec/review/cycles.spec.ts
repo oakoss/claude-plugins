@@ -586,12 +586,17 @@ describe('the cycle store', () => {
   test(`keeps the newest ${KEPT} across every repository, and nothing else in the store`, async () => {
     const s = memoryStore();
     await s.set('rounds:#x@0-t', 1);
+    await s.set('cycles:#x@junk-t', 1);
+    for (let i = 2; i <= KEPT; i++) await recordCycle(s, '/busy/.git', cycle(i), i, 't');
+    // Written after the busy ones but timed before them, so only ordering by
+    // when each was kept prunes it first.
     await recordCycle(s, '/quiet/.git', cycle(1), 1, 't');
-    for (let i = 2; i <= KEPT + 1; i++) await recordCycle(s, '/busy/.git', cycle(i), i, 't');
+    await recordCycle(s, '/busy/.git', cycle(KEPT + 1), KEPT + 1, 't');
     expect(await readCycles(s, '/quiet/.git')).toEqual([]);
     const busy = await readCycles(s, '/busy/.git');
     expect([busy.length, busy[0]?.iterations]).toEqual([KEPT, 2]);
     expect(await s.get('rounds:#x@0-t')).toBe(1);
+    expect(await s.get('cycles:#x@junk-t')).toBe(1);
   });
   test('keeps the cycle, and says so, when the prune fails', async () => {
     const s = memoryStore();

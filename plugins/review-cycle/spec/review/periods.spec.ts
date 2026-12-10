@@ -18,11 +18,17 @@ const cycle = (date: string, head: string) => cycleOf('Iterations: 1 (converged)
 
 test('group cycles oldest period first', () => {
   const groups = groupBy(
-    [cycle('2026-12-14', 'c'), cycle('2026-12-01', 'a'), cycle('2026-12-02', 'b')],
+    [
+      cycle('2026-12-14', 'c'),
+      cycle('2026-12-01', 'a'),
+      cycle('2026-12-08', 'd'),
+      cycle('2026-12-02', 'b'),
+    ],
     'week',
   );
   expect(groups.map(([from, cs]) => [from, cs.map((c) => c.head)])).toEqual([
     ['2026-11-30', ['a', 'b']],
+    ['2026-12-07', ['d']],
     ['2026-12-14', ['c']],
   ]);
 });

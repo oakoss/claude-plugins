@@ -938,8 +938,13 @@ describe('the summary tool', () => {
       ['2026-11-30', 2, false],
       ['2026-12-07', 1, false],
     ]);
+    const windowed = await status({ cyclesBy: 'week', cyclesFrom: '2026-12-01' });
+    expect(windowed.cyclesBy.map((g: any) => [g.from, g.cycles])).toEqual([
+      ['2026-11-30', 1],
+      ['2026-12-07', 1],
+    ]);
     const bad = await status({ cyclesBy: 'year' });
     expect([bad.cycles, bad.cyclesBy]).toEqual([null, undefined]);
-    expect(bad.cyclesError).toContain('give day, week or month');
+    expect(bad.cyclesError).toContain('give day, week, month');
   });
 });
