@@ -216,6 +216,6 @@ Then finish the report with its last line: `Worktree: removed` — or, if remova
 - Do NOT run `gh pr checkout`, `git checkout`, or `git switch` in the user's working tree.
 - Do NOT reuse `$ROOT`/`$WT`-style shell variables across Bash calls — substitute the recorded literal values; each call is a fresh shell.
 - Do NOT post without an explicit ask, and never with event `APPROVE` or `REQUEST_CHANGES`.
-- Do NOT pass `name:` when spawning review subagents — a named background agent parks as `idle` instead of returning its report.
+- Do NOT pass `name:` when spawning review subagents — a named agent is a teammate, which stays parked idle after it reports until TaskStop ends it.
 - Do NOT print a clean verdict under partial coverage.
 - Do NOT auto-create beads or trekker tickets for findings.
