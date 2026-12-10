@@ -7,13 +7,20 @@ on:
   push:
     branches:
       - main
+  # Plugin manifests and Hook tests install the newest Claude Code, so a
+  # release that breaks a plugin shows on its own day, not on the next merge
+  # (2.1.328 broke a hook test that way).
+  schedule:
+    - cron: '17 9 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A scheduled run has its own group: in main's, it would replace a pending
+  # push run and leave that merge commit's CI cancelled.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   # The release branch queues instead of cancelling: a cancellation that races
   # a just-started job can leave it stuck holding this group until its timeout.
   # oakum writes the version PR through the GitHub API in one shot, so there is
