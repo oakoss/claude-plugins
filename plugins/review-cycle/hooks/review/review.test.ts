@@ -920,4 +920,26 @@ describe('the summary tool', () => {
     expect([bad.cycles, bad.error]).toEqual([null, null]);
     expect(bad.cyclesError).toContain('YYYY-MM-DD');
   });
+  test('the status rollup totals each week of the window', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    await ($ as any).session.start({ source: 'startup' });
+    for (const at of ['2026-11-30T12:00:00Z', '2026-12-05T12:00:00Z', '2026-12-07T01:00:00Z']) {
+      w.now = Date.parse(at);
+      await summarize($, FULL);
+    }
+    const status = async (input: object) =>
+      JSON.parse(
+        ((await $.tool.call({ tool: 'mcp__review-cycle__status', ...input })) as { result: string })
+          .result,
+      );
+    const byWeek = await status({ cyclesBy: 'week' });
+    expect(byWeek.cyclesBy.map((g: any) => [g.from, g.cycles, 'recent' in g])).toEqual([
+      ['2026-11-30', 2, false],
+      ['2026-12-07', 1, false],
+    ]);
+    const bad = await status({ cyclesBy: 'year' });
+    expect([bad.cycles, bad.cyclesBy]).toEqual([null, undefined]);
+    expect(bad.cyclesError).toContain('give day, week or month');
+  });
 });

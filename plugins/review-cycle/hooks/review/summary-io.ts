@@ -122,8 +122,9 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     finished.map(([, l]) => l.spend ?? null),
     codex.map(([, n]) => n),
   );
+  let note: string | null;
   try {
-    await recordCycle(storeOf($), root.common, { ...cycle, ...measured }, at, STORE_TAG);
+    note = await recordCycle(storeOf($), root.common, { ...cycle, ...measured }, at, STORE_TAG);
   } catch (error) {
     for (const [id, leg] of finished) reviewState.legs.set(id, leg);
     for (const [path, n] of codex) reviewState.codexRead.set(path, n);
@@ -132,5 +133,5 @@ async function recordSummary($: $, text: string): Promise<string | null> {
   endCycle();
   endChurn();
   void keepReview($);
-  return null;
+  return note;
 }

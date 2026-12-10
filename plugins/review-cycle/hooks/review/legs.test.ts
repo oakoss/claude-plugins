@@ -947,6 +947,20 @@ describe('the own-work note', () => {
     expect(r.result).toContain('may not have kept this cycle');
     expect(await round($, w, 'three')).toHaveLength(1);
   });
+  test('a summary kept without pruning says so, and ends the cycle', async ($, on) => {
+    const store = fakeStore(on, { keysFail: 'keys refused' });
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain('kept this cycle but could not remove older ones');
+    expect(r.result).toContain('keys refused');
+    expect(r.result).not.toMatch(/did not keep|may not have kept/);
+    expect([...store.keys()].filter((k) => k.startsWith('cycles:'))).toHaveLength(1);
+    expect(await round($, w, 'three')).toEqual([]);
+  });
   test('a kept summary starts a new cycle', async ($, on) => {
     fakeStore(on);
     const w = fakeWorld(on);
