@@ -7,23 +7,27 @@
 //   pnpm test:mutation plugins/review-cycle/hooks/publish/consent.ts
 //   pnpm test:mutation <module> <module> …
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
-const modules = process.argv.slice(2);
-if (modules.length === 0) {
-  console.error('Name the modules to mutate, e.g. plugins/review-cycle/hooks/publish/consent.ts');
-  process.exit(2);
-}
-
 const root = realpathSync(process.cwd());
-// A module that is not a file would mutate nothing and still pass.
-const missing = modules.filter((m) => !existsSync(resolve(root, m)));
-if (missing.length > 0) {
-  console.error(`No such module: ${missing.join(', ')}`);
+const REPORT = join(root, 'reports/mutation/mutation.json');
+
+// Each module as Stryker matches it: its real path, relative to the repository.
+const modules = process.argv.slice(2).map((m) => {
+  try {
+    const path = relative(root, realpathSync(resolve(root, m)));
+    return path.startsWith('..') ? null : path;
+  } catch {
+    return null;
+  }
+});
+if (modules.length === 0 || modules.includes(null)) {
+  console.error(
+    'Name modules in this repository, e.g. plugins/review-cycle/hooks/publish/consent.ts',
+  );
   process.exit(2);
 }
-const stem = (path) => realpathSync(resolve(root, path)).replace(/\.tsx?$/, '');
 
 function* specsIn(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,30 +37,22 @@ function* specsIn(dir) {
   }
 }
 
-// The modules a spec imports by a relative path, without their extension.
+// A spec counts when one of its relative imports resolves to a mutated module.
 const IMPORT = /\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]/g;
-const imported = new Map(
-  [...specsIn(join(root, 'plugins')), ...specsIn(join(root, 'tests'))].map((spec) => [
-    spec,
-    new Set(
-      [...readFileSync(spec, 'utf8').matchAll(IMPORT)].map(([, from]) =>
-        resolve(dirname(spec), from).replace(/\.(tsx?|js)$/, ''),
-      ),
-    ),
-  ]),
+const stem = (path) => path.replace(/\.(tsx?|js)$/, '');
+const wanted = new Set(modules.map((m) => stem(join(root, m))));
+const specs = [...specsIn(join(root, 'plugins')), ...specsIn(join(root, 'tests'))].filter((spec) =>
+  [...readFileSync(spec, 'utf8').matchAll(IMPORT)].some(([, from]) =>
+    wanted.has(stem(resolve(dirname(spec), from))),
+  ),
 );
-
-const untested = modules.filter((m) => ![...imported.values()].some((s) => s.has(stem(m))));
-if (untested.length > 0) {
-  console.error(
-    `No spec imports ${untested.join(', ')} directly, so none of its mutants could be caught.`,
-  );
+if (specs.length === 0) {
+  console.error(`No spec imports ${modules.join(', ')} directly, so no test could catch a mutant.`);
   process.exit(2);
 }
-const wanted = new Set(modules.map((m) => stem(m)));
-const specs = [...imported].filter(([, s]) => [...s].some((m) => wanted.has(m))).map(([p]) => p);
 console.log(`Specs that import it:\n${specs.map((s) => `  ${relative(root, s)}`).join('\n')}`);
 
+rmSync(REPORT, { force: true });
 const run = spawnSync(
   join(root, 'node_modules/.bin/stryker'),
   ['run', '--mutate', modules.join(',')],
@@ -73,4 +69,12 @@ if (run.signal) {
   console.error(`Stryker was stopped by ${run.signal}.`);
   process.exit(1);
 }
-process.exit(run.status ?? 1);
+if (run.status !== 0) process.exit(run.status ?? 1);
+
+// Stryker passes a run that mutated nothing, so each module must have mutants.
+const files = JSON.parse(readFileSync(REPORT, 'utf8')).files ?? {};
+const empty = modules.filter((m) => (files[m]?.mutants?.length ?? 0) === 0);
+if (empty.length > 0) {
+  console.error(`Stryker mutated nothing in ${empty.join(', ')}.`);
+  process.exit(2);
+}
