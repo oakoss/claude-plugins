@@ -41,7 +41,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Push builds run everything; PR builds skip ShellCheck when the diff
+      # Non-PR builds run everything; PR builds skip ShellCheck when the diff
       # touches no shell script, and the summary job counts that skip as satisfied.
       - name: Classify the diff
         id: filter
@@ -372,8 +372,8 @@ jobs:
           egress-policy: audit
 
       # Reads every job from `needs`, so a job listed there is gated without
-      # editing this step. A job skips by its own condition (Bump files on
-      # push, ShellCheck with no shell change) or because a job it needs
+      # editing this step. A job skips by its own condition (Bump files off a
+      # PR, ShellCheck with no shell change) or because a job it needs
       # failed, and that one is gated here too.
       - name: Gate on all required jobs
         env:
