@@ -4,6 +4,7 @@
 
 import { messageOf, type Git } from '../base/git';
 import { pushTargets } from '../base/push-targets';
+import { remoteIdentity } from '../base/repo-url';
 import { runTimeWords, type PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
 import { covers, type Grant } from './consent';
@@ -15,7 +16,7 @@ import {
   type Unasked as GhUnasked,
 } from './gh-verdict';
 import { isCore } from './ladder';
-import { askUser } from './offers';
+import { askUser, isBranchName, isRemoteName } from './offers';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from './pr-updates';
 import {
   askingReason,
@@ -168,6 +169,7 @@ export async function judgePush(
         unmet,
         after,
         unchecked,
+        await namedRef(git, top, spec),
       ),
     };
   }
@@ -218,6 +220,41 @@ async function prUpdateFor(
   return 'why' in update ? { ...update, source } : { ...update, setting: prUpdates, source };
 }
 
+type Named = { branch: string; deletes: boolean; remote?: string };
+
+// The one branch a push writes, with the remote git sends it to, so the grant
+// an offer makes fits the same push. A push of several refs, or one an offer
+// cannot name, gets none: a grant covers a whole push, and one offer would not.
+async function namedRef(git: Git, top: string, spec: PushSpec): Promise<Named | null> {
+  if (spec.argv === null || spec.after !== null) return null;
+  const t = await pushTargets(git, top, spec.argv).catch(() => null);
+  const [ref, ...rest] = t?.refs ?? [];
+  if (ref === undefined || rest.length > 0 || !ref.to.startsWith('refs/heads/')) return null;
+  const branch = ref.to.slice('refs/heads/'.length);
+  const remote = await remoteAt(git, top, ref.url);
+  if (!isBranchName(branch) || remote === undefined) return null;
+  // An offer without a remote means origin.
+  return { branch, deletes: ref.flag === '-', ...(remote !== 'origin' && { remote }) };
+}
+
+// The remote that pushes to `url`, compared as a grant compares them. A grant
+// fits by URL alone, so a URL two remotes share takes origin, or the first named.
+async function remoteAt(git: Git, top: string, url: string): Promise<string | undefined> {
+  const to = remoteIdentity(url);
+  const names = await git(['git', 'remote'], { cwd: top }).catch(() => null);
+  let found: string | undefined;
+  for (const name of (names?.stdout ?? '').split('\n').filter((n) => isRemoteName(n))) {
+    const r = await git(['git', 'remote', 'get-url', '--push', '--all', name], { cwd: top }).catch(
+      () => null,
+    );
+    const urls = (r?.stdout ?? '').split('\n').filter((u) => u.trim() !== '');
+    if (!urls.some((u) => remoteIdentity(anonymized(u.trim())) === to)) continue;
+    if (name === 'origin') return name;
+    found ??= name;
+  }
+  return found;
+}
+
 // The gate does not ask: the agent asks in its own words, and the user's
 // answer grants through act_on. `always` is why this push asks whatever the
 // setting, when it does.
@@ -230,6 +267,7 @@ function pushRefusal(
   unmet: { why: string } | null = null,
   needs: Blocker | null = null,
   unchecked: string | null = null,
+  named: Named | null = null,
 ): string {
   const { shown } = consent();
   const blind =
@@ -240,8 +278,20 @@ function pushRefusal(
     unmet === null
       ? ''
       : ` The prUpdates setting lets a push to the user's own open pull request run, but not this one: ${unmet.why}.`;
+  // Only a delete's grant fits a deleted branch, and it fits nothing else.
   const ask = (step: 'force-push-bare' | 'force-push' | 'delete' | 'push') =>
-    askThem({ step, branch: 'fix/x' }, shown);
+    named === null || named.deletes !== (step === 'delete')
+      ? askThem({ step, branch: 'fix/x' }, shown)
+      : askUser(
+          [
+            {
+              step,
+              branch: named.branch,
+              ...(named.remote !== undefined && { remote: named.remote }),
+            },
+          ],
+          shown,
+        );
   // A force to a default branch or a tag is granted for each ref it names.
   const forced = (step: 'force-push-bare' | 'force-push') =>
     needs !== null && 'unnamed' in needs && needs.unnamed.offers !== null
@@ -265,7 +315,9 @@ function pushRefusal(
       if (always === DELETES) {
         return `${refused} A merge the user asked for also covers \`gh pr merge --delete-branch\`. To delete it, ${ask('delete')}`;
       }
-      const how = needs === null ? `To push, ${ask('push')}` : refusedTail(needs, shown, always);
+      const verb =
+        named?.deletes === true ? `To delete it, ${ask('delete')}` : `To push, ${ask('push')}`;
+      const how = needs === null ? verb : refusedTail(needs, shown, always);
       return `${refused}${update} ${how}`;
     }
     default: {

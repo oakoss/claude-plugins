@@ -24,6 +24,8 @@ export type OfferStep = (typeof OFFER_STEPS)[number];
 const PULL = /^(?:(?!-)[\w.-]*[a-z\d][\w.-]*\/(?!-)[\w.-]*[a-z\d][\w.-]*#)?[1-9]\d*$/i;
 const BRANCH = /^(?!-)[\w./-]+$/;
 const REMOTE = /^(?!-|\.{1,2}$)[\w.-]+$/;
+export const isBranchName = (s: string): boolean => BRANCH.test(s);
+export const isRemoteName = (s: string): boolean => REMOTE.test(s);
 const VERSION = /^(?!-)[\w.@/+-]+$/;
 const METHODS = { merge: 'merge', squash: 'squash-merge', rebase: 'rebase-merge' } as const;
 type Method = keyof typeof METHODS;

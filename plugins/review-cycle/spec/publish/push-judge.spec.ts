@@ -23,18 +23,29 @@ const grant = (g: Partial<Grant> = {}): Grant => ({ ...NO_GRANT, ...g });
 const NEW_BRANCH = '*\tHEAD:refs/heads/fix/x\t[new branch]';
 const TO_MAIN = ' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349';
 
+const ORIGIN_ONLY: Record<string, string> = { origin: '/remote.git' };
+
 const answer = (r: Partial<Run>): Promise<Run> =>
   Promise.resolve({ exitCode: 0, stdout: '', stderr: '', ...r });
 
 // git as the push judging sees it: the dry run's ref lines ('fail' for one
-// that fails with none), and the remote's default branch (null when unreadable).
-function world(dry: readonly string[] | 'fail' = [NEW_BRANCH], head: string | null = 'main') {
+// that fails with none), the remote's default branch (null when unreadable),
+// and each remote's push URL.
+function world(
+  dry: readonly string[] | 'fail' = [NEW_BRANCH],
+  head: string | null = 'main',
+  remotes: Record<string, string> = ORIGIN_ONLY,
+) {
   const calls: string[] = [];
   const envs: (Record<string, string> | undefined)[] = [];
   const git: Git = (argv, opts) => {
     const a = argv.join(' ');
     calls.push(a);
     envs.push(opts?.env);
+    if (a === 'git remote') return answer({ stdout: `${Object.keys(remotes).join('\n')}\n` });
+    if (a.startsWith('git remote get-url --push --all ')) {
+      return answer({ stdout: `${remotes[argv.at(-1) ?? ''] ?? ''}\n` });
+    }
     if (argv.includes('--porcelain')) {
       return dry === 'fail'
         ? answer({ exitCode: 128, stderr: 'fatal: Could not read from remote repository.\n' })
@@ -231,6 +242,104 @@ describe('a push the user asked for', () => {
     const leased = await judge(command, world(), grant({ push: 'lease' }));
     expect(leased).toMatchObject({ deny: expect.stringContaining('Write the option out.') });
     expect(leased).not.toMatchObject({ deny: expect.stringContaining('remote or branch') });
+  });
+});
+
+describe('a refusal offers what the push writes, not a stand-in', () => {
+  const DELETED = '-\t:refs/heads/old\t[deleted]';
+  const FORCED = '+\tHEAD:refs/heads/feat/y\tabc...def (forced update)';
+  const NEW = '*\tHEAD:refs/heads/feat/y\t[new branch]';
+  const UPSTREAM = { origin: '/other.git', upstream: '/remote.git' };
+  test.each<[string, string[], StopBefore, Record<string, string> | undefined, string[]]>([
+    [
+      'git push origin --delete old',
+      [DELETED],
+      'release',
+      undefined,
+      ['{"step":"delete","branch":"old"}'],
+    ],
+    [
+      'git push upstream --delete old',
+      [DELETED],
+      'release',
+      UPSTREAM,
+      ['{"step":"delete","branch":"old","remote":"upstream"}'],
+    ],
+    [
+      'git push --force-with-lease origin feat/y',
+      [FORCED],
+      'release',
+      undefined,
+      ['{"step":"force-push","branch":"feat/y"}'],
+    ],
+    [
+      'git push --force origin feat/y',
+      [FORCED],
+      'release',
+      undefined,
+      ['{"step":"force-push-bare","branch":"feat/y"}'],
+    ],
+    ['git push origin feat/y', [NEW], 'push', undefined, ['{"step":"push","branch":"feat/y"}']],
+    [
+      'git push',
+      [NEW],
+      'push',
+      UPSTREAM,
+      ['{"step":"push","branch":"feat/y","remote":"upstream"}'],
+    ],
+    [
+      'git push /remote.git --delete old',
+      [DELETED],
+      'release',
+      undefined,
+      ['{"step":"delete","branch":"old"}'],
+    ],
+    [
+      'git push origin --delete old',
+      [DELETED],
+      'push',
+      undefined,
+      ['{"step":"delete","branch":"old"}'],
+    ],
+    [
+      'git commit -m next && git push origin feat/y',
+      ['=\tHEAD:refs/heads/feat/y\t[up to date]'],
+      'push',
+      undefined,
+      ['{"step":"push","branch":"feat/y"}'],
+    ],
+    [
+      'git push',
+      [NEW],
+      'push',
+      { mirror: '/remote.git', origin: '/remote.git' },
+      ['{"step":"push","branch":"feat/y"}'],
+    ],
+  ])('%s', async (command, dry, stopBefore, remotes, offers) => {
+    const r = await judge(command, world(dry, 'main', remotes), grant(), stopBefore);
+    for (const offer of offers) expect(r).toMatchObject({ deny: expect.stringContaining(offer) });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('fix/x') });
+  });
+  test.each<[string, string[] | 'fail', Record<string, string> | undefined]>([
+    ['git push --force-with-lease origin feat/y', 'fail', undefined],
+    ['git push origin --delete old older', [DELETED, '-\t:refs/heads/older\t[deleted]'], undefined],
+    ['git push origin feat/y :old', [NEW, DELETED], undefined],
+    ['git push /remote.git --delete old', [DELETED], { origin: '/other.git' }],
+    ['git push remote.git feat/y', [NEW], { origin: '/other.git' }],
+    ['git push --force-with-lease origin :old', [DELETED], undefined],
+    ['git push origin HEAD:refs/for/main', ['*\tHEAD:refs/for/main\t[new reference]'], undefined],
+    ['git push origin feat/c++', ['*\tHEAD:refs/heads/feat/c++\t[new branch]'], undefined],
+  ])('%s keeps the stand-in offer', async (command, dry, remotes) => {
+    const r = await judge(command, world(dry, 'main', remotes), grant(), 'push');
+    expect(r).toMatchObject({ deny: expect.stringContaining('"branch":"fix/x"') });
+    expect(r).not.toMatchObject({ deny: expect.stringMatching(/"branch":"(?!fix\/x")/) });
+  });
+  test('a dry run git cannot start still refuses, with the stand-in offer', async () => {
+    const w = world();
+    const git: Git = (argv, opts) =>
+      argv.includes('--porcelain') ? Promise.reject(new Error('spawn EAGAIN')) : w.git(argv, opts);
+    const r = await judge('git push origin feat/y', { ...w, git }, grant(), 'push');
+    expect(r).toMatchObject({ deny: expect.stringContaining('"branch":"fix/x"') });
   });
 });
 
