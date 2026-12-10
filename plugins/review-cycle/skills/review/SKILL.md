@@ -189,7 +189,7 @@ In a single conversation turn, invoke ALL of the following:
 
    All applicable agents fire in parallel.
 
-   **Do not pass `name:` to these spawns**: a named background agent parks as `idle` awaiting messages instead of completing and returning its report, so its findings never arrive. `SendMessage` reaches each by the `agent_id` in its spawn result.
+   **Do not pass `name:` to these spawns**: a named agent is a teammate, which stays parked idle after it reports until TaskStop ends it. `SendMessage` reaches each by the `agent_id` in its spawn result.
 
 **Collecting results, with a stall watchdog.** A background reviewer sometimes goes idle without reporting. Act on whatever wakes you (a completion, an idle notification, a user message):
 
@@ -387,6 +387,6 @@ Only after Phase 10 committed and the cycle deferred something. Never ask the us
 ## Things to NOT do
 
 - Do NOT push or open a pull request that neither the user's words nor their settings cover: the gate refuses it and says how to ask them.
-- Do NOT pass `name:` to Phase 7's spawns either (Phase 3 says why); Phase 7 has no watchdog to notice.
+- Do NOT pass `name:` to Phase 7's spawns either (Phase 3 says why).
 - Do NOT auto-create tracker tickets for deferred findings: Phase 11 fixes the cheap ones and asks before filing any.
 - Do NOT try to turn the gate off. Only the user can, in `/config`.
