@@ -16,6 +16,9 @@ pnpm-debug.log
 
 # Local test artifacts
 .tmp/
+# `pnpm test:mutation`: Stryker's sandbox and its HTML report.
+/.stryker-tmp/
+/reports/
 
 # Local Claude Code overrides
 .claude/settings.local.json
