@@ -8,7 +8,7 @@
 //   pnpm test:mutation <module> <module> …
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const root = realpathSync(process.cwd());
 const REPORT = join(root, 'reports/mutation/mutation.json');
@@ -22,7 +22,7 @@ if (named.length === 0) {
 const modules = named.map((m) => {
   try {
     const path = relative(root, realpathSync(resolve(root, m)));
-    return path.startsWith('..') ? null : path;
+    return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path) ? null : path;
   } catch {
     return null;
   }

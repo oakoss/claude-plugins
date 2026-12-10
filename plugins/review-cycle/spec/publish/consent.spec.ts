@@ -2,7 +2,12 @@ import { describe, expect, test } from 'vitest';
 
 import { combine, EPIC_ID, isGrant, NO_GRANT, type Grant } from '../../hooks/publish/consent';
 
-const grant = (g: Partial<Grant>): Grant => ({ ...NO_GRANT, ...g });
+// Checked, so a test cannot pass on a grant the real code would refuse.
+const grant = (g: Partial<Grant>): Grant => {
+  const built = { ...NO_GRANT, ...g };
+  if (!isGrant(built)) throw new Error(`not a grant: ${JSON.stringify(built)}`);
+  return built;
+};
 
 describe('combine', () => {
   const open = grant({ merge: true });
