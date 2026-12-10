@@ -66,6 +66,8 @@ export type Gh = {
   readsFail?: boolean;
   // GitHub cannot be reached: every GraphQL read fails as gh does on a dropped connection.
   offline?: boolean;
+  // Every GraphQL read's run rejects with this, as a timeout or a gh that cannot start does.
+  rejects?: string;
   // Every pushed-branch read fails with this stderr.
   pushError?: string;
   // That many estimate calls fail first.
@@ -342,6 +344,7 @@ export function world(
       return { value: { exitCode: 1, stdout, stderr: `gh: ${message}\n` } };
     }
     if (gh.readsFail && argv.includes('graphql')) return failed;
+    if (gh.rejects !== undefined && argv.includes('graphql')) return { deny: gh.rejects };
     if (gh.offline && argv.includes('graphql')) {
       const stderr = 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout\n';
       const down = { value: { exitCode: 1, stdout: '', stderr } };

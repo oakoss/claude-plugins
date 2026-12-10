@@ -88,6 +88,7 @@ import {
   isReleasePull,
   isNetworkError,
   isRateLimited,
+  isTimedOut,
   OFFLINE_TELL_MS,
   pauseOf,
   untilText,
@@ -533,7 +534,10 @@ async function readGh<T>(
   if (before && (await $.clock.now()) < before.until) {
     throw new RateLimited(before.until);
   }
-  const r = await $.process.run(argv);
+  const r = await $.process.run(argv).catch((error: unknown) => {
+    if (isTimedOut(errorText(error))) throw new Offline(errorText(error), { cause: error });
+    throw error;
+  });
   const left = parseQuota(r.stdout);
   const was = quota.get(host);
   // Reads finish out of order: within one reset window, the lowest count is the latest.
@@ -930,20 +934,21 @@ async function tick($: $): Promise<void> {
   if (saved.length === 0) return;
   const now = await $.clock.now();
   const known = await read($, estimates);
-  // A host or proxy that will never answer looks like a blip until someone is
-  // told; said before the lines that waited on it can leave.
-  for (const [host, down] of unreachable) {
-    if (down.isTold || now - down.since < OFFLINE_TELL_MS) continue;
-    down.isTold = true;
-    $.ui.toast(
-      `pr-watch cannot reach ${host}: ${down.why}. It keeps trying; unwatch a line with its × if the host or proxy is wrong.`,
-    );
-  }
   // Judged on the list as saved, so a push that replaced a watch since stays.
   const list = await writeWatches($, (all) => {
     const kept = keptOf(all, now, known, { paused, unreachable });
     return { value: kept.isChanged ? kept.list : all, out: kept.list };
   });
+  // A host or proxy that will never answer looks like a blip until someone is
+  // told; said once the tick knows whether any line still waits on it.
+  for (const [host, down] of unreachable) {
+    if (down.isTold || now - down.since < OFFLINE_TELL_MS) continue;
+    down.isTold = true;
+    const then = list.some((w) => w.host === host)
+      ? 'It keeps trying; unwatch a line with its × if the host or proxy is wrong.'
+      : 'It stopped watching the lines waiting on it; watch them again once it answers.';
+    $.ui.toast(`pr-watch cannot reach ${host}: ${down.why}. ${then}`);
+  }
   const pacing = { paused, unreachable, quota, busy, tried, restack, woken, pushedAt, burstUntil };
   for (const w of dueOf(list, now, known, pacing)) void refresh($, w, now);
   if (isMovingOf(list, known)) await update($, clock, () => now);
