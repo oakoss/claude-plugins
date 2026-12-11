@@ -154,7 +154,7 @@ describe('missingFields', () => {
   test.each([
     ['a held round', 'Iterations: 3 (converged)', true],
     ['an own-work exit', 'Iterations: 2 (generating its own work, 4 findings held)', false],
-    ['an empty Premise line', 'Iterations: 2 (converged)\nPremise:   ', true],
+    ['an empty Premise line', 'Iterations: 2 (converged)\nPremise: \t', true],
   ])('asks for a Premise after %s', (_, iterations, held) => {
     expect(missingFields(`${iterations}\n${filled}`, held)).toEqual([premise]);
   });

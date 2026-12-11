@@ -172,6 +172,13 @@ describe("a round's findings from the cycle's own fixes", () => {
     expect(await summarized($)).not.toContain('Premise');
   });
 
+  test('a hold counted after the sweep, before the summary, still asks for a Premise', async ($, on) => {
+    const since = await twoRounds($, on);
+    await sweep($);
+    expect(await counted($, since, held)).toMatchObject({ hold: true });
+    expect(await summarized($)).toContain(PREMISE_ASK);
+  });
+
   test('findings counted after a kept summary, outside any cycle, hold nothing for the next', async ($, on) => {
     fakeStore(on);
     const since = await twoRounds($, on);
