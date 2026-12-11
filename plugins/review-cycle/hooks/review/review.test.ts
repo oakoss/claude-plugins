@@ -769,6 +769,21 @@ describe('the summary tool', () => {
     const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(second.cycles.recent.at(-1).cost).toMatchObject({ minutes: 2, steps: null });
   });
+  test("keeps a finished leg's spend for the next summary when the store refuses one", async ($, on) => {
+    const opts: { refuse?: string } = { refuse: 'disk full' };
+    fakeStore(on, opts);
+    fakeWorld(on);
+    on('turn.step', answered(USAGE));
+    await ($ as any).session.start({ source: 'startup' });
+    const id = await legUnderWay($);
+    await step($, id);
+    await finishLeg($, id, false);
+    expect(await summarize($, FULL)).toContain('may not have kept this cycle');
+    delete opts.refuse;
+    await summarize($, FULL);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.recent.at(-1).cost).toMatchObject({ steps: 1 });
+  });
   test('counts a finished leg once when two summaries run together', async ($, on) => {
     fakeStore(on);
     fakeWorld(on);
@@ -791,6 +806,17 @@ describe('the summary tool', () => {
     await summarize($, FULL);
     const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(second.cycles.cost.codexTokens).toBe(105);
+  });
+  test('keeps the Codex tokens codex_log read for the next summary when the store refuses one', async ($, on) => {
+    const opts: { refuse?: string } = {};
+    fakeStore(on, opts);
+    await tokensWith($, on, { CODEX_HOME: '/codex' }, '/codex');
+    opts.refuse = 'disk full';
+    expect(await summarize($, FULL)).toContain('may not have kept this cycle');
+    delete opts.refuse;
+    await summarize($, FULL);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.recent.at(-1).cost).toMatchObject({ codexTokens: 105 });
   });
   test('keeps no block without an Iterations line, and counts a partly read one as incomplete', async ($, on) => {
     const store = fakeStore(on);

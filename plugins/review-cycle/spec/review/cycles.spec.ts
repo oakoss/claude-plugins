@@ -604,7 +604,7 @@ describe('the cycle store', () => {
     const refused = new Error('delete refused');
     const failing: Store = { ...s, delete: () => Promise.reject(refused) };
     const pruned = await recordCycle(failing, '/r/.git', cycle(KEPT + 1), KEPT + 1, 't');
-    expect(pruned).toEqual({ pruneError: refused });
+    expect(pruned?.pruneError).toBe(refused);
     const over = await s.keys();
     expect(over.length).toBe(KEPT + 1);
     expect(await recordCycle(s, '/r/.git', cycle(KEPT + 2), KEPT + 2, 't')).toBeNull();
