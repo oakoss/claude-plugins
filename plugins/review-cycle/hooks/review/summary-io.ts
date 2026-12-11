@@ -122,15 +122,21 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     finished.map(([, l]) => l.spend ?? null),
     codex.map(([, n]) => n),
   );
-  try {
-    await recordCycle(storeOf($), root.common, { ...cycle, ...measured }, at, STORE_TAG);
-  } catch (error) {
+  const kept = await recordCycle(
+    storeOf($),
+    root.common,
+    { ...cycle, ...measured },
+    at,
+    STORE_TAG,
+  ).catch((error: unknown) => {
     for (const [id, leg] of finished) reviewState.legs.set(id, leg);
     for (const [path, n] of codex) reviewState.codexRead.set(path, n);
     throw error;
-  }
+  });
   endCycle();
   endChurn();
   void keepReview($);
-  return null;
+  return kept === null
+    ? null
+    : `review-cycle kept this cycle but could not remove older ones (${messageOf(kept.pruneError)}); a later cycle removes them.`;
 }

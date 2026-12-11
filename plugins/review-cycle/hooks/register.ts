@@ -71,6 +71,7 @@ import {
   turnTree,
 } from './review/nudge-io';
 import { ownWorkFor } from './review/own-work-io';
+import { PERIODS, rollupsBy } from './review/periods';
 import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
@@ -325,6 +326,12 @@ async function onSessionStart(
             description:
               'Adds the rollup, totalling only the cycles kept before this UTC day, as YYYY-MM-DD.',
           },
+          cyclesBy: {
+            type: 'string',
+            enum: [...PERIODS],
+            description:
+              "Adds the rollup and `cyclesBy`: the window's cycles totalled for each UTC day, week (from its Monday) or month, oldest first, each without `recent`.",
+          },
           branch: {
             type: ['boolean', 'string'],
             description:
@@ -416,9 +423,14 @@ async function onStatus(
             );
     }
     // `true` as text too, as a client without the option's schema sends it.
-    if (String(e.rollup) === 'true' || e.cyclesFrom !== undefined || e.cyclesBefore !== undefined) {
+    if (
+      String(e.rollup) === 'true' ||
+      e.cyclesFrom !== undefined ||
+      e.cyclesBefore !== undefined ||
+      e.cyclesBy !== undefined
+    ) {
       const window = { from: dayOf(e.cyclesFrom), before: dayOf(e.cyclesBefore) };
-      await addRollup($, root.common, status, window);
+      await addRollup($, root.common, status, window, e.cyclesBy);
     }
     // A client that does not know the option's schema sends `true` as text.
     const current = e.branch === true || e.branch === 'true';
@@ -476,6 +488,7 @@ async function addRollup(
   common: string,
   status: Record<string, unknown>,
   window: { from?: string; before?: string },
+  by: unknown,
 ): Promise<void> {
   status.legSpend = [...reviewState.legs].flatMap(([agentId, l]) =>
     l.spend === undefined ? [] : [{ agentId, type: l.type, ...l.spend }],
@@ -488,8 +501,10 @@ async function addRollup(
     status.roundsError = messageOf(error);
   }
   try {
-    const cycles = await within($, readCycles(storeOf($), common), 'reading review cycles');
-    status.cycles = rollupOf(cyclesIn(cycles, window));
+    const kept = await within($, readCycles(storeOf($), common), 'reading review cycles');
+    const cycles = cyclesIn(kept, window);
+    status.cycles = rollupOf(cycles);
+    if (by !== undefined) status.cyclesBy = rollupsBy(cycles, by);
   } catch (error) {
     status.cycles = null;
     status.cyclesError = messageOf(error);

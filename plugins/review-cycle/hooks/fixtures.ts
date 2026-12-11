@@ -555,6 +555,7 @@ export function fakeStore(
   opts: {
     refuse?: string;
     readFails?: string;
+    keysFail?: string;
     hangFirstGet?: boolean;
   } = {},
 ): Map<string, unknown> {
@@ -569,7 +570,7 @@ export function fakeStore(
     store.set(e.key, structuredClone(e.value));
     return { value: undefined };
   });
-  on('store.keys', () => ({ value: [...store.keys()] }));
+  on('store.keys', () => (opts.keysFail ? { deny: opts.keysFail } : { value: [...store.keys()] }));
   on('store.delete', ($: unknown, e: { key: string }) => {
     store.delete(e.key);
     return { value: undefined };

@@ -583,11 +583,54 @@ describe('the cycle store', () => {
     const kept = await readCycles(s, '/r/.git');
     expect([kept.length, kept[0]?.iterations]).toEqual([KEPT, 3]);
   });
-  test('keeps nothing, and throws, when the prune fails', async () => {
+  test(`keeps the newest ${KEPT} across every repository, and nothing else in the store`, async () => {
     const s = memoryStore();
-    const failing: Store = { ...s, keys: () => Promise.reject(new Error('keys refused')) };
-    await expect(recordCycle(failing, '/r/.git', cycle(1), 1, 't')).rejects.toThrow('keys refused');
-    expect(await iterationsIn(s)).toEqual([]);
+    await s.set('rounds:#x@0-t', 1);
+    await s.set('cycles:#x@junk-t', 1);
+    for (let i = 2; i <= KEPT; i++) await recordCycle(s, '/busy/.git', cycle(i), i, 't');
+    // Written after the busy ones but timed before them, so only ordering by
+    // when each was kept prunes it first.
+    await recordCycle(s, '/quiet/.git', cycle(1), 1, 't');
+    await recordCycle(s, '/busy/.git', cycle(KEPT + 1), KEPT + 1, 't');
+    expect(await readCycles(s, '/quiet/.git')).toEqual([]);
+    const busy = await readCycles(s, '/busy/.git');
+    expect([busy.length, busy[0]?.iterations]).toEqual([KEPT, 2]);
+    expect(await s.get('rounds:#x@0-t')).toBe(1);
+    expect(await s.get('cycles:#x@junk-t')).toBe(1);
+  });
+  test('keeps the cycle, and returns the error, when the prune fails', async () => {
+    const s = memoryStore();
+    for (let i = 1; i <= KEPT; i++) await recordCycle(s, '/r/.git', cycle(i), i, 't');
+    const refused = new Error('delete refused');
+    const failing: Store = { ...s, delete: () => Promise.reject(refused) };
+    const pruned = await recordCycle(failing, '/r/.git', cycle(KEPT + 1), KEPT + 1, 't');
+    expect(pruned?.pruneError).toBe(refused);
+    const over = await s.keys();
+    expect(over.length).toBe(KEPT + 1);
+    expect(await recordCycle(s, '/r/.git', cycle(KEPT + 2), KEPT + 2, 't')).toBeNull();
+    const back = await s.keys();
+    const kept = await readCycles(s, '/r/.git');
+    expect([back.length, kept.at(-1)?.iterations]).toEqual([KEPT, KEPT + 2]);
+  });
+  test('frees room before the write, so a store full of cycles takes the next one', async () => {
+    const s = memoryStore();
+    for (let i = 1; i <= KEPT + 1; i++) await s.set(`cycles:#x@${i}-t`, cycle(i));
+    const full: Store = {
+      ...s,
+      set: async (k, v) => {
+        const keys = await s.keys();
+        if (keys.length > KEPT) throw new Error('store over 4 MiB');
+        await s.set(k, v);
+      },
+    };
+    await expect(recordCycle(full, '/r/.git', cycle(1), KEPT + 2, 't')).resolves.toBeNull();
+  });
+  test('keeps a cycle whose clock reads older than every cycle kept', async () => {
+    const s = memoryStore();
+    for (let i = 1; i <= KEPT; i++) await recordCycle(s, '/r/.git', cycle(i), 100 + i, 't');
+    await recordCycle(s, '/r/.git', cycle(KEPT + 1), 1, 't');
+    const kept = await readCycles(s, '/r/.git');
+    expect(kept[0]?.iterations).toBe(KEPT + 1);
   });
   const finding = { legs: ['codex'], side: 'above', iteration: 1 };
   const spent = {

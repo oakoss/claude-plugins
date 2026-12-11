@@ -4,7 +4,7 @@
 // side of Phase 6's bar, and how many later findings its own fixes caused.
 // Pure; `storeOf` in base/engine.ts binds the store.
 
-import { entryName, prune, readJournal, writeEntry } from '../base/journal';
+import { entryName, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
 import { hashOf } from './ledger/ledger';
 
@@ -382,26 +382,45 @@ const isMeasured = (x: unknown): x is Measured => {
   return isCountOrNull(m.codexTokens) && SPEND_KEYS.every((k) => isCount(m[k]));
 };
 
-// Enough cycles to compare a change to the loop before and after.
-export const KEPT = 100;
+// The newest cycles kept across every repository: about 800 bytes each, so
+// they stay well inside the plugin store's 4 MiB, which every gate record shares.
+export const KEPT = 1000;
 
-const baseOf = (common: string) => `cycles:${hashOf(common)}@`;
+const CYCLES = 'cycles:';
+const baseOf = (common: string) => `${CYCLES}${hashOf(common)}@`;
 
 export function readCycles(store: Store, common: string): Promise<Cycle[]> {
   return readJournal(store, baseOf(common), isCycle, KEPT);
 }
 
-// Prunes to make room, then writes, so a failure at either step means the
-// cycle was not kept.
+// Prunes to make room, then writes, so a failed write means the cycle was not
+// kept. A failed prune does not stop the write: its error comes back, and the
+// store runs over `KEPT` until a later prune succeeds.
 export async function recordCycle(
   store: Store,
   common: string,
   cycle: Cycle,
   at: number,
   tag: string,
-): Promise<void> {
-  await prune(store, baseOf(common), KEPT - 1);
+): Promise<{ pruneError: unknown } | null> {
+  const pruned = await pruneEvery(store, KEPT - 1).then(
+    () => null,
+    (error: unknown) => ({ pruneError: error }),
+  );
   await writeEntry(store, baseOf(common), entryName(at, tag), cycle);
+  return pruned;
+}
+
+// The oldest cycles of every repository go first, so a busy repository's
+// history displaces a quiet one's.
+async function pruneEvery(store: Store, kept: number): Promise<void> {
+  const keys = await store.keys();
+  const named = keys.flatMap((k): [number, string][] => {
+    const at = Number(k.slice(k.indexOf('@') + 1).split('-')[0]);
+    return k.startsWith(CYCLES) && Number.isSafeInteger(at) ? [[at, k]] : [];
+  });
+  const oldest = named.toSorted(([a], [b]) => a - b).slice(0, Math.max(0, named.length - kept));
+  await Promise.all(oldest.map(([, k]) => store.delete(k)));
 }
 
 // Whether a cycle left anything unread: a count or Convergence line it could
