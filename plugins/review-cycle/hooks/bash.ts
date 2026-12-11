@@ -270,6 +270,10 @@ export async function onBash(
   return notes.length === 0 ? r : { ...r, context: [...(r.context ?? []), ...notes] };
 }
 
+// The settings check in base/settings.ts matches text, so a false alarm can be
+// told from a catch.
+const SWITCHED_BY_BASH = `${SWITCHED_BY_USER} The check reads the command's text, so it can refuse a command that only reads a settings file or only mentions claude plugin disable, uninstall or remove.`;
+
 async function judgeBash(
   $: $,
   e: Input<BashHook>,
@@ -281,7 +285,7 @@ async function judgeBash(
   const { review, publish } = baseState.gates;
   await loadShellAliases($);
   const reading = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
-  if (reading.touchesGate) return deny(SWITCHED_BY_USER);
+  if (reading.touchesGate) return deny(SWITCHED_BY_BASH);
   const cls = reading.classification;
   if (cls.kind === 'refuse') return deny(cls.reason);
   // A gh command beside a commit or push is refused by classify.
