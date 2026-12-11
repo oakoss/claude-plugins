@@ -453,6 +453,11 @@ async function onStatus(
       );
       status.ownWork = own;
       reviewState.hint.held = 'hold' in own && own.hold;
+      // A cycle with no round kept has nothing to hold.
+      if (reviewState.hint.held && !reviewState.held && reviewState.roundTrees.length > 0) {
+        reviewState.held = true;
+        void keep($);
+      }
     }
     if (c === null) status.error = 'could not diff the working tree';
   } catch (error) {

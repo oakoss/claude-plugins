@@ -57,6 +57,13 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
   expect(section(9)).toContain(
     'Iterations: N (converged | ceiling of <max> reached, N findings held | generating its own work, N findings held |',
   );
+  // The summary tool asks a held cycle for this line (cycles.ts missingFields).
+  expect(section(9)).toContain(
+    'Premise: <only after a held round: the assumption the held fixes shared — the run that tested it',
+  );
+  expect(section(10)).toContain(
+    'First write down the premise the held fixes shared and run what tests it',
+  );
 });
 
 test("the review skill records each round's cost as its legs report", () => {

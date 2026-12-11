@@ -87,6 +87,8 @@ export type ReviewState = {
   roundTrees: string[];
   // The session whose cycle roundTrees belongs to.
   churnSession: string | null;
+  // A round of this cycle held (ownWork.hold), so its summary needs a Premise.
+  held: boolean;
   summaryWarned: boolean;
   // Read at a turn's end so a render never runs git; `stale` lets a turn that
   // changed no files skip the read (186 ms measured on 390 files).
@@ -112,6 +114,7 @@ export const reviewState: ReviewState = {
   codexStarts: new Map(),
   roundTrees: [],
   churnSession: null,
+  held: false,
   summaryWarned: false,
   hint: { unreviewed: 0, held: false, stale: true },
 };
@@ -160,6 +163,7 @@ export function endCycle(): void {
 // sweep does not.
 export function endChurn(): void {
   reviewState.roundTrees = [];
+  reviewState.held = false;
   reviewState.summaryWarned = false;
 }
 

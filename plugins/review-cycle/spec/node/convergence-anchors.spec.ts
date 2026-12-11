@@ -53,7 +53,7 @@ test('fixes generating their own work get the structural fix in this branch, una
   const text = skillText('review-cycle', 'review');
   const ten = text.slice(text.indexOf('### Phase 10'));
   expect(ten).toContain(
-    "Outside a job (Phase 1), held findings in an area an earlier iteration also fixed, or that `ownWork` attributed to this cycle's fixes, mean the fixes are generating their own work: neither patch them nor ask. Make the structural fix in this branch (a case table for the whole class, or one rule), asking the user first only when it changes behaviour they decided; once re-reviewed as below, commit it on its own, not as fixups. For the other findings held at the ceiling outside a job (Phase 1),",
+    "Outside a job (Phase 1), held findings in an area an earlier iteration also fixed, or that `ownWork` attributed to this cycle's fixes, mean the fixes are generating their own work: neither patch them nor ask. First write down the premise the held fixes shared and run what tests it, since a structural fix built on the same untested premise draws the same findings; the summary's `Premise:` line names both, or `none shared` and why. Make the structural fix in this branch (a case table for the whole class, or one rule), asking the user first only when it changes behaviour they decided; once re-reviewed as below, commit it on its own, not as fixups. For the other findings held at the ceiling outside a job (Phase 1),",
   );
   expect(ten).toContain(
     "The structural fix, and held findings applied, get the re-review Phase 6 gives their class, outside Phase 5's ceiling rule, counted per Phase 6, and that pass's own findings follow Phase 8's rule: one more pass, then stop and list.",

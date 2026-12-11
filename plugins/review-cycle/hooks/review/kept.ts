@@ -43,6 +43,7 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
     reviewing: s.reviewing,
     roundTrees: s.roundTrees,
     churnSession: s.churnSession,
+    held: s.held,
   };
 }
 
@@ -67,6 +68,7 @@ export function restoredReviewOf(k: KeptReview): RestoredReview {
     reviewing: k.reviewing,
     roundTrees: k.roundTrees,
     churnSession: k.churnSession,
+    held: k.held,
   } satisfies Record<keyof RestoredReview, unknown>;
 }
 
@@ -160,6 +162,7 @@ export function isKeptReview(k: unknown): k is KeptReview {
     isStrings(k.reviewerChanges) &&
     (k.reviewing === null || typeof k.reviewing === 'string') &&
     isStrings(k.roundTrees) &&
-    (k.churnSession === null || typeof k.churnSession === 'string')
+    (k.churnSession === null || typeof k.churnSession === 'string') &&
+    typeof k.held === 'boolean'
   );
 }
