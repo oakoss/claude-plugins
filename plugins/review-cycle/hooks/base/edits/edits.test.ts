@@ -34,6 +34,12 @@ describe('the switch in settings files', () => {
     );
     expect(denied(r, 'only by the user')).toBe(true);
   });
+  test('a Bash refusal says the check reads the command text', async ($, on) => {
+    fakeWorld(on, { files: { [SETTINGS]: on_ } });
+    const r = await bash($, `sed -i '' 's/true/false/' ${SETTINGS}`);
+    expect(denied(r, 'only by the user')).toBe(true);
+    expect(denied(r, "The check reads the command's text")).toBe(true);
+  });
   test('an edit elsewhere in the file runs', async ($, on) => {
     fakeWorld(on, { files: { [SETTINGS]: on_ } });
     expect(ran(await $.tool.call(edit('"dark"', '"light"')))).toBe(true);
