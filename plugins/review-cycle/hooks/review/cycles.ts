@@ -4,7 +4,6 @@
 // side of Phase 6's bar, and how many later findings its own fixes caused.
 // Pure; `storeOf` in base/engine.ts binds the store.
 
-import { messageOf } from '../base/git';
 import { entryName, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
 import { hashOf } from './ledger/ledger';
@@ -395,22 +394,21 @@ export function readCycles(store: Store, common: string): Promise<Cycle[]> {
 }
 
 // Prunes to make room, then writes, so a failed write means the cycle was not
-// kept. A failed prune does not stop the write: it comes back as a note, and
-// the store runs over `KEPT` until a later prune succeeds.
+// kept. A failed prune does not stop the write: its error comes back, and the
+// store runs over `KEPT` until a later prune succeeds.
 export async function recordCycle(
   store: Store,
   common: string,
   cycle: Cycle,
   at: number,
   tag: string,
-): Promise<string | null> {
-  const note = await pruneEvery(store, KEPT - 1).then(
+): Promise<{ pruneError: unknown } | null> {
+  const pruned = await pruneEvery(store, KEPT - 1).then(
     () => null,
-    (error: unknown) =>
-      `review-cycle kept this cycle but could not remove older ones (${messageOf(error)}); a later cycle removes them.`,
+    (error: unknown) => ({ pruneError: error }),
   );
   await writeEntry(store, baseOf(common), entryName(at, tag), cycle);
-  return note;
+  return pruned;
 }
 
 // The oldest cycles of every repository go first, so a busy repository's

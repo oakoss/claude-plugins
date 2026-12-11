@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { cycleOf } from '../../hooks/review/cycles';
-import { groupBy, periodOf } from '../../hooks/review/periods';
+import { groupBy, periodOf, rollupsBy } from '../../hooks/review/periods';
 
 test.each([
   ['2026-12-10', 'day', '2026-12-10'],
@@ -31,4 +31,13 @@ test('group cycles oldest period first', () => {
     ['2026-12-07', ['d']],
     ['2026-12-14', ['c']],
   ]);
+});
+
+test("total each period's cycles, without recent", () => {
+  const rollups = rollupsBy([cycle('2026-12-01', 'a'), cycle('2026-12-14', 'b')], 'month');
+  expect(rollups.map((r) => [r.from, r.cycles, 'recent' in r])).toEqual([['2026-12-01', 2, false]]);
+});
+
+test.each([['year'], [7], [null]])('refuse %j as a period, naming the periods', (by) => {
+  expect(() => rollupsBy([], by)).toThrow('give day, week, month');
 });

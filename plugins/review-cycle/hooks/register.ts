@@ -71,7 +71,7 @@ import {
   turnTree,
 } from './review/nudge-io';
 import { ownWorkFor } from './review/own-work-io';
-import { groupBy, PERIODS } from './review/periods';
+import { PERIODS, rollupsBy } from './review/periods';
 import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
@@ -504,16 +504,7 @@ async function addRollup(
     const kept = await within($, readCycles(storeOf($), common), 'reading review cycles');
     const cycles = cyclesIn(kept, window);
     status.cycles = rollupOf(cycles);
-    if (by !== undefined) {
-      const period = PERIODS.find((p) => p === by);
-      if (period === undefined) {
-        throw new TypeError(`${JSON.stringify(by)} is no period: give ${PERIODS.join(', ')}`);
-      }
-      status.cyclesBy = groupBy(cycles, period).map(([from, group]) => {
-        const { recent: _, ...totals } = rollupOf(group);
-        return { from, ...totals };
-      });
-    }
+    if (by !== undefined) status.cyclesBy = rollupsBy(cycles, by);
   } catch (error) {
     status.cycles = null;
     status.cyclesError = messageOf(error);

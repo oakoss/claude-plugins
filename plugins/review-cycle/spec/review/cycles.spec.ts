@@ -598,12 +598,13 @@ describe('the cycle store', () => {
     expect(await s.get('rounds:#x@0-t')).toBe(1);
     expect(await s.get('cycles:#x@junk-t')).toBe(1);
   });
-  test('keeps the cycle, and says so, when the prune fails', async () => {
+  test('keeps the cycle, and returns the error, when the prune fails', async () => {
     const s = memoryStore();
     for (let i = 1; i <= KEPT; i++) await recordCycle(s, '/r/.git', cycle(i), i, 't');
-    const failing: Store = { ...s, delete: () => Promise.reject(new Error('delete refused')) };
-    const note = await recordCycle(failing, '/r/.git', cycle(KEPT + 1), KEPT + 1, 't');
-    expect(note).toContain('delete refused');
+    const refused = new Error('delete refused');
+    const failing: Store = { ...s, delete: () => Promise.reject(refused) };
+    const pruned = await recordCycle(failing, '/r/.git', cycle(KEPT + 1), KEPT + 1, 't');
+    expect(pruned).toEqual({ pruneError: refused });
     const over = await s.keys();
     expect(over.length).toBe(KEPT + 1);
     expect(await recordCycle(s, '/r/.git', cycle(KEPT + 2), KEPT + 2, 't')).toBeNull();

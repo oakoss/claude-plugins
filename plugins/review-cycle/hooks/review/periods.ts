@@ -1,6 +1,6 @@
 // Kept cycles grouped by UTC day, week or month, for the status rollup.
 
-import type { Cycle } from './cycles';
+import { rollupOf, type Cycle, type Rollup } from './cycles';
 
 export const PERIODS = ['day', 'week', 'month'] as const;
 export type Period = (typeof PERIODS)[number];
@@ -21,4 +21,20 @@ export function groupBy(cycles: readonly Cycle[], by: Period): [string, Cycle[]]
     groups.set(p, [...(groups.get(p) ?? []), c]);
   }
   return [...groups].toSorted(([a], [b]) => (a < b ? -1 : 1));
+}
+
+// Each period's totals, oldest first, without `recent`; `by` as the status tool
+// was given it, so a value that names no period throws.
+export function rollupsBy(
+  cycles: readonly Cycle[],
+  by: unknown,
+): ({ from: string } & Omit<Rollup, 'recent'>)[] {
+  const period = PERIODS.find((p) => p === by);
+  if (period === undefined) {
+    throw new TypeError(`${JSON.stringify(by)} is no period: give ${PERIODS.join(', ')}`);
+  }
+  return groupBy(cycles, period).map(([from, group]) => {
+    const { recent: _, ...totals } = rollupOf(group);
+    return { from, ...totals };
+  });
 }
