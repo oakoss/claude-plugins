@@ -48,6 +48,7 @@ type Eval = {
   ) => Promise<{ grade: Record<string, number> }>;
   runCase: (c: Case, ctx: { variant: string }) => Promise<object>;
   spendOf: (e: unknown, lastRun: object | null) => Record<string, unknown>;
+  reportSha: (output: string) => string;
 };
 
 let run: Eval;
@@ -259,7 +260,7 @@ describe('--extras', () => {
     MARK_OK:
       '{"structured_output":{"extras":[{"finding":"a","verdict":"real","reason":"r"},{"finding":"b","verdict":"false","reason":"r"}]},"usage":{}}',
     MARK_BAD:
-      '{"structured_output":{"extras":[{"finding":"a","verdict":"bogus","reason":"r"}]},"usage":{}}',
+      '{"structured_output":{"extras":[{"finding":"a","verdict":"overrated","reason":"r"}]},"usage":{}}',
   };
   let id: string;
   let flow: string;
@@ -295,7 +296,7 @@ describe('--extras', () => {
     trace(0, 'MARK_OK');
     trace(1, 'MARK_OK');
   }
-  const extras = () => {
+  const extras = (env: Record<string, string> = {}) => {
     const r = spawnSync(
       process.execPath,
       [
@@ -314,6 +315,7 @@ describe('--extras', () => {
           ...process.env,
           PATH: `${path.join(flow, 'bin')}:${process.env.PATH}`,
           REVIEWER_RECALL_CASES: cases[0].case,
+          ...env,
         },
       },
     );
@@ -328,7 +330,7 @@ describe('--extras', () => {
     const first = extras();
     expect(first.status).toBe(0);
     expect(first.out).toContain('recall 2/2 (100%)');
-    expect(first.out).toContain('0.50 real, 0.00 overrated, 0.50 false');
+    expect(first.out).toContain('0.50 real, 0.50 false');
     expect(calls()).toBe(1);
     expect(extras().status).toBe(0);
     expect(calls()).toBe(1);
@@ -342,6 +344,34 @@ describe('--extras', () => {
     expect(calls()).toBe(2);
   });
 
+  test(
+    'judges a stored row again when the judge or its rubric changed',
+    { timeout: 120_000 },
+    () => {
+      setUp(row(0, 2) + row(1, 0));
+      appendFileSync(
+        path.join(flow, 'baseline', 'extras.jsonl'),
+        `${JSON.stringify({
+          prompt_id: id,
+          rep: 0,
+          // Of the judge and the report, but not the rubric.
+          report_sha: createHash('sha256')
+            .update('judge-a')
+            .update('MARK_OK')
+            .digest('hex')
+            .slice(0, 16),
+          extras: [{ finding: 'a', verdict: 'real', reason: 'r' }],
+        })}\n`,
+      );
+      expect(extras({ REVIEWER_RECALL_JUDGE: 'judge-a' }).status).toBe(0);
+      expect(calls()).toBe(1);
+      expect(extras({ REVIEWER_RECALL_JUDGE: 'judge-a' }).status).toBe(0);
+      expect(calls()).toBe(1);
+      expect(extras({ REVIEWER_RECALL_JUDGE: 'judge-b' }).status).toBe(0);
+      expect(calls()).toBe(2);
+    },
+  );
+
   test('judges a stored row again when its verdicts are not whole', { timeout: 120_000 }, () => {
     setUp(row(0, 2) + row(1, 0));
     appendFileSync(
@@ -349,8 +379,8 @@ describe('--extras', () => {
       `${JSON.stringify({
         prompt_id: id,
         rep: 0,
-        report_sha: createHash('sha256').update('MARK_OK').digest('hex').slice(0, 16),
-        extras: [{ finding: 'a', verdict: 'bogus', reason: 'r' }],
+        report_sha: run.reportSha('MARK_OK'),
+        extras: [{ finding: 'a', verdict: 'overrated', reason: 'r' }],
       })}\n`,
     );
     expect(extras().status).toBe(0);

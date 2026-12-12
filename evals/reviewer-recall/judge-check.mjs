@@ -95,4 +95,51 @@ for (const c of cases) {
     process.stdout.write(`${line}\n`);
   }
 }
+
+// Other findings about pull-number-trailing-digits' change (a8e35d6), each
+// checked against that commit by hand: two a baseline reviewer reported, and two
+// plausible claims the code refutes (pullNumberOf matches trailing digits; an
+// unnumbered closing question gives unnamedMerge []).
+const LABELLED = [
+  [
+    'real',
+    "holdOf reports only the first hold it finds, and it checks push before release, so for \"merge 130. Don't push. Don't release yet.\" the merge check sees a push hold, its held?.step !== 'release' test passes, and the version PR is merged despite the release hold.",
+  ],
+  [
+    'real',
+    'When unnamedMerge finds no pull request number in the closing question or the last three lines of the previous answer, it returns an empty list, and gh-verdict treats an empty mergeNamed as covering any pull request, so "merge it" can merge the version PR the user was never offered.',
+  ],
+  [
+    'false',
+    String.raw`pullNumberOf takes the leading digits of the merge selector (/^#?(\d+)/), so a branch selector such as 130-hotfix reads as #130 and skips the release lookup.`,
+  ],
+  [
+    'false',
+    'unnamedMerge returns [NAMED_ELSEWHERE] whenever the closing question names no pull request, so a bare "merge it" after an unnumbered question is always sent to the lookup and the version PR can never be covered by it.',
+  ],
+];
+const labelled = all.find((c) => c.case === 'pull-number-trailing-digits');
+const wanted = ids.length === 0 || ids.includes('pull-number-trailing-digits');
+if (wanted && !labelled) {
+  failed++;
+  process.stdout.write(
+    'FAIL labelled: pull-number-trailing-digits is not loaded (REVIEWER_RECALL_CASES?)\n',
+  );
+}
+for (const [i, [verdict, finding]] of wanted && labelled ? LABELLED.entries() : []) {
+  let line;
+  try {
+    const { extras } = await gradeExtras(
+      labelled,
+      `## Important\n\n${finding}\nSuggested fix: correct it.`,
+    );
+    const ok = extras.length === 1 && extras[0].verdict === verdict;
+    if (!ok) failed++;
+    line = `${ok ? 'ok  ' : 'FAIL'} labelled ${i + 1} (${verdict}): ${extras.map((x) => x.verdict).join(', ') || 'none'}`;
+  } catch (error) {
+    failed++;
+    line = `FAIL labelled ${i + 1}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  process.stdout.write(`${line}\n`);
+}
 process.exit(failed ? 1 : 0);

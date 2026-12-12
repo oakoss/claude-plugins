@@ -4,8 +4,8 @@ Measures whether review-cycle's reviewer legs catch real bugs. Each case is a ch
 
 - `cases.json`: the 15 cases, each with its primary bug and any secondary defects.
 - `run-eval.mjs`: the runner, built on the claude-api skill's runner scaffold.
-- `judge-check.mjs`: known-good and known-bad reviews through the judge, a medium finding included; run it after changing the judge. It calls the judge model.
-- `tests/reviewer-recall.spec.ts` (in `pnpm test`, free): case trees match their revisions with no tracker mapping, the brief drops the falsifiable question, and the grade follows the judge's verdict.
+- `judge-check.mjs`: known-good and known-bad reviews through both judges, a medium finding and four findings checked by hand against the code included; run it after changing either judge. It calls the judge model.
+- `tests/reviewer-recall.spec.ts` (in `pnpm test`, free): case trees match their revisions with no tracker mapping, the brief drops the falsifiable question, the grade follows the judge's verdict, and `--extras` rates a whole pass or refuses, against a stub judge.
 - `.claude/hillclimb/reviewer-recall/`: `_state.json` (metrics, legs, approved runner hash) and `baseline/results.jsonl`.
 
 ## Run
@@ -18,6 +18,18 @@ node evals/reviewer-recall/run-eval.mjs --flow .claude/hillclimb/reviewer-recall
 - `_state.json`'s `legs` picks the reviewers; `REVIEWER_RECALL_CASES=a,b` limits the cases.
 - Each leg runs on the Claude Code login in use (a subscription when logged in with claude.ai); Codex on its own login.
 - Reviewers run from a copy of `plugins/review-cycle` renamed `review-cycle-eval`, without its CHANGELOG and README, with user and project settings off, under the system temp directory. Nothing sandboxes them, so each row's `outside_calls` counts tool calls that named another case, the plugin copy or this checkout; a row above zero may have seen a later fix. `deps` says whether the case's dependencies installed.
+
+## Precision
+
+```bash
+node evals/reviewer-recall/run-eval.mjs --flow .claude/hillclimb/reviewer-recall --variant baseline --extras
+```
+
+- A second judge reads each scored run's other findings at or above the bar from its saved trace, with read-only tools in the case's repository, and calls each `real` (the code does what it says) or `false`. How much a real finding matters is not part of the verdict. No reviewer runs again.
+- It prints each leg's recall and its real and false findings per run, and `listed N of M`: how many the second judge listed against how many the first counted.
+- It rates only a whole pass: every case in `_state.json`'s legs and `REVIEWER_RECALL_CASES` scored at every rep. Otherwise it refuses and names the first gap.
+- Verdicts go to `<variant>/extras.jsonl`. A run is judged again when its report, the judge model or the judge's instructions change, and a leg with a run left unjudged prints no rates.
+- Run `judge-check.mjs` first: a judge that calls real findings false, or the reverse, makes the rates worthless.
 
 ## Baseline, 2026-12-03 (Claude Opus 5.5, 15 cases × 3 reps)
 

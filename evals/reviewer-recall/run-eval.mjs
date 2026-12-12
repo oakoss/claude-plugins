@@ -715,7 +715,7 @@ const EXTRAS = {
         required: ['finding', 'verdict', 'reason'],
         properties: {
           finding: { type: 'string' },
-          verdict: { type: 'string', enum: ['real', 'overrated', 'false'] },
+          verdict: { type: 'string', enum: ['real', 'false'] },
           reason: { type: 'string' },
         },
       },
@@ -727,7 +727,7 @@ const EXTRAS_JUDGE = `You check a code review's findings against the code. The R
 
 List every finding in REVIEW that is reported at important or above (Critical or Important sections, CRITICAL or HIGH, a confidence of 80 or more, a rating of 7 or more, a Codex P0, P1 or P2, or no severity at all) and that names neither KNOWN BUG nor a SECONDARY DEFECT. Skip findings listed only under Questions. For each:
 finding: its first sentence, quoted.
-verdict: "real" when the code does what the finding says and that is a defect worth fixing before this change lands; "overrated" when the code does what it says but the consequence is minor, rare or cosmetic; "false" when the code does not do what the finding says, the defect cannot happen, or the finding rests on a claim about the code that reading it refutes. Decide by reading the code, not by how convincing the finding sounds.
+verdict: "real" when the code does what the finding says; "false" when it does not, the defect cannot happen, or the finding rests on a claim about the code that reading it refutes. How much the defect matters is not part of the verdict. Decide by reading the code, not by how convincing the finding sounds.
 reason: one or two sentences naming what in the code decided it.
 Return an empty list when there are none.`;
 
@@ -872,7 +872,12 @@ function wholePass(vdir, byId) {
   return rows;
 }
 
-const reportSha = (output) => createHash('sha256').update(output).digest('hex').slice(0, 16);
+// Everything the extras judge is told besides the report, as one input.
+const RUBRIC = `${EXTRAS_JUDGE}\n${JSON.stringify(EXTRAS)}`;
+
+// Of the report, the judge and its rubric, so changing any of them judges again.
+const reportSha = (output) =>
+  createHash('sha256').update(JUDGE_MODEL).update(RUBRIC).update(output).digest('hex').slice(0, 16);
 
 // A scored run's final report, from its trace: the last assistant turn.
 function reportOf(trace) {
@@ -1550,10 +1555,9 @@ async function gradeVariantExtras(vdir, ctx) {
       continue;
     }
     const per = (n) => (n / t.runs).toFixed(2);
-    const noise = VERDICTS.filter((v) => v !== 'real').reduce((s, v) => s + t.verdicts[v], 0);
     const each = VERDICTS.map((v) => `${per(t.verdicts[v])} ${v}`).join(', ');
     process.stdout.write(
-      `${leg}: ${recall}; other findings per run ${each} (noise ${per(noise)}); listed ${t.listed} of ${t.expected} counted when graded\n`,
+      `${leg}: ${recall}; other findings per run ${each}; listed ${t.listed} of ${t.expected} counted when graded\n`,
     );
   }
   eprint(`[extras] done - ${tasks.length - fail} judged, ${fail} failed -> ${outPath}`);
@@ -1575,6 +1579,7 @@ export {
   gradeExtras,
   loadCases,
   reportOf,
+  reportSha,
   runCase,
   spendOf,
 };
