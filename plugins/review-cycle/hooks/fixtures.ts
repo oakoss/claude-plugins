@@ -607,12 +607,13 @@ export function keptRecord(over: Record<string, unknown>) {
     reviewing: null,
     roundTrees: [],
     churnSession: null,
+    held: false,
     ...over,
   };
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-21', publish: 'publish-6' } as const;
+const KEPT_SHAPES = { gate: 'gate-22', publish: 'publish-6' } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.

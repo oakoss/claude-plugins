@@ -44,6 +44,7 @@ function source(): KeptReviewSource {
     reviewing: '# Review cycle',
     roundTrees: ['t0', 't1'],
     churnSession: 's1',
+    held: true,
   };
 }
 
@@ -72,6 +73,7 @@ describe('keptReviewOf', () => {
       reviewing: '# Review cycle',
       roundTrees: ['t0', 't1'],
       churnSession: 's1',
+      held: true,
       round: s.round,
     });
   });
@@ -124,6 +126,14 @@ describe('restoredReviewOf', () => {
     const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
     k.round = { tree: 't0', n: 1, first: 't0', counted: false };
     expect(isKeptReview(k)).toBe(true);
+  });
+
+  test('takes back a held cycle, and refuses a held that is not a boolean', () => {
+    const k = roundTrip(keptReviewOf(source())) as Record<string, any>;
+    expect(restoredReviewOf(k as never).held).toBe(true);
+    for (const held of [undefined, 'yes', 1, null]) {
+      expect(isKeptReview({ ...k, held })).toBe(false);
+    }
   });
 
   test('takes back a turn of its own, not the record’s', () => {

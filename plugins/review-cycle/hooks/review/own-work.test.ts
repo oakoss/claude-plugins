@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { endTurn, fakeWorld, review, say, statusOf, treeId, type World } from '../fixtures';
+import {
+  endTurn,
+  fakeStore,
+  fakeWorld,
+  review,
+  say,
+  statusOf,
+  treeId,
+  type World,
+} from '../fixtures';
 
 const ROUND_1 = { 'a.ts': 'one', 'gone.ts': 'x' };
 // Round 2 adds lines 2 and 3 to a.ts and c.ts, and deletes gone.ts.
@@ -60,6 +69,22 @@ const counted = async ($: any, since: unknown, findings: object[], confirmation?
       ...(confirmation === undefined ? {} : { confirmation }),
     }),
   ).ownWork;
+
+// Phase 9 sweeps before the summary, and the sweep ends the round.
+const PREMISE_ASK = 'it needs `Premise:` naming the assumption the held fixes shared';
+const CONVERGED =
+  'Tier: full\nIterations: 3 (converged)\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
+const summarized = async ($: any) =>
+  (
+    (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: CONVERGED })) as {
+      result: string;
+    }
+  ).result;
+const sweep = ($: any) => $.tool.call({ tool: 'mcp__review-cycle__sweep' });
+const held = [
+  { path: 'a.ts', line: 2 },
+  { path: 'a.ts', line: 3 },
+];
 
 describe("a round's findings from the cycle's own fixes", () => {
   test('most of them hold the round', async ($, on) => {
@@ -121,6 +146,60 @@ describe("a round's findings from the cycle's own fixes", () => {
     expect(await counted($, since, [{ path: 'a.ts', line: 2 }], true)).toMatchObject({
       hold: false,
     });
+  });
+
+  test('a cycle that held asks its summary for a Premise after the sweep, though it ends converged', async ($, on) => {
+    const since = await twoRounds($, on);
+    await counted($, since, held);
+    expect(await counted($, since, [], true)).toMatchObject({ hold: false });
+    await sweep($);
+    expect(await summarized($)).toContain(PREMISE_ASK);
+  });
+
+  test('the hold outlasts a sweep and a re-review after it', async ($, on) => {
+    const since = await twoRounds($, on);
+    await counted($, since, held);
+    await sweep($);
+    await review($);
+    await sweep($);
+    expect(await summarized($)).toContain(PREMISE_ASK);
+  });
+
+  test('a cycle that never held is asked for no Premise', async ($, on) => {
+    const since = await twoRounds($, on);
+    await counted($, since, [{ path: 'b.ts', line: 9 }]);
+    await sweep($);
+    expect(await summarized($)).not.toContain('Premise');
+  });
+
+  test('a hold counted after the sweep, before the summary, still asks for a Premise', async ($, on) => {
+    const since = await twoRounds($, on);
+    await sweep($);
+    expect(await counted($, since, held)).toMatchObject({ hold: true });
+    expect(await summarized($)).toContain(PREMISE_ASK);
+  });
+
+  test('findings counted after a kept summary, outside any cycle, hold nothing for the next', async ($, on) => {
+    fakeStore(on);
+    const since = await twoRounds($, on);
+    await sweep($);
+    await summarized($);
+    expect(await counted($, since, held)).toMatchObject({ hold: true });
+    await review($);
+    await sweep($);
+    expect(await summarized($)).not.toContain('Premise');
+  });
+
+  test('a kept summary ends the hold for the next cycle', async ($, on) => {
+    fakeStore(on);
+    const since = await twoRounds($, on);
+    await counted($, since, held);
+    await sweep($);
+    expect(await summarized($)).toContain(PREMISE_ASK);
+    await summarized($);
+    await review($);
+    await sweep($);
+    expect(await summarized($)).not.toContain('Premise');
   });
 
   test('round 1, diffed against itself, holds nothing', async ($, on) => {

@@ -90,7 +90,7 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-21');
+    expect(kept?.shape).toBe('gate-22');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });

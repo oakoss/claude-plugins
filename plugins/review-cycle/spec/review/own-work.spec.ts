@@ -76,7 +76,8 @@ describe('a round from the fixes', () => {
     const o = ownWorkOf([fix, { path: 'x y.ts', line: 3 }, original], ranges, false);
     expect(o).toMatchObject({ fromFixes: 2, findings: 3, hold: true });
     expect(o.counted).toBe("2 of 3 from this cycle's fixes");
-    expect(o.next).toContain('make the structural fix in this branch (Phase 10)');
+    expect(o.next).toContain('before the structural fix in this branch (Phase 10)');
+    expect(o.next).toContain('write down the premise the held fixes shared and run what tests it');
   });
 
   test('a finding saying a fix is wrong is the fixes’, wherever it points', () => {

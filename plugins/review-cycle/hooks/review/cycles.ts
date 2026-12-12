@@ -149,10 +149,17 @@ const fieldOf = (text: string, name: string) =>
 // A block with no `Iterations:` line is no review cycle's summary.
 export const isSummary = (text: string) => fieldOf(text, 'Iterations') !== undefined;
 
-// The fields the rollup reads that a summary left out or wrote unreadably.
-export function missingFields(text: string): string[] {
+// The fields a kept summary needs that it left out or wrote unreadably.
+// `held`: a round of this cycle held, whatever its Iterations line says.
+export function missingFields(text: string, held = false): string[] {
   const c = cycleOf(text, '', null);
+  const premise = fieldOf(text, 'Premise')?.trim() ?? '';
   return [
+    ...((held || c.exit === 'own-work') && premise === ''
+      ? [
+          '`Premise:` naming the assumption the held fixes shared and the run that tested it, or `none shared` and why',
+        ]
+      : []),
     ...(c.tier === null ? ['`Tier:` opening with light or full'] : []),
     ...(fieldOf(text, 'Cost') === undefined ? ['`Cost:`'] : []),
     ...(c.fixedCount === null ? ['`Findings fixed inline:` opening with a count'] : []),

@@ -51,7 +51,7 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
             ? 'review-cycle wrote the Churn and Growth lines from the trees its review rounds were given.'
             : 'review-cycle wrote the Churn and Growth lines as unknown: it could not read them from its review rounds.',
         ];
-  const missing = missingFields(text);
+  const missing = missingFields(text, reviewState.held);
   if (missing.length > 0 && !reviewState.summaryWarned) {
     reviewState.summaryWarned = true;
     const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with those filled in, or as it is to keep it without.`;

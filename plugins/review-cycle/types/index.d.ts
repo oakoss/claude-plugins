@@ -71,6 +71,7 @@ export type KeptReview = {
   // Each round's spawn tree since the cycle's churn began, and its session.
   roundTrees: string[];
   churnSession: string | null;
+  held: boolean;
 };
 
 // A grant act_on gave, as standing.ts's StandingGrant.

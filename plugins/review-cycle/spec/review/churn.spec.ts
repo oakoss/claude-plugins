@@ -145,4 +145,28 @@ describe('missingFields', () => {
       'Tier: light\nIterations: 1\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
     expect(missingFields(full)).toEqual([]);
   });
+
+  const filled =
+    'Tier: full\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
+  const premise =
+    '`Premise:` naming the assumption the held fixes shared and the run that tested it, or `none shared` and why';
+
+  test.each([
+    ['a held round', 'Iterations: 3 (converged)', true],
+    ['an own-work exit', 'Iterations: 2 (generating its own work, 4 findings held)', false],
+    ['an empty Premise line', 'Iterations: 2 (converged)\nPremise: \t', true],
+  ])('asks for a Premise after %s', (_, iterations, held) => {
+    expect(missingFields(`${iterations}\n${filled}`, held)).toEqual([premise]);
+  });
+
+  test.each([
+    ['no round held', 'Iterations: 2 (converged)', false],
+    [
+      'the Premise is given',
+      'Iterations: 3 (converged)\nPremise: none shared: unrelated findings',
+      true,
+    ],
+  ])('asks for no Premise when %s', (_, iterations, held) => {
+    expect(missingFields(`${iterations}\n${filled}`, held)).toEqual([]);
+  });
 });
