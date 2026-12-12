@@ -29,6 +29,7 @@ node evals/reviewer-recall/run-eval.mjs --flow .claude/hillclimb/reviewer-recall
 - It prints each leg's recall and its real and false findings per run, and `listed N of M`: how many the second judge listed against how many the first counted.
 - It rates only a whole pass: every case in `_state.json`'s legs and `REVIEWER_RECALL_CASES` scored at every rep. Otherwise it refuses and names the first gap.
 - Verdicts go to `<variant>/extras.jsonl`. A run is judged again when its report, the judge model or the judge's instructions change, and a leg with a run left unjudged prints no rates.
+- The traces it reads are gitignored, so only the machine that ran the pass can rerun it: on a clone without them, every run with other findings fails with `no trace` and no leg prints rates. The committed `extras.jsonl` is the record.
 - Run `judge-check.mjs` first: a judge that calls real findings false, or the reverse, makes the rates worthless.
 
 ## Baseline, 2026-12-03 (Claude Opus 5.5, 15 cases × 3 reps)
