@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 0.9.0 (2026-12-12)
+
+### Added
+
+Ship writes a Review section into the pull request body, after Verification, from what review-cycle recorded for the branch on this machine, opening `Recorded by review-cycle:`: one line per kept review cycle with its tier and reason, iterations, and findings fixed and deferred, or, when no cycle's summary was kept, the rounds reviewers ran before push. It leaves out a figure the cycle did not record rather than writing zero, and leaves the section out without review-cycle or with nothing recorded. It needs review-cycle with the status tool's `branch` option, from the same release.
+
+### Fixed
+
+pr-kit's skills now agree with the gate they run under. make-pr-easy-to-review writes the recorded head's sha into its force-push lease instead of a `$(…)`, which review-cycle's gate refused every time, and stops when that recorded head is missing rather than taking a baseline from a fresh fetch, which would overwrite a push it never saw. do-epic says any force push stops under a job, leased or bare, except `gh stack`'s own. ship stops on a bare `version-packages` or a `changeset-release/*` branch, as merge and release-check already did. get-pr-comments says the reply tool answers unasked only threads a bot opened, so a person's thread needs your request.
+
 ## 0.8.1 (2026-12-08)
 
 ### Fixed
