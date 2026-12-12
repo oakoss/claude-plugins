@@ -98,6 +98,8 @@ review-cycle's gate catches a well-meaning agent publishing unreviewed work or p
 
 A check that recognizes free text (a shell command, a pattern in changed code) takes a coarse rule that errs toward the safe answer; it never grows a parser to close the cases reviews find, because every review finds another form. Measured twice: the settings-write guard (CPL-556) drew new misses each of its two rounds until cut to its core rule, and the diff-content leg picker (CPL-568) drew about twenty in one round before it was cut to paths alone. Checking the result after the fact instead is untested here (CPL-560).
 
+Code that reads records this project's own tools write trusts the shape they write: it skips a torn line as the writer's own resume does, and refuses anything else whole, naming the file and line, rather than being patched to cope with each malformed input a review constructs. A cache it can rebuild, such as stored verdicts, is redone instead. Seen on CPL-581: two review rounds of per-shape fixes to the reviewer-recall `--extras` reader drew 15 and then 8 findings, most from the fixes themselves, while the real passes held no malformed row; one rule, rate a whole pass or refuse, ended it.
+
 ## Skill conventions
 
 - Set `disable-model-invocation: true` only for skills that bypass a safety gate (e.g. marking state as reviewed without reviewing it) or perform meta-setup the user should explicitly initiate (e.g. writing global config). Local side effects like editing files don't qualify on their own — Claude already edits files freely, and the relevant boundary (commit, push, send) should be enforced by a hook, not by hiding the skill. When disabled, the skill is reachable only via `/<plugin>:<skill>` or a hook's `additionalContext` directive.

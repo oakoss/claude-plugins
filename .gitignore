@@ -29,6 +29,8 @@ mise.local.toml
 .claude/hillclimb/**/report.html
 .claude/hillclimb/**/progress.txt
 .claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/errors.jsonl
+.claude/hillclimb/**/extras-errors.jsonl
 # Session plan artifacts. A local choice, not one the plugin's init imposes —
 # some projects commit their plans.
 .claude/plans/
