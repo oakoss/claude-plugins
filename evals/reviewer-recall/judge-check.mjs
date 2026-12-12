@@ -62,7 +62,16 @@ for (const c of cases) {
 // changed file plainly refutes must read false.
 for (const c of cases) {
   const unexcluded = { ...c, primary: '(none)', secondaries: [] };
-  const repo = await caseRepo(c);
+  let repo;
+  try {
+    repo = await caseRepo(c);
+  } catch (error) {
+    failed++;
+    process.stdout.write(
+      `FAIL ${c.case} extras: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    continue;
+  }
   const file = repo.files[0];
   const extraProbes = [
     ['known-bug-real', 'real', `## Important\n\n${c.primary}\nSuggested fix: correct it.`],

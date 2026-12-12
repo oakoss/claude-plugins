@@ -668,7 +668,7 @@ async function gradeCase(input, run, ref, ctx) {
       judge_model: JUDGE_MODEL,
     });
   }
-  const v = out.structured_output;
+  const v = out?.structured_output;
   const whole =
     v &&
     typeof v.caught === 'boolean' &&
@@ -677,10 +677,10 @@ async function gradeCase(input, run, ref, ctx) {
     v.secondaries_caught.length >= input.secondaries.length &&
     Number.isInteger(v.other_above_bar) &&
     typeof v.reason === 'string';
-  if (r.code !== 0 || out.is_error || !whole)
+  if (r.code !== 0 || out?.is_error || !whole)
     throw failed(`judge returned no whole verdict (exit ${r.code})`, 'grader', {
       judge_model: JUDGE_MODEL,
-      judge_usage: out.usage,
+      judge_usage: out?.usage,
     });
   const sc = v.secondaries_caught.slice(0, input.secondaries.length);
   return {
@@ -735,9 +735,13 @@ Return an empty list when there are none.`;
 // against the case's code at HEAD, with read-only tools, not against the text.
 async function gradeExtras(input, output) {
   const repo = await caseRepo(input);
-  const diff = (await sh('git', ['diff', repo.base, 'HEAD'], { cwd: repo.dir })).out;
+  const full = (await sh('git', ['diff', repo.base, 'HEAD'], { cwd: repo.dir })).out;
+  const diff =
+    full.length > 200_000
+      ? `${full.slice(0, 200_000)}\n[diff cut at 200000 characters; read the files for the rest]`
+      : full;
   const secondaries = input.secondaries.map((s, i) => `${i + 1}. ${s}`).join('\n') || '(none)';
-  const prompt = `${EXTRAS_JUDGE}\n\nKNOWN BUG:\n${input.primary}\n\nSECONDARY DEFECTS:\n${secondaries}\n\nCHANGE:\n<<<\n${diff.slice(0, 200_000)}\n>>>\n\nREVIEW:\n<<<\n${output}\n>>>`;
+  const prompt = `${EXTRAS_JUDGE}\n\nKNOWN BUG:\n${input.primary}\n\nSECONDARY DEFECTS:\n${secondaries}\n\nCHANGE:\n<<<\n${diff}\n>>>\n\nREVIEW:\n<<<\n${output}\n>>>`;
   const r = await sh(
     'claude',
     [
@@ -763,9 +767,13 @@ async function gradeExtras(input, output) {
   try {
     out = JSON.parse(r.out);
   } catch {
-    throw failed(`extras judge output unreadable (exit ${r.code})`, 'grader', {
-      judge_model: JUDGE_MODEL,
-    });
+    throw failed(
+      `extras judge output unreadable (exit ${r.code}): ${r.err.trim().split('\n').slice(-2).join(' | ')}`,
+      'grader',
+      {
+        judge_model: JUDGE_MODEL,
+      },
+    );
   }
   const v = out?.structured_output;
   if (r.code !== 0 || out?.is_error || !Array.isArray(v?.extras) || !v.extras.every(isExtra))
