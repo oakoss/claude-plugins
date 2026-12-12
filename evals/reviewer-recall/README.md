@@ -43,6 +43,18 @@ node evals/reviewer-recall/run-eval.mjs --flow .claude/hillclimb/reviewer-recall
 
 No leg caught a case above the bar that code-reviewer missed in all three runs. Every leg missed `hand-count-hold` and `review-containment-parity`, and found `settings-guard-claude-install` only at medium. The baseline was graded before the judge rubric named medium as below the bar; one type-design-analyzer row is credited above the bar for a medium finding. It predates `outside_calls`; a read of all 225 transcripts found no call into another case, the plugin copy's history or this checkout. Codex's brief lacked the sentence asking for a shared cause, which the Claude legs had.
 
+## Baseline precision, 2026-12-11 (`--extras`, judge Claude Sonnet 5.5)
+
+| Leg | Other findings above the bar per run | Real | False |
+| --- | --- | --- | --- |
+| code-reviewer | 0.96 | 0.91 | 0.00 |
+| pr-test-analyzer | 1.89 | 1.69 | 0.02 |
+| silent-failure-hunter | 1.96 | 1.73 | 0.11 |
+| type-design-analyzer | 0.64 | 0.51 | 0.00 |
+| codex | 1.40 | 1.49 | 0.02 |
+
+All 154 runs with other findings were judged, none failed. Of the 292 findings the second judge listed, 7 (2.4%) were false, so the legs' extra findings are true defects, not invented ones; the second judge listed slightly fewer than the first counted for the Claude legs and more for Codex. A hand check of six of silent-failure-hunter's `real` verdicts, four distinct defects on `merge-skill-behind-remedy`, `merge-unstable-pending` and `below-bar-matcher`, found each a defect at that commit. The verdict says nothing of whether a defect was worth a round: in review-cycle's own kept cycles (103 by 2026-12-11), code-reviewer's findings were fixed above the bar 170 times and deferred below it 55, Codex's 96 and 5, while pr-test-analyzer's were 41 and 72, silent-failure-hunter's 42 and 50, and type-design-analyzer's 22 and 55.
+
 ## v1, 2026-12-04: a consistency duty for code-reviewer (not kept)
 
 v1 added one paragraph to code-reviewer's responsibilities: find every other place that states or enforces what the change alters, and compare them. Over 15 cases × 3 reps it caught 76% above the bar (baseline 78%), with 1.22 other findings above the bar per run (0.96) at $0.41 a run ($0.36). It still missed `hand-count-hold`, `review-containment-parity` and `settings-guard-claude-install` in every run, each a different way, per the judge's reasons. In `review-containment-parity` it compared the parts and called them consistent, or found the mismatch and dismissed it as harmless; one `hand-count-hold` run called the fallback consistent, and the other two never reached it. In `settings-guard-claude-install` it reviewed the opposite failure, commands let through rather than commands wrongly refused. A general duty to compare did not reach any of the three.
