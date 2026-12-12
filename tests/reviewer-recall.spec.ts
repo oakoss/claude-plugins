@@ -3,8 +3,17 @@
 // mapping, the brief drops the falsifiable question, and the grade follows the
 // judge's verdict.
 
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -240,5 +249,147 @@ describe('the grade', () => {
     await expect(grade({ ...whole, caught: true })).rejects.toMatchObject({
       failure_class: 'grader',
     });
+  });
+});
+
+// --extras over a fake pass of one case and leg, the judge a stub that logs
+// each call and answers by a marker in the report it is shown.
+describe('--extras', () => {
+  const VERDICTS: Record<string, string> = {
+    MARK_OK:
+      '{"structured_output":{"extras":[{"finding":"a","verdict":"real","reason":"r"},{"finding":"b","verdict":"false","reason":"r"}]},"usage":{}}',
+    MARK_BAD:
+      '{"structured_output":{"extras":[{"finding":"a","verdict":"bogus","reason":"r"}]},"usage":{}}',
+  };
+  let id: string;
+  let flow: string;
+  const calls = () => {
+    try {
+      return readFileSync(path.join(flow, 'calls'), 'utf8').split('\n').filter(Boolean).length;
+    } catch {
+      return 0;
+    }
+  };
+  const row = (rep: number, other: number, extra: object = {}) =>
+    `${JSON.stringify({ prompt_id: id, rep, grade: { caught: 1, caught_above_bar: 1, other_above_bar: other }, ...extra })}\n`;
+  const trace = (rep: number, mark: string) =>
+    writeFileSync(
+      path.join(flow, 'baseline', 'traces', `${id}_rep${rep}.json`),
+      JSON.stringify([
+        { role: 'user', content: 'x' },
+        { role: 'assistant', content: mark },
+      ]),
+    );
+  function setUp(results: string) {
+    flow = mkdtempSync(path.join(WORK, 'extras-'));
+    mkdirSync(path.join(flow, 'baseline', 'traces'), { recursive: true });
+    mkdirSync(path.join(flow, 'bin'));
+    const judge = path.join(flow, 'bin', 'claude');
+    writeFileSync(
+      judge,
+      `#!/bin/sh\np=$(cat)\necho x >> '${path.join(flow, 'calls')}'\ncase "$p" in *MARK_BAD*) printf '%s\\n' '${VERDICTS.MARK_BAD}';; *) printf '%s\\n' '${VERDICTS.MARK_OK}';; esac\n`,
+    );
+    chmodSync(judge, 0o755);
+    writeFileSync(path.join(flow, '_state.json'), JSON.stringify({ legs: ['code-reviewer'] }));
+    writeFileSync(path.join(flow, 'baseline', 'results.jsonl'), results);
+    trace(0, 'MARK_OK');
+    trace(1, 'MARK_OK');
+  }
+  const extras = () => {
+    const r = spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, 'evals/reviewer-recall/run-eval.mjs'),
+        '--flow',
+        flow,
+        '--variant',
+        'baseline',
+        '--extras',
+        '--approve-harness',
+      ],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${path.join(flow, 'bin')}:${process.env.PATH}`,
+          REVIEWER_RECALL_CASES: cases[0].case,
+        },
+      },
+    );
+    return { status: r.status, out: r.stdout };
+  };
+  beforeAll(() => {
+    id = `code-reviewer.${cases[0].case}`;
+  });
+
+  test('rates a whole pass, then judges nothing on resume', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    const first = extras();
+    expect(first.status).toBe(0);
+    expect(first.out).toContain('recall 2/2 (100%)');
+    expect(first.out).toContain('0.50 real, 0.00 overrated, 0.50 false');
+    expect(calls()).toBe(1);
+    expect(extras().status).toBe(0);
+    expect(calls()).toBe(1);
+  });
+
+  test('judges a run again when its report changed', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    extras();
+    trace(0, 'MARK_OK changed');
+    expect(extras().status).toBe(0);
+    expect(calls()).toBe(2);
+  });
+
+  test('judges a stored row again when its verdicts are not whole', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    appendFileSync(
+      path.join(flow, 'baseline', 'extras.jsonl'),
+      `${JSON.stringify({
+        prompt_id: id,
+        rep: 0,
+        report_sha: createHash('sha256').update('MARK_OK').digest('hex').slice(0, 16),
+        extras: [{ finding: 'a', verdict: 'bogus', reason: 'r' }],
+      })}\n`,
+    );
+    expect(extras().status).toBe(0);
+    expect(calls()).toBe(1);
+  });
+
+  test('prints no rates when the judge answers outside the verdicts', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    trace(0, 'MARK_BAD');
+    const r = extras();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('no rates, 1 of 2 runs unjudged');
+    expect(r.out).not.toContain('per run');
+  });
+
+  test('skips a torn line when the pass is still whole', { timeout: 120_000 }, () => {
+    setUp(`${row(0, 2)}{"prompt_id":"torn\n${row(1, 0)}`);
+    expect(extras().status).toBe(0);
+  });
+
+  test.each([
+    ['a run missing from the pass', () => row(1, 0)],
+    ['a torn line hiding a run', () => `{"prompt_id":"torn\n${row(1, 0)}`],
+    ['a repeated run', () => row(0, 2) + row(1, 0) + row(1, 0)],
+    ['a rep that is not a whole number', () => row(0, 2) + row(1, 0, { rep: 'x' })],
+    [
+      'a caught score other than 0 or 1',
+      () => row(0, 2) + row(1, 0, { grade: { caught_above_bar: 2, other_above_bar: 0 } }),
+    ],
+    [
+      'a negative count of other findings',
+      () => row(0, 2) + row(1, 0, { grade: { caught_above_bar: 1, other_above_bar: -1 } }),
+    ],
+    ['a case no loaded case is', () => row(0, 2) + row(1, 0) + row(0, 0, { prompt_id: 'nope.x' })],
+  ])('refuses %s', { timeout: 120_000 }, (_, results) => {
+    setUp(results());
+    const r = extras();
+    expect(r.status).toBe(2);
+    expect(r.out).toBe('');
+    expect(calls()).toBe(0);
   });
 });

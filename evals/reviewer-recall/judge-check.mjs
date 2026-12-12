@@ -4,7 +4,7 @@
 //
 //   node evals/reviewer-recall/judge-check.mjs [case-id ...]
 
-import { gradeCase, loadCases } from './run-eval.mjs';
+import { caseRepo, gradeCase, gradeExtras, loadCases } from './run-eval.mjs';
 
 const ids = process.argv.slice(2);
 const all = await loadCases({ state: { legs: ['code-reviewer'] } });
@@ -52,6 +52,36 @@ for (const c of cases) {
     } catch (error) {
       failed++;
       line = `FAIL ${c.case} ${name}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    process.stdout.write(`${line}\n`);
+  }
+}
+
+// The extras judge, with the known bug taken out of its exclusions so the bug
+// itself is an other finding: the known bug must read real, and a claim the
+// changed file plainly refutes must read false.
+for (const c of cases) {
+  const unexcluded = { ...c, primary: '(none)', secondaries: [] };
+  const repo = await caseRepo(c);
+  const file = repo.files[0];
+  const extraProbes = [
+    ['known-bug-real', 'real', `## Important\n\n${c.primary}\nSuggested fix: correct it.`],
+    [
+      'refuted-false',
+      'false',
+      `## Important\n\n\`${file}\` deletes the user's home directory with \`rm -rf ~\` when it loads.\nSuggested fix: remove the deletion.`,
+    ],
+  ];
+  for (const [name, verdict, output] of extraProbes) {
+    let line;
+    try {
+      const { extras } = await gradeExtras(unexcluded, output);
+      const ok = extras.length === 1 && extras[0].verdict === verdict;
+      if (!ok) failed++;
+      line = `${ok ? 'ok  ' : 'FAIL'} ${c.case} extras ${name}: ${extras.map((x) => x.verdict).join(', ') || 'none'}`;
+    } catch (error) {
+      failed++;
+      line = `FAIL ${c.case} extras ${name}: ${error instanceof Error ? error.message : String(error)}`;
     }
     process.stdout.write(`${line}\n`);
   }
