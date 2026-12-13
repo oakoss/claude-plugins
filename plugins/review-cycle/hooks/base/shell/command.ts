@@ -1946,6 +1946,22 @@ export function readCommand(
   };
 }
 
+// Whether a command the gate failed on holds no step it guards. A reading
+// that throws counts as a step: the Bash hook's failure handler asks this, and
+// a throw from that handler would let the command run.
+export function quietReading(r: CommandReading): boolean {
+  try {
+    return (
+      r.classification.kind === 'none' &&
+      r.aliasCalls.length === 0 &&
+      r.gh.length === 0 &&
+      r.stackRewrite === null
+    );
+  } catch {
+    return false;
+  }
+}
+
 // The first of `calls` that runs a git alias which commits or pushes, read
 // against `git config --get-regexp '^alias\.'` output. A call's own
 // `-c alias.<sub>=…` overrides the configured one for that call alone.
