@@ -525,17 +525,32 @@ describe('ship: what it may do unasked', () => {
         'that those pull requests are not in the stack until `gh stack submit --auto` runs, and which tracker items moved',
         'stop names what is left',
       ],
-      ['a layer it lists has its pull request, whatever the view says', 'open pull request found'],
       [
-        "Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open",
+        'run `gh pr list --head <layer> --state open --json number`: a layer it lists has its pull request, whatever the view says',
+        'open pull request found',
+      ],
+      [
+        "Run step 5's listing (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes. Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open",
         'tracker moves after the pull request',
       ],
+      [
+        'Once every new layer has its pull request, `gh stack submit --auto` finishes the ship',
+        'stop says how to finish',
+      ],
+      [
+        'on a no, offer to close it; on a yes, write its title and body by **Tracker items and pull requests**',
+        'stray PR answered',
+      ],
+      ['and which pull requests are open but not in the stack', 'submit failure names unlinked'],
       ['run `submit` only once every new layer has its pull request', 'submit after every layer'],
       [
         'put every `--title`, in `gh pr create` and `gh pr edit` alike, in single quotes',
         'titles quoted',
       ],
-      ['read back with `--title "$(cat <title file>)"`', 'quoted title from its own file'],
+      [
+        'goes in a file of its own in the scratchpad, read back with `--title "$(cat <title file>)"`',
+        'quoted title from its own file',
+      ],
       ['`<layer below>` is the trunk for the bottom layer', 'bottom base'],
       ["open each new layer's pull request, bottom up,", 'bottom up'],
       [
@@ -597,6 +612,12 @@ describe('ship: what it may do unasked', () => {
     expect(writes.some((l) => l.startsWith('gh pr create'))).toBe(true);
     expect(writes.some((l) => l.startsWith('gh pr edit'))).toBe(true);
     for (const line of writes) expect(line).toContain('--body-file <file>');
+  });
+
+  test('every title is single-quoted, on both paths', () => {
+    const titled = anyFenceLines.filter((l) => l.includes('--title'));
+    expect(titled.length).toBeGreaterThanOrEqual(3);
+    for (const line of titled) expect(line).toContain("--title '<title>'");
   });
 
   test('orientation fetches every field the stops read', () => {
