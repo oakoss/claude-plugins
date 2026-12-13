@@ -9,5 +9,9 @@ export default defineConfig({
   },
   test: {
     include: ['plugins/**/*.spec.ts', 'tests/**/*.spec.ts'],
+    // Specs and their setup start git and other processes, all files at once;
+    // under CI load one file ran 10x slower than locally and passed the 5 s default.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });
