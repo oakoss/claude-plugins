@@ -26,6 +26,7 @@
 //   - row ids, trace filenames, and frozen refs share one path-safe id
 //     (original id kept in meta.original_id when sanitization changed it)
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -210,12 +211,18 @@ const ALL_LEGS = [
   'codex',
 ];
 
+// The abort signal of the case withTimeout is running. Only the model calls
+// (opts.abortable) take it: a shared setup step, such as the plugin copy every
+// worker awaits, must outlive one case's ceiling.
+const caseSignal = new AsyncLocalStorage();
+
 function sh(cmd, args, opts = {}) {
   return new Promise((ok, fail) => {
     const p = spawn(cmd, args, {
       cwd: opts.cwd,
       env: { ...process.env, ...(opts.env ?? {}) },
       stdio: ['pipe', 'pipe', 'pipe'],
+      signal: opts.abortable ? caseSignal.getStore() : undefined,
     });
     let out = '',
       err = '';
@@ -225,19 +232,32 @@ function sh(cmd, args, opts = {}) {
     p.stderr.on('data', (d) => {
       err += d;
     });
+    // A child that exits without taking an input larger than the pipe buffer
+    // fails the call, whatever it printed; a smaller unread input goes unseen.
+    let unread = null;
+    p.stdin.on('error', (e) => {
+      unread = e;
+    });
     p.on('error', fail);
-    p.on('close', (code) =>
-      code === 0 || opts.allowFail
-        ? ok({ code, out, err })
-        : fail(
-            Object.assign(
-              new Error(
-                `${cmd} ${args[0] ?? ''} exited ${code}: ${err.trim().split('\n').slice(-3).join(' | ')}`,
-              ),
-              { failure_class: opts.failureClass ?? 'harness' },
+    p.on('close', (code) => {
+      const tail = err.trim().split('\n').slice(-3).join(' | ');
+      if (unread)
+        fail(
+          Object.assign(
+            new Error(
+              `${cmd} ${args[0] ?? ''} did not read its input (${unread.code}), exited ${code}: ${tail}`,
             ),
+            { failure_class: opts.failureClass ?? 'harness' },
           ),
-    );
+        );
+      else if (code === 0 || opts.allowFail) ok({ code, out, err });
+      else
+        fail(
+          Object.assign(new Error(`${cmd} ${args[0] ?? ''} exited ${code}: ${tail}`), {
+            failure_class: opts.failureClass ?? 'harness',
+          }),
+        );
+    });
     if (opts.input != null) p.stdin.end(opts.input);
     else p.stdin.end();
   });
@@ -467,6 +487,7 @@ async function runClaudeLeg(leg, repo, runDir, scratch, ctx) {
     cwd: runDir,
     env: { CLAUDE_CODE_PLUGIN_DIRS: '' },
     allowFail: true,
+    abortable: true,
   });
   const lines = r.out
     .split('\n')
@@ -492,7 +513,12 @@ async function runClaudeLeg(leg, repo, runDir, scratch, ctx) {
     throw failed(
       `claude -p failed (exit ${r.code}, ${result?.subtype ?? 'no result'}): ${(result?.result || r.err).toString().slice(0, 300)}`,
       result?.subtype === 'error_max_turns' ? 'timeout' : 'harness',
-      { model: init?.model, usage: result?.usage, reported_cost_usd: result?.total_cost_usd },
+      {
+        model: init?.model,
+        usage: result?.usage,
+        reported_cost_usd: result?.total_cost_usd,
+        status: result?.api_error_status,
+      },
     );
   }
   const tools = lines
@@ -540,7 +566,7 @@ async function runCodexLeg(repo, runDir, scratch) {
     '-c',
     `developer_instructions=${JSON.stringify(instructions)}`,
   ];
-  const r = await sh('codex', args, { cwd: runDir, allowFail: true });
+  const r = await sh('codex', args, { cwd: runDir, allowFail: true, abortable: true });
   if (r.code !== 0)
     throw failed(
       `codex review exited ${r.code}: ${r.err.trim().split('\n').slice(-2).join(' | ')}`,
@@ -658,7 +684,14 @@ async function gradeCase(input, run, ref, ctx) {
       '--output-format',
       'json',
     ],
-    { cwd: WORK, env: { CLAUDE_CODE_PLUGIN_DIRS: '' }, input: prompt, allowFail: true },
+    {
+      cwd: WORK,
+      env: { CLAUDE_CODE_PLUGIN_DIRS: '' },
+      input: prompt,
+      allowFail: true,
+      abortable: true,
+      failureClass: 'grader',
+    },
   );
   let out;
   try {
@@ -681,6 +714,7 @@ async function gradeCase(input, run, ref, ctx) {
     throw failed(`judge returned no whole verdict (exit ${r.code})`, 'grader', {
       judge_model: JUDGE_MODEL,
       judge_usage: out?.usage,
+      status: out?.api_error_status,
     });
   const sc = v.secondaries_caught.slice(0, input.secondaries.length);
   return {
@@ -761,7 +795,14 @@ async function gradeExtras(input, output) {
       '--output-format',
       'json',
     ],
-    { cwd: repo.dir, env: { CLAUDE_CODE_PLUGIN_DIRS: '' }, input: prompt, allowFail: true },
+    {
+      cwd: repo.dir,
+      env: { CLAUDE_CODE_PLUGIN_DIRS: '' },
+      input: prompt,
+      allowFail: true,
+      abortable: true,
+      failureClass: 'grader',
+    },
   );
   let out;
   try {
@@ -780,6 +821,7 @@ async function gradeExtras(input, output) {
     throw failed(`extras judge returned no whole verdict (exit ${r.code})`, 'grader', {
       judge_model: JUDGE_MODEL,
       judge_usage: out?.usage,
+      status: out?.api_error_status,
     });
   return {
     extras: v.extras,
@@ -1079,25 +1121,48 @@ async function withBackoff(fn, retry, deadline = Infinity, tries = 5) {
       // otherwise an abandoned chain keeps issuing API calls after the case failed.
       if (Date.now() + delay >= deadline) throw e;
       retry.count++;
+      retry.failed?.push(e);
       await new Promise((r) => setTimeout(r, delay));
     }
   }
 }
 
+// Each attempt withBackoff retried was billed too: one error row apiece, marked
+// retried, whether or not a later attempt scored.
+function appendRetried(path, at, retries) {
+  for (const e of retries.flatMap((r) => r.failed))
+    appendFileNoFollow(
+      path,
+      JSON.stringify({
+        ...at,
+        failure_class: e?.failure_class ?? 'error',
+        retried: true,
+        error: String(e?.message || e),
+        ...spendOf(e, null),
+      }) + '\n',
+    );
+}
+
 // Hard per-case wall-clock ceiling, independent of stream liveness - a hung
 // SSE stream can emit keepalives forever, defeating inactivity-based timers.
-// The underlying call may keep running; the case fails and the slot is freed.
-function withTimeout(promise, seconds, label) {
-  if (!(seconds > 0)) return promise;
+// At the ceiling the case fails, the slot is freed, and the claude or codex
+// child it started is killed. A killed child reports no spend, so its error row
+// carries none.
+function withTimeout(fn, seconds, label) {
+  if (!(seconds > 0)) return fn();
+  const abort = new AbortController();
   let timer;
   const ceiling = new Promise((_, reject) => {
     timer = setTimeout(() => {
       const e = new Error(`${label}: exceeded ${seconds}s wall-clock ceiling`);
       e.failure_class = 'timeout';
+      abort.abort();
       reject(e);
     }, seconds * 1000);
   });
-  return Promise.race([promise, ceiling]).finally(() => clearTimeout(timer));
+  return Promise.race([caseSignal.run(abort.signal, fn), ceiling]).finally(() =>
+    clearTimeout(timer),
+  );
 }
 
 // Case ids appear in file paths AND as the row/file join key the report uses,
@@ -1269,13 +1334,13 @@ async function main() {
       let lastRun = null; // survives into the catch - billed spend on a failed attempt
       let rowWritten = false; // set once the results row lands - the attempt is scored
       const deadline = args.timeoutS > 0 ? t0 + args.timeoutS * 1000 : Infinity;
-      const appRetry = { count: 0 },
-        judgeRetry = { count: 0 };
+      const appRetry = { count: 0, failed: [] },
+        judgeRetry = { count: 0, failed: [] };
       try {
         // One ceiling over the whole case - app call, identity check, and grading -
         // so a hung judge stream can't hold the slot either.
         const { run, g, latency_s } = await withTimeout(
-          (async () => {
+          async () => {
             let tAttempt = t0;
             const run = await withBackoff(
               () => {
@@ -1326,7 +1391,7 @@ async function main() {
             }
             const g = await withBackoff(() => gradeCase(c, run, ref, ctx), judgeRetry, deadline);
             return { run, g, latency_s };
-          })(),
+          },
           args.timeoutS,
           `${c.id} rep${rep}`,
         );
@@ -1407,6 +1472,8 @@ async function main() {
           }) + '\n',
         );
         eprint(`  [${args.variant}] ${c.id} rep${rep} FAILED: ${e?.message || e}`);
+      } finally {
+        appendRetried(errorsPath, { prompt_id: safeId, rep }, [appRetry, judgeRetry]);
       }
     }
   }
@@ -1483,12 +1550,13 @@ async function gradeVariantExtras(vdir, ctx) {
     while (i < tasks.length) {
       const { r, report } = tasks[i++];
       const c = byId.get(r.prompt_id);
+      const retry = { count: 0, failed: [] };
       try {
         if (report.output == null) throw failed(report.why, 'harness');
         const output = report.output;
-        const retry = { count: 0 };
+        const deadline = ctx.timeoutS > 0 ? Date.now() + ctx.timeoutS * 1000 : Infinity;
         const g = await withTimeout(
-          withBackoff(() => gradeExtras(c, output), retry),
+          () => withBackoff(() => gradeExtras(c, output), retry, deadline),
           ctx.timeoutS,
           `${r.prompt_id} rep${r.rep} extras`,
         );
@@ -1514,6 +1582,8 @@ async function gradeVariantExtras(vdir, ctx) {
           }) + '\n',
         );
         eprint(`  [extras] ${r.prompt_id} rep${r.rep} FAILED: ${e?.message || e}`);
+      } finally {
+        appendRetried(errPath, { prompt_id: r.prompt_id, rep: r.rep }, [retry]);
       }
     }
   }
@@ -1582,6 +1652,8 @@ export {
   reportSha,
   runCase,
   spendOf,
+  withBackoff,
+  withTimeout,
 };
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
   main().catch((e) => {

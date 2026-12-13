@@ -48,6 +48,13 @@ type Eval = {
   ) => Promise<{ grade: Record<string, number> }>;
   runCase: (c: Case, ctx: { variant: string }) => Promise<object>;
   spendOf: (e: unknown, lastRun: object | null) => Record<string, unknown>;
+  withBackoff: <T>(
+    fn: () => Promise<T>,
+    retry: { count: number },
+    deadline?: number,
+    tries?: number,
+  ) => Promise<T>;
+  withTimeout: <T>(fn: () => Promise<T>, seconds: number, label: string) => Promise<T>;
   reportSha: (output: string) => string;
 };
 
@@ -222,6 +229,96 @@ describe('a reviewer run', () => {
     // No run returned, so the errors.jsonl row has only the error to read.
     expect(run.spendOf(error, null)).toMatchObject({ usage, reported_cost_usd: 0.42 });
   });
+  test('past the wall-clock ceiling fails as a timeout and kills its child', async () => {
+    const pidFile = path.join(WORK, 'claude.pid');
+    execFileSync('mkdir', ['-p', bin]);
+    writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`);
+    chmodSync(path.join(bin, 'claude'), 0o755);
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      await expect(
+        run.withTimeout(() => run.runCase(cases[0], { variant: 'baseline' }), 3, 'case'),
+      ).rejects.toMatchObject({ failure_class: 'timeout' });
+    } finally {
+      process.env.PATH = PATH;
+    }
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await new Promise((r) => {
+      setTimeout(r, 200);
+    });
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  }, 20_000);
+
+  test('a judge killed before it read a large prompt fails as a timeout', async () => {
+    execFileSync('mkdir', ['-p', bin]);
+    writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexec sleep 30\n');
+    chmodSync(path.join(bin, 'claude'), 0o755);
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    const c = { ...cases[0], secondaries: [] };
+    try {
+      await expect(
+        run.withTimeout(
+          () => run.gradeCase(c, { output: 'x'.repeat(300_000) }, null, {}),
+          1,
+          'judge',
+        ),
+      ).rejects.toMatchObject({ failure_class: 'timeout' });
+    } finally {
+      process.env.PATH = PATH;
+    }
+  }, 20_000);
+
+  test('a judge that answers without reading a large prompt is not scored', async () => {
+    const verdict = JSON.stringify({
+      structured_output: {
+        caught: true,
+        matching_finding: '',
+        above_bar: true,
+        secondaries_caught: [],
+        other_above_bar: 0,
+        reason: 'r',
+      },
+    });
+    execFileSync('mkdir', ['-p', bin]);
+    writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' '${verdict}'\n`);
+    chmodSync(path.join(bin, 'claude'), 0o755);
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    const c = { ...cases[0], secondaries: [] };
+    try {
+      await expect(
+        run.gradeCase(c, { output: 'x'.repeat(300_000) }, null, {}),
+      ).rejects.toMatchObject({
+        failure_class: 'grader',
+        message: expect.stringContaining('did not read its input'),
+      });
+    } finally {
+      process.env.PATH = PATH;
+    }
+  });
+
+  test.each([
+    [529, 1],
+    [429, 1],
+    [400, 0],
+  ])('ended by an API error %i is retried %i times', async (status, retried) => {
+    const result = {
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: `API Error: ${status}`,
+      api_error_status: status,
+      usage: {},
+    };
+    const retry = { count: 0 };
+    const error: unknown = await withStub(JSON.stringify(result), () =>
+      run.withBackoff(() => run.runCase(cases[0], { variant: 'baseline' }), retry, Infinity, 2),
+    ).catch((error_: unknown) => error_);
+    expect(error).toMatchObject({ failure_class: 'harness', status });
+    expect(retry.count).toBe(retried);
+  });
 });
 
 const grade = async (verdict: object) =>
@@ -251,6 +348,75 @@ describe('the grade', () => {
       failure_class: 'grader',
     });
   });
+
+  test('a judge run ended by an API error carries its status, so it is retried', async () => {
+    const out = JSON.stringify({ is_error: true, api_error_status: 529, usage: {} });
+    const c = { ...cases[0], secondaries: [] };
+    await expect(
+      withStub(out, () => run.gradeCase(c, { output: 'a review' }, null, {})),
+    ).rejects.toMatchObject({ failure_class: 'grader', status: 529 });
+  });
+});
+
+describe('the main pass', () => {
+  test('keeps a retried reviewer attempt in its own error row', { timeout: 120_000 }, () => {
+    const flow = mkdtempSync(path.join(WORK, 'main-'));
+    mkdirSync(path.join(flow, 'bin'));
+    writeFileSync(path.join(flow, '_state.json'), JSON.stringify({ legs: ['code-reviewer'] }));
+    const overloaded =
+      '{"type":"result","subtype":"success","is_error":true,"result":"API Error: 529","api_error_status":529,"usage":{"output_tokens":11}}';
+    const review =
+      '{"type":"result","subtype":"success","is_error":false,"result":"a review","usage":{"output_tokens":5}}';
+    const verdict = JSON.stringify({
+      structured_output: {
+        caught: true,
+        matching_finding: '',
+        above_bar: true,
+        secondaries_caught: Array.from({ length: 20 }, () => false),
+        other_above_bar: 0,
+        reason: 'r',
+      },
+      usage: {},
+    });
+    const once = path.join(flow, 'failed-once');
+    writeFileSync(
+      path.join(flow, 'bin', 'claude'),
+      `#!/bin/sh\ncat >/dev/null\ncase "$*" in *--json-schema*) printf '%s\\n' '${verdict}';; *) if [ -f '${once}' ]; then printf '%s\\n' '${review}'; else touch '${once}'; printf '%s\\n' '${overloaded}'; fi;; esac\n`,
+    );
+    chmodSync(path.join(flow, 'bin', 'claude'), 0o755);
+    const r = spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, 'evals/reviewer-recall/run-eval.mjs'),
+        '--flow',
+        flow,
+        '--variant',
+        'baseline',
+        '--approve-harness',
+      ],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${path.join(flow, 'bin')}:${process.env.PATH}`,
+          REVIEWER_RECALL_CASES: cases[0].case,
+        },
+      },
+    );
+    expect(r.status, r.stderr).toBe(0);
+    const lines = (file: string) =>
+      readFileSync(path.join(flow, 'baseline', file), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    expect(lines('errors.jsonl')).toEqual([
+      expect.objectContaining({ retried: true, usage: { output_tokens: 11 } }),
+    ]);
+    expect(lines('results.jsonl')).toEqual([
+      expect.objectContaining({ meta: expect.objectContaining({ retries: 1 }) }),
+    ]);
+  });
 });
 
 // --extras over a fake pass of one case and leg, the judge a stub that logs
@@ -262,6 +428,7 @@ describe('--extras', () => {
     MARK_BAD:
       '{"structured_output":{"extras":[{"finding":"a","verdict":"overrated","reason":"r"}]},"usage":{}}',
   };
+  const OVERLOADED = '{"is_error":true,"api_error_status":529,"usage":{"output_tokens":3}}';
   let id: string;
   let flow: string;
   const calls = () => {
@@ -288,7 +455,7 @@ describe('--extras', () => {
     const judge = path.join(flow, 'bin', 'claude');
     writeFileSync(
       judge,
-      `#!/bin/sh\np=$(cat)\necho x >> '${path.join(flow, 'calls')}'\ncase "$p" in *MARK_BAD*) printf '%s\\n' '${VERDICTS.MARK_BAD}';; *) printf '%s\\n' '${VERDICTS.MARK_OK}';; esac\n`,
+      `#!/bin/sh\np=$(cat)\necho x >> '${path.join(flow, 'calls')}'\ncase "$p" in *MARK_BAD*) printf '%s\\n' '${VERDICTS.MARK_BAD}';; *MARK_FLAKY*) if [ "$(wc -l < '${path.join(flow, 'calls')}')" -eq 1 ]; then printf '%s\\n' '${OVERLOADED}'; else printf '%s\\n' '${VERDICTS.MARK_OK}'; fi;; *) printf '%s\\n' '${VERDICTS.MARK_OK}';; esac\n`,
     );
     chmodSync(judge, 0o755);
     writeFileSync(path.join(flow, '_state.json'), JSON.stringify({ legs: ['code-reviewer'] }));
@@ -334,6 +501,20 @@ describe('--extras', () => {
     expect(calls()).toBe(1);
     expect(extras().status).toBe(0);
     expect(calls()).toBe(1);
+  });
+
+  test('keeps the spend of a retried judge call in its own error row', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    trace(0, 'MARK_FLAKY');
+    expect(extras().status).toBe(0);
+    expect(calls()).toBe(2);
+    const errors = readFileSync(path.join(flow, 'baseline', 'extras-errors.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    expect(errors).toEqual([
+      expect.objectContaining({ rep: 0, retried: true, judge_usage: { output_tokens: 3 } }),
+    ]);
   });
 
   test('judges a run again when its report changed', { timeout: 120_000 }, () => {
