@@ -542,6 +542,10 @@ describe('ship: what it may do unasked', () => {
         'stray PR answered',
       ],
       ['and which pull requests are open but not in the stack', 'submit failure names unlinked'],
+      [
+        'When two or more layers have a pull request, the stack is linked only when a line starting `✓` says the stack was created, updated or linked, or is up to date',
+        'linked only on the stack line',
+      ],
       ['run `submit` only once every new layer has its pull request', 'submit after every layer'],
       [
         'put every `--title`, in `gh pr create` and `gh pr edit` alike, in single quotes',
