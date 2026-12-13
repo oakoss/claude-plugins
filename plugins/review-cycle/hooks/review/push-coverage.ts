@@ -68,7 +68,7 @@ export async function stackUnreviewed(
     return {
       deny: unchecked(
         `the gate cannot tell what the stack's push publishes (${pushed.asks})`,
-        RETRY,
+        'remedy' in pushed ? pushed.remedy : RETRY,
       ),
     };
   }

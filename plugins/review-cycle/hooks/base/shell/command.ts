@@ -1767,6 +1767,20 @@ function ghActionsOf(st: Statement, alone: boolean): GhAction[] {
   return found;
 }
 
+// `cd <dir> && gh stack push|submit`, the one shape that moves a stack push, as
+// `git push` takes its leading cd: bash.ts judges it at `dir`. `&&` only, so a
+// failed cd never runs the push here; `sync` rewrites, so stackRewrite keeps it alone.
+function stackAfterCd(all: readonly { st: Statement; k: Kind }[]): GhAction | null {
+  const [cd, next] = all;
+  if (beforeFilters(all) !== 2 || cd === undefined || next === undefined) return null;
+  if (cd.k.kind !== 'cd' || cd.k.dir === null || cd.st.op !== '&&' || cd.st.group) return null;
+  const actions = ghActionsOf(next.st, true);
+  const [a, ...more] = actions;
+  if (a?.kind !== 'stack' || more.length > 0 || !('remote' in a.where)) return null;
+  if (a.step !== 'push' && a.step !== 'submit') return null;
+  return { ...a, dir: cd.k.dir };
+}
+
 // Every gh command or package publish in the command that opens, merges,
 // approves, comments on, releases or pushes, read as text when the command
 // does not parse.
@@ -1783,6 +1797,8 @@ function ghActions(command: string, aliases: ShellAliases = new Map()): GhAction
   const found: GhAction[] = [];
   const all = parsed.statements.map((st) => ({ st, k: kindOf(st) }));
   const alone = beforeFilters(all) === 1;
+  const moved = stackAfterCd(all);
+  if (moved !== null) return [moved];
   every(parsed.statements, (st, nested) => {
     found.push(...ghActionsOf(st, alone && !nested));
     const runner = ghInCode(st, parsed.text, aliases);

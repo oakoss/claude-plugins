@@ -212,6 +212,36 @@ describe('where the commit lands', () => {
     await say($, 'push it');
     expect(denied(await bash($, 'git -C ../wt push'), 'another worktree')).toBe(true);
   });
+  test('a stack push after a cd into another repository is not this gate, but its pull requests are', async ($, on) => {
+    fakeWorld(on, {
+      toplevel: (a) =>
+        a.startsWith('git -C /tmp/fixture rev-parse')
+          ? '/tmp/fixture\n/tmp/fixture/.git\n'
+          : undefined,
+    });
+    await say($, 'fix the parser');
+    expect(ran(await bash($, 'cd /tmp/fixture && gh stack push'))).toBe(true);
+    const submit = await bash($, 'cd /tmp/fixture && gh stack submit --auto');
+    expect(denied(submit, 'has not asked for a pull request')).toBe(true);
+    expect(denied(submit, 'every active branch')).toBe(false);
+  });
+  test('a stack push after a cd into another worktree of this repository is refused', async ($, on) => {
+    fakeWorld(on, {
+      toplevel: (a) => (a.startsWith('git -C ../wt rev-parse') ? '/wt\n/repo/.git\n' : undefined),
+    });
+    await say($, 'push the stack');
+    expect(denied(await bash($, 'cd ../wt && gh stack push'), 'another worktree')).toBe(true);
+  });
+  test('a stack push after a cd into this checkout is judged as one run here', async ($, on) => {
+    fakeWorld(on, {
+      git: github('fix/x'),
+      toplevel: (a) => (a.startsWith('git -C /repo rev-parse') ? '/repo\n/repo/.git\n' : undefined),
+    });
+    await say($, 'should we push the stack?');
+    expect(
+      denied(await bash($, 'cd /repo && gh stack push'), 'has not asked for a forced push'),
+    ).toBe(true);
+  });
   test('a target git cannot resolve is refused, not waved through', async ($, on) => {
     fakeWorld(on, { fail: (a) => a.startsWith('git -C /nope rev-parse') });
     await say($, 'commit it');

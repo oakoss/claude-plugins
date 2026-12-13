@@ -217,10 +217,15 @@ describe('stackOf', () => {
     expect(stackOf(stacks, 'spike/two')).toEqual(SPIKE);
     expect(stackOf(stacks, 'main')).toEqual(SPIKE);
   });
-  test('asks for a branch in no stack, or in two', () => {
-    expect(stackOf(stacks, 'fix/x')).toEqual({ asks: '`fix/x` is in no stack this clone tracks' });
+  test('asks for a branch in no stack, or in two, naming a layer to run it from', () => {
+    const remedy = 'Check out a layer of the stack, then run it again.';
+    expect(stackOf(stacks, 'fix/x')).toEqual({
+      asks: '`fix/x` is in no stack this clone tracks',
+      remedy,
+    });
     expect(stackOf([...stacks, ...stacks], 'spike/two')).toEqual({
       asks: '`spike/two` is in more than one stack',
+      remedy,
     });
   });
 });

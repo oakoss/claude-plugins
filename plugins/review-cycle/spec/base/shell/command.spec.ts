@@ -2105,14 +2105,34 @@ describe('gh steps', () => {
       ['gh stack sync --prune', 'sync', { remote: null }],
       ['gh stack submit --auto --open', 'submit', { remote: null }],
       [
-        'cd ../other && gh stack push',
+        'cd ../other; gh stack push',
         'push',
         { unread: expect.stringContaining('beside other commands') },
       ],
+      [
+        'cd ../other && gh stack sync',
+        'sync',
+        { unread: expect.stringContaining('beside other commands') },
+      ],
+      [
+        'cd ../a && cd ../b && gh stack push',
+        'push',
+        { unread: expect.stringContaining('beside') },
+      ],
+      ['ls && gh stack push', 'push', { unread: expect.stringContaining('beside other commands') }],
       ['GIT_DIR=x gh stack push', 'push', { unread: expect.stringContaining('directory') }],
       ['gh stack push && ls', 'push', { unread: expect.stringContaining('beside other commands') }],
     ])('%s pushes the stack', (command, step, where) => {
       expect(ghActions(command)).toEqual([{ kind: 'stack', step, where }]);
+    });
+    test.each([
+      ['cd ../other && gh stack push', 'push', { remote: null }],
+      ['cd /src/app && gh stack submit --auto', 'submit', { remote: null }],
+      ['cd ../other && gh stack push --remote up', 'push', { remote: 'up' }],
+    ])('%s pushes the stack where its cd goes', (command, step, where) => {
+      expect(ghActions(command)).toEqual([
+        { kind: 'stack', step, where, dir: command.split(' ')[1] },
+      ]);
     });
     test.each([
       ['gh stack link 10 20 30', { remote: null }, []],
