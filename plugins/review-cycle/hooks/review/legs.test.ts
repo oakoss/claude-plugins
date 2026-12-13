@@ -947,6 +947,16 @@ describe('the own-work note', () => {
     expect(r.result).toContain('may not have kept this cycle');
     expect(await round($, w, 'three')).toHaveLength(1);
   });
+  test('a summary whose prune and write both fail names both errors', async ($, on) => {
+    fakeStore(on, { refuse: 'disk full', keysFail: 'keys refused' });
+    const w = fakeWorld(on);
+    await round($, w, 'one');
+    await round($, w, 'two');
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toMatch(/may not have kept this cycle .*disk full.*keys refused/);
+  });
   test('a summary kept without pruning says so, and ends the cycle', async ($, on) => {
     const store = fakeStore(on, { keysFail: 'keys refused' });
     const w = fakeWorld(on);

@@ -598,6 +598,28 @@ describe('the cycle store', () => {
     expect(await s.get('rounds:#x@0-t')).toBe(1);
     expect(await s.get('cycles:#x@junk-t')).toBe(1);
   });
+  test('names both errors when the prune and then the write fail', async () => {
+    const s = memoryStore();
+    for (let i = 1; i <= KEPT; i++) await recordCycle(s, '/r/.git', cycle(i), i, 't');
+    const full = new Error('disk full');
+    const failing: Store = {
+      ...s,
+      delete: () => Promise.reject(new Error('delete refused')),
+      set: () => Promise.reject(full),
+    };
+    const thrown = await recordCycle(failing, '/r/.git', cycle(KEPT + 1), KEPT + 1, 't').catch(
+      (error: unknown) => error,
+    );
+    expect(thrown).toMatchObject({
+      message: 'disk full; removing older cycles failed first: delete refused',
+    });
+    expect((thrown as Error).cause).toBe(full);
+  });
+  test('throws the write error itself when only the write fails', async () => {
+    const full = new Error('disk full');
+    const failing: Store = { ...memoryStore(), set: () => Promise.reject(full) };
+    await expect(recordCycle(failing, '/r/.git', cycle(1), 1, 't')).rejects.toBe(full);
+  });
   test('keeps the cycle, and returns the error, when the prune fails', async () => {
     const s = memoryStore();
     for (let i = 1; i <= KEPT; i++) await recordCycle(s, '/r/.git', cycle(i), i, 't');
