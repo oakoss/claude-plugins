@@ -170,7 +170,7 @@ gh stack submit --auto
 
 - **Titles from the start:** write each new layer's title and body, by **Tracker items and pull requests** below, before its `gh pr create`. A check that lints the title runs when the pull request opens, and `gh stack submit --auto` would title a layer of several commits by its branch name. `<layer below>` is the trunk for the bottom layer.
 - **Single quotes:** put every `--title`, in `gh pr create` and `gh pr edit` alike, in single quotes, so a backtick or `$` in it stays text; double quotes would run a backtick as a command. A title holding a single quote goes in a file of its own in the scratchpad, read back with `--title "$(cat <title file>)"`.
-- **Already open:** before a new layer's `gh pr create`, run `gh pr list --head <layer> --state open --json number`: a layer it lists has its pull request, whatever the view says, so open none for it.
+- **Already open:** before a new layer's `gh pr create`, run `gh pr list --head <layer> --state open --json number,baseRefName`: a layer it lists has its pull request, whatever the view says, so open none for it. When that pull request's base is not the layer below, `submit` leaves it out of the stack, so set it first with `gh pr edit <number> --base <layer below>`.
 - **Drafts:** add `--draft` to a new layer's `gh pr create` only when the user asked for drafts. `submit` leaves every pull request's draft state as it is.
 - **No editor:** `gh stack submit --auto` keeps `submit` from opening its editor when a terminal is attached.
 - **Alone:** run `gh stack push` and `gh stack submit` each as its own Bash call with nothing before it, not even a `cd`: the gate can refuse a stack push that runs beside other commands.

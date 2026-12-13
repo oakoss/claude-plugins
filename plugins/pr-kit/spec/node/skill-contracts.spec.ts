@@ -526,8 +526,12 @@ describe('ship: what it may do unasked', () => {
         'stop names what is left',
       ],
       [
-        'run `gh pr list --head <layer> --state open --json number`: a layer it lists has its pull request, whatever the view says',
+        'run `gh pr list --head <layer> --state open --json number,baseRefName`: a layer it lists has its pull request, whatever the view says',
         'open pull request found',
+      ],
+      [
+        "When that pull request's base is not the layer below, `submit` leaves it out of the stack, so set it first with `gh pr edit <number> --base <layer below>`",
+        'open pull request rebased onto its layer',
       ],
       [
         "Run step 5's listing (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes. Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open",
