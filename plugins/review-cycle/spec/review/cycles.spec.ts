@@ -612,8 +612,8 @@ describe('the cycle store', () => {
     );
     expect(thrown).toMatchObject({
       message: 'disk full; removing older cycles failed first: delete refused',
-      cause: full,
     });
+    expect((thrown as Error).cause).toBe(full);
   });
   test('throws the write error itself when only the write fails', async () => {
     const full = new Error('disk full');
