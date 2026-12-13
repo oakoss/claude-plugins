@@ -1086,9 +1086,26 @@ async function withBackoff(fn, retry, deadline = Infinity, tries = 5) {
       // otherwise an abandoned chain keeps issuing API calls after the case failed.
       if (Date.now() + delay >= deadline) throw e;
       retry.count++;
+      retry.failed?.push(e);
       await new Promise((r) => setTimeout(r, delay));
     }
   }
+}
+
+// Each attempt withBackoff retried was billed too: one error row apiece, marked
+// retried, whether or not a later attempt scored.
+function appendRetried(path, at, retries) {
+  for (const e of retries.flatMap((r) => r.failed))
+    appendFileNoFollow(
+      path,
+      JSON.stringify({
+        ...at,
+        failure_class: e?.failure_class ?? 'error',
+        retried: true,
+        error: String(e?.message || e),
+        ...spendOf(e, null),
+      }) + '\n',
+    );
 }
 
 // Hard per-case wall-clock ceiling, independent of stream liveness - a hung
@@ -1276,8 +1293,8 @@ async function main() {
       let lastRun = null; // survives into the catch - billed spend on a failed attempt
       let rowWritten = false; // set once the results row lands - the attempt is scored
       const deadline = args.timeoutS > 0 ? t0 + args.timeoutS * 1000 : Infinity;
-      const appRetry = { count: 0 },
-        judgeRetry = { count: 0 };
+      const appRetry = { count: 0, failed: [] },
+        judgeRetry = { count: 0, failed: [] };
       try {
         // One ceiling over the whole case - app call, identity check, and grading -
         // so a hung judge stream can't hold the slot either.
@@ -1414,6 +1431,8 @@ async function main() {
           }) + '\n',
         );
         eprint(`  [${args.variant}] ${c.id} rep${rep} FAILED: ${e?.message || e}`);
+      } finally {
+        appendRetried(errorsPath, { prompt_id: safeId, rep }, [appRetry, judgeRetry]);
       }
     }
   }
@@ -1490,10 +1509,10 @@ async function gradeVariantExtras(vdir, ctx) {
     while (i < tasks.length) {
       const { r, report } = tasks[i++];
       const c = byId.get(r.prompt_id);
+      const retry = { count: 0, failed: [] };
       try {
         if (report.output == null) throw failed(report.why, 'harness');
         const output = report.output;
-        const retry = { count: 0 };
         const g = await withTimeout(
           withBackoff(() => gradeExtras(c, output), retry),
           ctx.timeoutS,
@@ -1521,6 +1540,8 @@ async function gradeVariantExtras(vdir, ctx) {
           }) + '\n',
         );
         eprint(`  [extras] ${r.prompt_id} rep${r.rep} FAILED: ${e?.message || e}`);
+      } finally {
+        appendRetried(errPath, { prompt_id: r.prompt_id, rep: r.rep }, [retry]);
       }
     }
   }

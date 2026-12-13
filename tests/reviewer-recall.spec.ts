@@ -296,6 +296,7 @@ describe('--extras', () => {
     MARK_BAD:
       '{"structured_output":{"extras":[{"finding":"a","verdict":"overrated","reason":"r"}]},"usage":{}}',
   };
+  const OVERLOADED = '{"is_error":true,"api_error_status":529,"usage":{"output_tokens":3}}';
   let id: string;
   let flow: string;
   const calls = () => {
@@ -322,7 +323,7 @@ describe('--extras', () => {
     const judge = path.join(flow, 'bin', 'claude');
     writeFileSync(
       judge,
-      `#!/bin/sh\np=$(cat)\necho x >> '${path.join(flow, 'calls')}'\ncase "$p" in *MARK_BAD*) printf '%s\\n' '${VERDICTS.MARK_BAD}';; *) printf '%s\\n' '${VERDICTS.MARK_OK}';; esac\n`,
+      `#!/bin/sh\np=$(cat)\necho x >> '${path.join(flow, 'calls')}'\ncase "$p" in *MARK_BAD*) printf '%s\\n' '${VERDICTS.MARK_BAD}';; *MARK_FLAKY*) if [ "$(wc -l < '${path.join(flow, 'calls')}')" -eq 1 ]; then printf '%s\\n' '${OVERLOADED}'; else printf '%s\\n' '${VERDICTS.MARK_OK}'; fi;; *) printf '%s\\n' '${VERDICTS.MARK_OK}';; esac\n`,
     );
     chmodSync(judge, 0o755);
     writeFileSync(path.join(flow, '_state.json'), JSON.stringify({ legs: ['code-reviewer'] }));
@@ -368,6 +369,20 @@ describe('--extras', () => {
     expect(calls()).toBe(1);
     expect(extras().status).toBe(0);
     expect(calls()).toBe(1);
+  });
+
+  test('keeps the spend of a retried judge call in its own error row', { timeout: 120_000 }, () => {
+    setUp(row(0, 2) + row(1, 0));
+    trace(0, 'MARK_FLAKY');
+    expect(extras().status).toBe(0);
+    expect(calls()).toBe(2);
+    const errors = readFileSync(path.join(flow, 'baseline', 'extras-errors.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    expect(errors).toEqual([
+      expect.objectContaining({ rep: 0, retried: true, judge_usage: { output_tokens: 3 } }),
+    ]);
   });
 
   test('judges a run again when its report changed', { timeout: 120_000 }, () => {
