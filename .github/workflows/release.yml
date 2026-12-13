@@ -34,10 +34,20 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Hosts both jobs reached in audit mode (StepSecurity's run insights,
+      # 2026-12-13). The others they reached, cafe.github.com and the runner's
+      # githubapp.com hosts, Harden Runner allows itself from GitHub's meta
+      # domains. A step that fails on a blocked host needs it added here.
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            nodejs.org:443
+            registry.npmjs.org:443
+            unofficial-builds.nodejs.org:443
 
       # Short-lived installation token from the oakoss GitHub App. PRs and
       # pushes made with it trigger CI, which the default github.token's don't
@@ -114,10 +124,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The same hosts as `version-pr`'s.
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            nodejs.org:443
+            registry.npmjs.org:443
+            unofficial-builds.nodejs.org:443
 
       - name: Mint app token
         id: app-token
