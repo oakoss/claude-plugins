@@ -39,7 +39,7 @@ function world(
   > = {},
   unreadable?: string,
   stack?: StackLookup,
-  lease?: { ok: true } | { asks: string },
+  lease?: { ok: true } | { asks: string; remedy?: string },
 ) {
   const calls: string[] = [];
   const ladder: InForce = { stopBefore, source: 'local', ...(unreadable && { unreadable }) };
@@ -968,6 +968,19 @@ describe('gh stack', () => {
         'only while each branch is where this agent last pushed it, and `origin/b` is at 1234567',
       ),
     });
+  });
+
+  test('a lease no request can bound names what to run instead of the question', async () => {
+    const remedy = 'Check out a layer of the stack, then run it again.';
+    const w = world('push', {}, undefined, undefined, {
+      asks: '`main` is in more than one stack',
+      remedy,
+    });
+    const r = await judge([stack('push')], w, grant({ push: 'push' }));
+    expect(r).toMatchObject({
+      deny: expect.stringContaining(`in more than one stack, so nothing ran. ${remedy}`),
+    });
+    expect(r).toMatchObject({ deny: expect.not.stringContaining('If they want it') });
   });
 
   test('without a push request the boundary is not read', async () => {

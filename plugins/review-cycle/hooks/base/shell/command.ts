@@ -1767,18 +1767,28 @@ function ghActionsOf(st: Statement, alone: boolean): GhAction[] {
   return found;
 }
 
+// A stack push or submit run after `cd <dir> &&`, set only when it is the
+// command's one gh action, so placing it drops no other.
+export type MovedStack = Readonly<{
+  dir: string;
+  // The action as read alone, which placing it at `dir` passes on unchanged.
+  action: Extract<GhAction, { kind: 'stack' }>;
+}>;
+
 // `cd <dir> && gh stack push|submit`, the one shape that moves a stack push, as
-// `git push` takes its leading cd: bash.ts judges it at `dir`. `&&` only, so a
-// failed cd never runs the push here; `sync` rewrites, so stackRewrite keeps it alone.
-function stackAfterCd(all: readonly { st: Statement; k: Kind }[]): GhAction | null {
+// `git push` takes its leading cd. `&&` only, so a failed cd never runs the push
+// here; `sync` rewrites, so stackRewrite keeps it alone.
+function movedStack(command: string, aliases: ShellAliases): MovedStack | null {
+  const parsed = parse(command, aliases);
+  if ('error' in parsed) return null;
+  const all = parsed.statements.map((st) => ({ st, k: kindOf(st) }));
   const [cd, next] = all;
   if (beforeFilters(all) !== 2 || cd === undefined || next === undefined) return null;
-  if (cd.k.kind !== 'cd' || cd.k.dir === null || cd.st.op !== '&&' || cd.st.group) return null;
-  const actions = ghActionsOf(next.st, true);
-  const [a, ...more] = actions;
+  if (cd.k.kind !== 'cd' || cd.k.dir === null || cd.st.op !== '&&') return null;
+  const [a, ...more] = ghActionsOf(next.st, true);
   if (a?.kind !== 'stack' || more.length > 0 || !('remote' in a.where)) return null;
   if (a.step !== 'push' && a.step !== 'submit') return null;
-  return { ...a, dir: cd.k.dir };
+  return { dir: cd.k.dir, action: a };
 }
 
 // Every gh command or package publish in the command that opens, merges,
@@ -1797,8 +1807,6 @@ function ghActions(command: string, aliases: ShellAliases = new Map()): GhAction
   const found: GhAction[] = [];
   const all = parsed.statements.map((st) => ({ st, k: kindOf(st) }));
   const alone = beforeFilters(all) === 1;
-  const moved = stackAfterCd(all);
-  if (moved !== null) return [moved];
   every(parsed.statements, (st, nested) => {
     found.push(...ghActionsOf(st, alone && !nested));
     const runner = ghInCode(st, parsed.text, aliases);
@@ -1891,6 +1899,7 @@ export type AliasCall = Readonly<{ sub: string; inline: string | null }>;
 export type CommandReading = Readonly<{
   classification: Classification;
   gh: readonly GhAction[];
+  movedStack: MovedStack | null;
   aliasCalls: readonly AliasCall[];
   stackRewrite: 'alone' | 'joined' | null;
   touchesGate: boolean;
@@ -1911,6 +1920,7 @@ export function readCommand(
 ): CommandReading {
   const classification = once(() => classify(command, aliases));
   const gh = once(() => ghActions(command, aliases));
+  const moved = once(() => (gh().length === 1 ? movedStack(command, aliases) : null));
   const calls = once(() => possibleAliases(command, aliases));
   const rewrite = once(() => stackRewrite(command, aliases));
   const touches = once(() => bashTouchesGate(command, marketplace, aliases));
@@ -1920,6 +1930,9 @@ export function readCommand(
     },
     get gh() {
       return gh();
+    },
+    get movedStack() {
+      return moved();
     },
     get aliasCalls() {
       return calls();

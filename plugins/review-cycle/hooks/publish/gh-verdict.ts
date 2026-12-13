@@ -72,7 +72,7 @@ export type GhLookups = {
   stackLease: (
     step: 'push' | 'sync' | 'submit',
     remote: string | null,
-  ) => Promise<{ ok: true } | { asks: string }>;
+  ) => Promise<{ ok: true } | { asks: string; remedy?: string }>;
   // Why gh-stack's push of the current stack to `remote` may not run for
   // content no reviewer saw, or a note for one that may.
   stackUnreviewed: (remote: string | null) => Promise<Coverage>;
@@ -916,7 +916,7 @@ export async function judgeGh(
         const bound = await lookups.stackLease(action.step, remote);
         if ('asks' in bound) {
           return {
-            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease. A push request covers that only while each branch is where this agent last pushed it, and ${bound.asks}, so nothing ran. If they want it, ${ask}`,
+            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease. A push request covers that only while each branch is where this agent last pushed it, and ${bound.asks}, so nothing ran. ${bound.remedy ?? `If they want it, ${ask}`}`,
           };
         }
         if (!covers(granted, 'push') && may.push) ran.push({ step: 'push', ladder });

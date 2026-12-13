@@ -361,7 +361,7 @@ export async function stackLease(
   step: 'push' | 'sync' | 'submit',
   named: string | null,
   io: LeaseIo,
-): Promise<{ ok: true } | Failed> {
+): Promise<{ ok: true } | Failed | Unplaced> {
   const text = await io.catalog();
   if (text === null) return { asks: 'this clone tracks no stack' };
   if (failed(text)) return text;
