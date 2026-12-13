@@ -492,7 +492,12 @@ async function runClaudeLeg(leg, repo, runDir, scratch, ctx) {
     throw failed(
       `claude -p failed (exit ${r.code}, ${result?.subtype ?? 'no result'}): ${(result?.result || r.err).toString().slice(0, 300)}`,
       result?.subtype === 'error_max_turns' ? 'timeout' : 'harness',
-      { model: init?.model, usage: result?.usage, reported_cost_usd: result?.total_cost_usd },
+      {
+        model: init?.model,
+        usage: result?.usage,
+        reported_cost_usd: result?.total_cost_usd,
+        status: result?.api_error_status,
+      },
     );
   }
   const tools = lines
@@ -681,6 +686,7 @@ async function gradeCase(input, run, ref, ctx) {
     throw failed(`judge returned no whole verdict (exit ${r.code})`, 'grader', {
       judge_model: JUDGE_MODEL,
       judge_usage: out?.usage,
+      status: out?.api_error_status,
     });
   const sc = v.secondaries_caught.slice(0, input.secondaries.length);
   return {
@@ -780,6 +786,7 @@ async function gradeExtras(input, output) {
     throw failed(`extras judge returned no whole verdict (exit ${r.code})`, 'grader', {
       judge_model: JUDGE_MODEL,
       judge_usage: out?.usage,
+      status: out?.api_error_status,
     });
   return {
     extras: v.extras,
@@ -1582,6 +1589,7 @@ export {
   reportSha,
   runCase,
   spendOf,
+  withBackoff,
 };
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
   main().catch((e) => {

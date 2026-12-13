@@ -48,6 +48,12 @@ type Eval = {
   ) => Promise<{ grade: Record<string, number> }>;
   runCase: (c: Case, ctx: { variant: string }) => Promise<object>;
   spendOf: (e: unknown, lastRun: object | null) => Record<string, unknown>;
+  withBackoff: <T>(
+    fn: () => Promise<T>,
+    retry: { count: number },
+    deadline?: number,
+    tries?: number,
+  ) => Promise<T>;
   reportSha: (output: string) => string;
 };
 
@@ -222,6 +228,26 @@ describe('a reviewer run', () => {
     // No run returned, so the errors.jsonl row has only the error to read.
     expect(run.spendOf(error, null)).toMatchObject({ usage, reported_cost_usd: 0.42 });
   });
+  test.each([
+    [529, 1],
+    [429, 1],
+    [400, 0],
+  ])('ended by an API error %i is retried %i times', async (status, retried) => {
+    const result = {
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: `API Error: ${status}`,
+      api_error_status: status,
+      usage: {},
+    };
+    const retry = { count: 0 };
+    const error: unknown = await withStub(JSON.stringify(result), () =>
+      run.withBackoff(() => run.runCase(cases[0], { variant: 'baseline' }), retry, Infinity, 2),
+    ).catch((error_: unknown) => error_);
+    expect(error).toMatchObject({ failure_class: 'harness', status });
+    expect(retry.count).toBe(retried);
+  });
 });
 
 const grade = async (verdict: object) =>
@@ -250,6 +276,14 @@ describe('the grade', () => {
     await expect(grade({ ...whole, caught: true })).rejects.toMatchObject({
       failure_class: 'grader',
     });
+  });
+
+  test('a judge run ended by an API error carries its status, so it is retried', async () => {
+    const out = JSON.stringify({ is_error: true, api_error_status: 529, usage: {} });
+    const c = { ...cases[0], secondaries: [] };
+    await expect(
+      withStub(out, () => run.gradeCase(c, { output: 'a review' }, null, {})),
+    ).rejects.toMatchObject({ failure_class: 'grader', status: 529 });
   });
 });
 
