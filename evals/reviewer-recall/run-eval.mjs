@@ -232,19 +232,32 @@ function sh(cmd, args, opts = {}) {
     p.stderr.on('data', (d) => {
       err += d;
     });
+    // A child that exits without taking an input larger than the pipe buffer
+    // fails the call, whatever it printed; a smaller unread input goes unseen.
+    let unread = null;
+    p.stdin.on('error', (e) => {
+      unread = e;
+    });
     p.on('error', fail);
-    p.on('close', (code) =>
-      code === 0 || opts.allowFail
-        ? ok({ code, out, err })
-        : fail(
-            Object.assign(
-              new Error(
-                `${cmd} ${args[0] ?? ''} exited ${code}: ${err.trim().split('\n').slice(-3).join(' | ')}`,
-              ),
-              { failure_class: opts.failureClass ?? 'harness' },
+    p.on('close', (code) => {
+      const tail = err.trim().split('\n').slice(-3).join(' | ');
+      if (unread)
+        fail(
+          Object.assign(
+            new Error(
+              `${cmd} ${args[0] ?? ''} did not read its input (${unread.code}), exited ${code}: ${tail}`,
             ),
+            { failure_class: opts.failureClass ?? 'harness' },
           ),
-    );
+        );
+      else if (code === 0 || opts.allowFail) ok({ code, out, err });
+      else
+        fail(
+          Object.assign(new Error(`${cmd} ${args[0] ?? ''} exited ${code}: ${tail}`), {
+            failure_class: opts.failureClass ?? 'harness',
+          }),
+        );
+    });
     if (opts.input != null) p.stdin.end(opts.input);
     else p.stdin.end();
   });
@@ -677,6 +690,7 @@ async function gradeCase(input, run, ref, ctx) {
       input: prompt,
       allowFail: true,
       abortable: true,
+      failureClass: 'grader',
     },
   );
   let out;
@@ -787,6 +801,7 @@ async function gradeExtras(input, output) {
       input: prompt,
       allowFail: true,
       abortable: true,
+      failureClass: 'grader',
     },
   );
   let out;
@@ -1539,8 +1554,9 @@ async function gradeVariantExtras(vdir, ctx) {
       try {
         if (report.output == null) throw failed(report.why, 'harness');
         const output = report.output;
+        const deadline = ctx.timeoutS > 0 ? Date.now() + ctx.timeoutS * 1000 : Infinity;
         const g = await withTimeout(
-          () => withBackoff(() => gradeExtras(c, output), retry),
+          () => withBackoff(() => gradeExtras(c, output), retry, deadline),
           ctx.timeoutS,
           `${r.prompt_id} rep${r.rep} extras`,
         );
