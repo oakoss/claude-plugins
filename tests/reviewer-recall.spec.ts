@@ -54,6 +54,7 @@ type Eval = {
     deadline?: number,
     tries?: number,
   ) => Promise<T>;
+  withTimeout: <T>(fn: () => Promise<T>, seconds: number, label: string) => Promise<T>;
   reportSha: (output: string) => string;
 };
 
@@ -228,6 +229,27 @@ describe('a reviewer run', () => {
     // No run returned, so the errors.jsonl row has only the error to read.
     expect(run.spendOf(error, null)).toMatchObject({ usage, reported_cost_usd: 0.42 });
   });
+  test('past the wall-clock ceiling fails as a timeout and kills its child', async () => {
+    const pidFile = path.join(WORK, 'claude.pid');
+    execFileSync('mkdir', ['-p', bin]);
+    writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`);
+    chmodSync(path.join(bin, 'claude'), 0o755);
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      await expect(
+        run.withTimeout(() => run.runCase(cases[0], { variant: 'baseline' }), 3, 'case'),
+      ).rejects.toMatchObject({ failure_class: 'timeout' });
+    } finally {
+      process.env.PATH = PATH;
+    }
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await new Promise((r) => {
+      setTimeout(r, 200);
+    });
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  }, 20_000);
+
   test.each([
     [529, 1],
     [429, 1],
