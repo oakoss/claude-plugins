@@ -4,6 +4,7 @@
 // side of Phase 6's bar, and how many later findings its own fixes caused.
 // Pure; `storeOf` in base/engine.ts binds the store.
 
+import { messageOf } from '../base/git';
 import { entryName, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
 import { hashOf } from './ledger/ledger';
@@ -402,7 +403,8 @@ export function readCycles(store: Store, common: string): Promise<Cycle[]> {
 
 // Prunes to make room, then writes, so a failed write means the cycle was not
 // kept. A failed prune does not stop the write: its error comes back, and the
-// store runs over `KEPT` until a later prune succeeds.
+// store runs over `KEPT` until a later prune succeeds. When both fail, the
+// thrown error names both.
 export async function recordCycle(
   store: Store,
   common: string,
@@ -414,7 +416,13 @@ export async function recordCycle(
     () => null,
     (error: unknown) => ({ pruneError: error }),
   );
-  await writeEntry(store, baseOf(common), entryName(at, tag), cycle);
+  await writeEntry(store, baseOf(common), entryName(at, tag), cycle).catch((error: unknown) => {
+    if (pruned === null) throw error;
+    throw new Error(
+      `${messageOf(error)}; removing older cycles failed first: ${messageOf(pruned.pruneError)}`,
+      { cause: error },
+    );
+  });
   return pruned;
 }
 
