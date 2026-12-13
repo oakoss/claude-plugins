@@ -483,39 +483,105 @@ describe('ship: what it may do unasked', () => {
     ]);
   });
 
-  test('a gh-stack stack submits every layer, and readies none that is a draft', () => {
+  test('a gh-stack stack opens each new layer under its own title, then submits', () => {
     const stack = section(text, 'Stack path', 'ship');
     expect(shellLines).toContain('gh stack view --json');
-    expect(shellLines).toContain('gh pr view <number> --json isDraft');
-    expect(shellLines).toContain('gh stack submit --auto --open');
+    const order = [
+      'gh stack push',
+      "gh pr create --base <layer below> --head <layer> --title '<title>' --body-file <file>",
+      'gh stack submit --auto',
+    ].map((line) => shellLines.indexOf(line));
+    // Push, then open each layer under its own title, then link them.
+    expect(order.every((at, i) => at !== -1 && (i === 0 || at > (order[i - 1] ?? -1)))).toBe(true);
+    expect(shellLines.some((l) => l.includes('--open'))).toBe(false);
     expectAnchors(stack, 'ship stack', [
       [
-        "Leave it off when any layer's pull request is a draft, or when the user asked for drafts.",
-        'no --open on drafts',
+        "write each new layer's title and body, by **Tracker items and pull requests** below, before its `gh pr create`",
+        'titled before opening',
       ],
+      [
+        "add `--draft` to a new layer's `gh pr create` only when the user asked for drafts",
+        'drafts on request',
+      ],
+      ["`submit` leaves every pull request's draft state as it is", 'drafts kept'],
       ['Merge nothing into a layer', 'no merge into layers'],
       [
         'read its output, since a diverged stack prints `Sync aborted` and exits 0',
         'sync read by output',
       ],
-      ['exits 0 even after printing `⚠ failed to create PR for <branch>`', 'submit read by output'],
+      [
+        'any line starting `⚠` or `✗`, or a non-zero exit, ends the ship there',
+        'submit read by output',
+      ],
+      [
+        'only for a layer ship did not open: a pull request the user did not agree to, a draft titled from its commit or its branch name. Tell them, and ask whether to keep it',
+        'stray submit PR reported',
+      ],
+      [
+        'when a `gh pr create` fails, or the user says no to a question the gate asks after the push, stop before `submit`',
+        'stop partway',
+      ],
+      [
+        'that those pull requests are not in the stack until `gh stack submit --auto` runs, and which tracker items moved',
+        'stop names what is left',
+      ],
+      [
+        'run `gh pr list --head <layer> --state open --json number,baseRefName`: a layer it lists has its pull request, whatever the view says',
+        'open pull request found',
+      ],
+      [
+        "When that pull request's base is not the layer below, `submit` leaves it out of the stack, so set it first with `gh pr edit <number> --base <layer below>`",
+        'open pull request rebased onto its layer',
+      ],
+      [
+        "Run step 5's listing (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes. Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open",
+        'tracker moves after the pull request',
+      ],
+      [
+        'Once every new layer has its pull request, `gh stack submit --auto` finishes the ship',
+        'stop says how to finish',
+      ],
+      [
+        'on a no, offer to close it; on a yes, write its title and body by **Tracker items and pull requests**',
+        'stray PR answered',
+      ],
+      ['and which pull requests are open but not in the stack', 'submit failure names unlinked'],
+      [
+        'When two or more layers have a pull request, the stack is linked only when a line starting `✓` says the stack was created, updated or linked, or is up to date',
+        'linked only on the stack line',
+      ],
+      ['run `submit` only once every new layer has its pull request', 'submit after every layer'],
+      [
+        'put every `--title`, in `gh pr create` and `gh pr edit` alike, in single quotes',
+        'titles quoted',
+      ],
+      [
+        'goes in a file of its own in the scratchpad, read back with `--title "$(cat <title file>)"`',
+        'quoted title from its own file',
+      ],
+      ['`<layer below>` is the trunk for the bottom layer', 'bottom base'],
+      ["open each new layer's pull request, bottom up,", 'bottom up'],
       [
         'ask the user as the refusal says, and grant it with act_on from their answer',
         'refusal asked',
       ],
       [
-        'then end the reply with "Ship those too?" on a line of its own. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`',
-        'new layers asked',
+        'When any layer is new, the current one or one below it included, name every new layer',
+        'every new layer asked',
       ],
       [
-        'run `gh stack submit` as its own Bash call with nothing before it, not even a `cd`',
-        'submit runs alone',
+        'then end the reply with a question naming each, on a line of its own ("Ship `three` and `four`?"), since a bare yes is read against that last line alone. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`',
+        'new layers asked by name',
+      ],
+      [
+        'run `gh stack push` and `gh stack submit` each as its own Bash call with nothing before it, not even a `cd`',
+        'stack pushes run alone',
       ],
       [
         'offer `gh stack sync`, which rebases the stack onto the trunk and pushes it; run it as its own Bash call with nothing before it',
         'sync offered',
       ],
-      ['name those layers and ask before pushing', 'ask before pushing'],
+      ['name every new layer and ask before pushing', 'ask before pushing'],
       ['On a no, stop before pushing', 'stop on no'],
       ['return with `git checkout <branch>` whether they pass or fail', 'return to branch'],
       ["so each layer's pull request updates only what that layer finishes", 'per-layer updates'],
@@ -534,10 +600,8 @@ describe('ship: what it may do unasked', () => {
   test('no command merges, readies, forces, rebases, skips hooks or closes an issue', () => {
     const forbidden =
       /gh pr (merge|ready)\b|gh stack merge\b|gh issue close\b|--auto\b|--open\b|--no-verify\b|--force\b|(?<!no-)\brebase\b/;
-    // gh-stack's `submit --auto` generates titles, `--open` is guarded by its
-    // draft rule, and the rebases are only offered.
-    const stacked =
-      /^(gh stack submit --auto( --open)?|gh stack rebase (--no-trunk|--continue|--abort)|--open)$/;
+    // gh-stack's `submit --auto` only skips its editor, and the rebases are only offered.
+    const stacked = /^(gh stack submit( --auto)?|gh stack rebase (--no-trunk|--continue|--abort))$/;
     for (const line of [...anyFenceLines, ...inlineCode]) {
       if (!stacked.test(line)) expect(line).not.toMatch(forbidden);
     }
@@ -556,6 +620,12 @@ describe('ship: what it may do unasked', () => {
     expect(writes.some((l) => l.startsWith('gh pr create'))).toBe(true);
     expect(writes.some((l) => l.startsWith('gh pr edit'))).toBe(true);
     for (const line of writes) expect(line).toContain('--body-file <file>');
+  });
+
+  test('every title is single-quoted, on both paths', () => {
+    const titled = anyFenceLines.filter((l) => l.includes('--title'));
+    expect(titled.length).toBeGreaterThanOrEqual(3);
+    for (const line of titled) expect(line).toContain("--title '<title>'");
   });
 
   test('orientation fetches every field the stops read', () => {
