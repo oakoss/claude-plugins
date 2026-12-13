@@ -1772,7 +1772,7 @@ function ghActionsOf(st: Statement, alone: boolean): GhAction[] {
 export type MovedStack = Readonly<{
   dir: string;
   // The action as read alone, which placing it at `dir` passes on unchanged.
-  action: Extract<GhAction, { kind: 'stack' }>;
+  action: { kind: 'stack'; step: 'push' | 'submit'; where: { remote: string | null } };
 }>;
 
 // `cd <dir> && gh stack push|submit`, the one shape that moves a stack push, as
@@ -1788,7 +1788,7 @@ function movedStack(command: string, aliases: ShellAliases): MovedStack | null {
   const [a, ...more] = ghActionsOf(next.st, true);
   if (a?.kind !== 'stack' || more.length > 0 || !('remote' in a.where)) return null;
   if (a.step !== 'push' && a.step !== 'submit') return null;
-  return { dir: cd.k.dir, action: a };
+  return { dir: cd.k.dir, action: { kind: 'stack', step: a.step, where: a.where } };
 }
 
 // Every gh command or package publish in the command that opens, merges,

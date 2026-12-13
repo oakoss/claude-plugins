@@ -283,6 +283,19 @@ describe('a stack push after a cd', () => {
       holds: 'subagents do not',
     },
     {
+      name: 'by a subagent into another repository is not this gate',
+      command: 'cd /tmp/fixture && gh stack push',
+      agentId: 'sub-1',
+      verdict: 'ran',
+    },
+    {
+      name: 'by a subagent submitting into another repository is refused for its pull requests',
+      command: 'cd /tmp/fixture && gh stack submit --auto',
+      agentId: 'sub-1',
+      verdict: 'denied',
+      holds: 'subagents do not',
+    },
+    {
       name: 'where git cannot read the directory is refused',
       command: 'cd /nope && gh stack push',
       fail: 'git -C /nope rev-parse',

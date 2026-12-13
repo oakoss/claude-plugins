@@ -410,6 +410,17 @@ describe('stackLease', () => {
       asks: expect.stringContaining(asks),
     });
   });
+  test('a branch in no stack, or in two, names a layer to run it from', async () => {
+    const remedy = 'Check out a layer of the stack, then run it again.';
+    expect(
+      await stackLease('push', null, io({ branch: () => Promise.resolve('fix/x') })),
+    ).toMatchObject({ remedy });
+    const parsed = JSON.parse(CATALOG) as { stacks: unknown[] };
+    const twice = JSON.stringify({ ...parsed, stacks: [...parsed.stacks, ...parsed.stacks] });
+    expect(
+      await stackLease('push', null, io({ catalog: () => Promise.resolve(twice) })),
+    ).toMatchObject({ asks: expect.stringContaining('more than one stack'), remedy });
+  });
   test('reads the listing, SHA-256 included, and asks on a line it cannot read', async () => {
     expect(await stackLease('push', null, theirs(`${B}\trefs/heads/spike/two\n`))).toMatchObject({
       asks: expect.stringContaining('`origin/spike/two` is at bbbbbbb'),

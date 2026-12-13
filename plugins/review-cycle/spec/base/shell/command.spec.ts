@@ -2156,6 +2156,8 @@ describe('gh steps', () => {
       'cd ../a && GIT_DIR=x gh stack push',
       'cd ../a && gh -R o/r stack push',
       'cd ../a && cd ../b && gh stack push',
+      '(cd ../a) && gh stack push',
+      '{ cd ../a; } && gh stack push',
       'cd ../a && gh stack push && ls',
       'cd ../a && gh stack push && gh pr create',
       'cd ../a && gh stack push > >(gh pr create -f)',
