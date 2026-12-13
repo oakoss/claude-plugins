@@ -25,7 +25,8 @@ pre-commit:
     oxlint:
       glob: '*.{ts,tsx,js,cjs,mjs}'
       exclude: ['types/**', '**/types/**']
-      run: pnpm exec oxlint --fix {staged_files}
+      # oxlint.config.ts ignores some staged paths; staged alone, they select nothing.
+      run: pnpm exec oxlint --fix --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
     oxfmt:
       glob: '*.{ts,tsx,js,cjs,mjs,json}'
