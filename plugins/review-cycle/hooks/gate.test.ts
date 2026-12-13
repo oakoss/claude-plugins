@@ -224,6 +224,111 @@ describe('where the commit lands', () => {
   });
 });
 
+describe('a stack push after a cd', () => {
+  const tops: Record<string, string> = {
+    '/repo': '/repo\n/repo/.git\n',
+    '../wt': '/wt\n/repo/.git\n',
+    '/tmp/fixture': '/tmp/fixture\n/tmp/fixture/.git\n',
+  };
+  const rows: {
+    name: string;
+    command: string;
+    agentId?: string;
+    fail?: string;
+    verdict: 'ran' | 'denied';
+    holds?: string;
+    lacks?: string;
+  }[] = [
+    {
+      name: 'into this checkout is judged as one run here',
+      command: 'cd /repo && gh stack push',
+      verdict: 'denied',
+      holds: 'has not asked for a forced push',
+    },
+    {
+      name: 'into this checkout keeps its submit, which opens pull requests',
+      command: 'cd /repo && gh stack submit --auto',
+      verdict: 'denied',
+      holds: 'also pushes every active branch',
+    },
+    {
+      name: 'into another worktree of this repository is refused',
+      command: 'cd ../wt && gh stack push',
+      verdict: 'denied',
+      holds: 'another worktree',
+    },
+    {
+      name: 'into another repository is not this gate',
+      command: 'cd /tmp/fixture && gh stack push',
+      verdict: 'ran',
+    },
+    {
+      name: 'into another repository still asks for the pull requests its submit opens',
+      command: 'cd /tmp/fixture && gh stack submit --auto',
+      verdict: 'denied',
+      holds: 'has not asked for a pull request',
+      lacks: 'every active branch',
+    },
+    {
+      name: 'with a gh write beside it inside is read as one run beside other commands',
+      command: 'cd /tmp/fixture && gh stack push > >(gh pr merge 1 --squash --admin)',
+      verdict: 'denied',
+      holds: 'beside other commands',
+    },
+    {
+      name: 'by a subagent into this checkout is refused',
+      command: 'cd /repo && gh stack push',
+      agentId: 'sub-1',
+      verdict: 'denied',
+      holds: 'subagents do not',
+    },
+    {
+      name: 'by a subagent into another repository is not this gate',
+      command: 'cd /tmp/fixture && gh stack push',
+      agentId: 'sub-1',
+      verdict: 'ran',
+    },
+    {
+      name: 'by a subagent submitting into another repository is refused for its pull requests',
+      command: 'cd /tmp/fixture && gh stack submit --auto',
+      agentId: 'sub-1',
+      verdict: 'denied',
+      holds: 'subagents do not',
+    },
+    {
+      name: 'where git cannot read the directory is refused',
+      command: 'cd /nope && gh stack push',
+      fail: 'git -C /nope rev-parse',
+      verdict: 'denied',
+      holds: 'the gate failed',
+    },
+    {
+      name: 'where git cannot read this checkout is refused',
+      command: 'cd /repo && gh stack push',
+      fail: 'git rev-parse --path-format=absolute --show-toplevel',
+      verdict: 'denied',
+      holds: 'the gate failed',
+    },
+  ];
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      fakeWorld(on, {
+        git: github('fix/x'),
+        toplevel: (a) => tops[/^git -C (\S+) rev-parse/.exec(a)?.[1] ?? ''],
+        ...(row.fail !== undefined && { fail: (a: string) => a.startsWith(row.fail!) }),
+      });
+      await say($, 'should we push the stack?');
+      const r = await bash(
+        $,
+        row.command,
+        row.agentId === undefined ? {} : { agentId: row.agentId },
+      );
+      expect(row.verdict === 'ran' ? ran(r) : denied(r, row.holds ?? '')).toBe(true);
+      if (row.lacks !== undefined) expect(denied(r, row.lacks)).toBe(false);
+    });
+  }
+});
+
 // A second remote, `upstream`, in another repository, whose dry run deletes `old`.
 const toUpstream = (a: string) => {
   if (a === 'git remote get-url --push --all upstream') return { stdout: '/upstream.git\n' };

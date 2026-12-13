@@ -2105,14 +2105,68 @@ describe('gh steps', () => {
       ['gh stack sync --prune', 'sync', { remote: null }],
       ['gh stack submit --auto --open', 'submit', { remote: null }],
       [
-        'cd ../other && gh stack push',
+        'cd ../other; gh stack push',
         'push',
         { unread: expect.stringContaining('beside other commands') },
       ],
+      [
+        'cd ../other && gh stack sync',
+        'sync',
+        { unread: expect.stringContaining('beside other commands') },
+      ],
+      [
+        'cd ../a && cd ../b && gh stack push',
+        'push',
+        { unread: expect.stringContaining('beside') },
+      ],
+      ['ls && gh stack push', 'push', { unread: expect.stringContaining('beside other commands') }],
       ['GIT_DIR=x gh stack push', 'push', { unread: expect.stringContaining('directory') }],
       ['gh stack push && ls', 'push', { unread: expect.stringContaining('beside other commands') }],
     ])('%s pushes the stack', (command, step, where) => {
       expect(ghActions(command)).toEqual([{ kind: 'stack', step, where }]);
+    });
+    test.each([
+      ['cd ../other && gh stack push', '../other', 'push', null],
+      ['cd /src/app && gh stack submit --auto', '/src/app', 'submit', null],
+      ['cd ../other && gh stack push --remote up', '../other', 'push', 'up'],
+      ['cd ../other && gh stack push 2>&1 | tail -3', '../other', 'push', null],
+    ])(
+      '%s is a stack push its cd moves, read as beside until placed',
+      (command, dir, step, remote) => {
+        expect(readCommand(command).movedStack).toEqual({
+          dir,
+          action: { kind: 'stack', step, where: { remote } },
+        });
+        expect(ghActions(command)).toEqual([
+          {
+            kind: 'stack',
+            step,
+            where: { unread: expect.stringContaining('beside other commands') },
+          },
+        ]);
+      },
+    );
+    test.each([
+      'gh stack push',
+      'cd ../other; gh stack push',
+      'cd ../other && gh stack sync',
+      'cd ../other && gh stack link feat/a',
+      'cd "$X" && gh stack push',
+      'cd && gh stack push',
+      'cd ../a && GIT_DIR=x gh stack push',
+      'cd ../a && gh -R o/r stack push',
+      'cd ../a && cd ../b && gh stack push',
+      '(cd ../a) && gh stack push',
+      '{ cd ../a; } && gh stack push',
+      'cd ../a && gh stack push && ls',
+      'cd ../a && gh stack push && gh pr create',
+      'cd ../a && gh stack push > >(gh pr create -f)',
+      'cd ../a && FOO=$(gh pr merge 5) gh stack push',
+    ])('%s is no stack push a cd moves', (command) => {
+      expect(readCommand(command).movedStack).toBeNull();
+    });
+    test('a moved stack push keeps the commands after it', () => {
+      expect(ghActions('cd ../a && gh stack push && gh pr create')).toContainEqual({ kind: 'pr' });
     });
     test.each([
       ['gh stack link 10 20 30', { remote: null }, []],

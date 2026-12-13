@@ -159,18 +159,21 @@ export function layerOf(stacks: readonly CatalogStack[], pushed: readonly string
   return pushed.find((b) => layers.has(b)) ?? null;
 }
 
+const ON_A_LAYER = 'Check out a layer of the stack, then run it again.';
+
 // The stack `gh stack push`, `sync` and `submit` act on: the one holding the
 // current branch, its trunk included.
-export function stackOf(
-  stacks: readonly CatalogStack[],
-  current: string,
-): CatalogStack | { asks: string } {
+export function stackOf(stacks: readonly CatalogStack[], current: string): CatalogStack | Unplaced {
   const holding = stacks.filter(
     (s) => s.trunk === current || s.branches.some((b) => b.branch === current),
   );
   const [only, ...more] = holding;
-  if (only === undefined) return { asks: `\`${current}\` is in no stack this clone tracks` };
-  if (more.length > 0) return { asks: `\`${current}\` is in more than one stack` };
+  if (only === undefined) {
+    return { asks: `\`${current}\` is in no stack this clone tracks`, remedy: ON_A_LAYER };
+  }
+  // gh-stack v0.2.1 refuses it too: "belongs to multiple stacks; checkout a non-trunk branch first".
+  if (more.length > 0)
+    return { asks: `\`${current}\` is in more than one stack`, remedy: ON_A_LAYER };
   return only;
 }
 
@@ -245,6 +248,8 @@ export function leaseHolds(f: LeaseFacts): { ok: true } | { asks: string } {
 }
 
 type Failed = { asks: string };
+// `remedy`: what to run instead, where trying again cannot change the answer.
+type Unplaced = { asks: string; remedy: string };
 const failed = (x: unknown): x is Failed => typeof x === 'object' && x !== null && 'asks' in x;
 
 // The reads `stackLease` makes; each failure says why.
@@ -306,7 +311,9 @@ function tipsOf(listed: string): Map<string, string> | null {
 export async function stackPushed(
   named: string | null,
   io: LeaseIo,
-): Promise<{ trunk: string; layers: { branch: string; old: string | null }[] } | Failed> {
+): Promise<
+  { trunk: string; layers: { branch: string; old: string | null }[] } | Failed | Unplaced
+> {
   const none = { trunk: '', layers: [] };
   const text = await io.catalog();
   if (text === null) return none;
@@ -354,7 +361,7 @@ export async function stackLease(
   step: 'push' | 'sync' | 'submit',
   named: string | null,
   io: LeaseIo,
-): Promise<{ ok: true } | Failed> {
+): Promise<{ ok: true } | Failed | Unplaced> {
   const text = await io.catalog();
   if (text === null) return { asks: 'this clone tracks no stack' };
   if (failed(text)) return text;

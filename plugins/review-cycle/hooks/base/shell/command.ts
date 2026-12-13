@@ -1767,6 +1767,30 @@ function ghActionsOf(st: Statement, alone: boolean): GhAction[] {
   return found;
 }
 
+// A stack push or submit run after `cd <dir> &&`, set only when it is the
+// command's one gh action, so placing it drops no other.
+export type MovedStack = Readonly<{
+  dir: string;
+  // The action as read alone, which placing it at `dir` passes on unchanged.
+  action: { kind: 'stack'; step: 'push' | 'submit'; where: { remote: string | null } };
+}>;
+
+// `cd <dir> && gh stack push|submit`, the one shape that moves a stack push, as
+// `git push` takes its leading cd. `&&` only, so a failed cd never runs the push
+// here; `sync` rewrites, so stackRewrite keeps it alone.
+function movedStack(command: string, aliases: ShellAliases): MovedStack | null {
+  const parsed = parse(command, aliases);
+  if ('error' in parsed) return null;
+  const all = parsed.statements.map((st) => ({ st, k: kindOf(st) }));
+  const [cd, next] = all;
+  if (beforeFilters(all) !== 2 || cd === undefined || next === undefined) return null;
+  if (cd.k.kind !== 'cd' || cd.k.dir === null || cd.st.op !== '&&') return null;
+  const [a, ...more] = ghActionsOf(next.st, true);
+  if (a?.kind !== 'stack' || more.length > 0 || !('remote' in a.where)) return null;
+  if (a.step !== 'push' && a.step !== 'submit') return null;
+  return { dir: cd.k.dir, action: { kind: 'stack', step: a.step, where: a.where } };
+}
+
 // Every gh command or package publish in the command that opens, merges,
 // approves, comments on, releases or pushes, read as text when the command
 // does not parse.
@@ -1875,6 +1899,7 @@ export type AliasCall = Readonly<{ sub: string; inline: string | null }>;
 export type CommandReading = Readonly<{
   classification: Classification;
   gh: readonly GhAction[];
+  movedStack: MovedStack | null;
   aliasCalls: readonly AliasCall[];
   stackRewrite: 'alone' | 'joined' | null;
   touchesGate: boolean;
@@ -1895,6 +1920,7 @@ export function readCommand(
 ): CommandReading {
   const classification = once(() => classify(command, aliases));
   const gh = once(() => ghActions(command, aliases));
+  const moved = once(() => (gh().length === 1 ? movedStack(command, aliases) : null));
   const calls = once(() => possibleAliases(command, aliases));
   const rewrite = once(() => stackRewrite(command, aliases));
   const touches = once(() => bashTouchesGate(command, marketplace, aliases));
@@ -1904,6 +1930,9 @@ export function readCommand(
     },
     get gh() {
       return gh();
+    },
+    get movedStack() {
+      return moved();
     },
     get aliasCalls() {
       return calls();

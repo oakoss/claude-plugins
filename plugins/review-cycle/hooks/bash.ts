@@ -24,7 +24,12 @@ import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
 import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
-import { committingAlias, readCommand, shownCommand } from './base/shell/command';
+import {
+  committingAlias,
+  readCommand,
+  shownCommand,
+  type CommandReading,
+} from './base/shell/command';
 import type { Finishes } from './base/shell/git-args';
 import { anonymized } from './base/shell/stack';
 import { baseState } from './base/state';
@@ -274,6 +279,26 @@ export async function onBash(
 // told from a catch.
 const SWITCHED_BY_BASH = `${SWITCHED_BY_USER} The check reads the command's text, so it can refuse a command that only reads a settings file or only mentions claude plugin disable, uninstall or remove.`;
 
+const otherWorktree = (top: string, root: string) =>
+  `this commits or pushes from another worktree of this repository (${top}). Do it from ${root}, where the gate can check it.`;
+
+// A stack push after `cd <dir>` is judged where it runs, as `git push` is. Until
+// placed, `reading.gh` holds it as run beside another command, which is refused.
+async function placeStacks(
+  $: $,
+  reading: CommandReading,
+): Promise<{ actions: readonly GhAction[] } | { deny: string }> {
+  const moved = reading.movedStack;
+  if (moved === null) return { actions: reading.gh };
+  const root = await ensureRoot($);
+  const target = await repoAt(gitOf($), moved.dir);
+  if (root !== null && target !== 'none' && target.common === root.common) {
+    if (target.top !== root.top) return { deny: otherWorktree(target.top, root.top) };
+    return { actions: [moved.action] };
+  }
+  return { actions: moved.action.step === 'submit' ? [{ kind: 'pr' }] : [] };
+}
+
 async function judgeBash(
   $: $,
   e: Input<BashHook>,
@@ -290,7 +315,9 @@ async function judgeBash(
   if (cls.kind === 'refuse') return deny(cls.reason);
   // A gh command beside a commit or push is refused by classify.
   if (cls.kind === 'none') {
-    const actions = reading.gh;
+    const placed = await placeStacks($, reading);
+    if ('deny' in placed) return deny(placed.deny);
+    const actions = placed.actions;
     // A call the gate cannot read may be a read: judgeGh refuses it with how
     // to write it out.
     if (publish && e.agentId && actions.some((a) => a.kind !== 'unread')) return deny(SUBAGENT);
@@ -353,9 +380,7 @@ async function judgeBash(
   const target = await repoAt(gitOf($), cls.dir);
   if (target === 'none' || target.common !== root.common) return next(e);
   if (target.top !== root.top) {
-    return deny(
-      `this commits or pushes from another worktree of this repository (${target.top}). Do it from ${root.top}, where the gate can check it.`,
-    );
+    return deny(otherWorktree(target.top, root.top));
   }
   if (publish && e.agentId) return deny(SUBAGENT);
 

@@ -200,7 +200,7 @@ export async function stackLeaseOf(
   $: $,
   step: 'push' | 'sync' | 'submit',
   remote: string | null,
-): Promise<{ ok: true } | { asks: string }> {
+): Promise<{ ok: true } | { asks: string; remedy?: string }> {
   const root = await ensureRoot($);
   if (root === null) return { asks: 'the gate cannot find the repository' };
   return stackLease(step, remote, leaseIoOf($, root));
