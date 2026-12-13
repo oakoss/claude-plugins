@@ -26,6 +26,7 @@ import { marketplaceOf } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import {
   committingAlias,
+  quietReading,
   readCommand,
   shownCommand,
   type CommandReading,
@@ -613,13 +614,7 @@ export function onBashError(
     (next.error.kind === 'timeout'
       ? 'it ran out of time; running it again may work'
       : next.error.kind);
-  const r = readCommand(e.command, baseState.shellAliases);
-  const quiet =
-    r.classification.kind === 'none' &&
-    r.aliasCalls.length === 0 &&
-    r.gh.length === 0 &&
-    r.stackRewrite === null;
-  if (quiet) {
+  if (quietReading(readCommand(e.command, baseState.shellAliases))) {
     return withNote(
       next(e),
       `review-cycle could not watch this command (${why}); a commit it made would not be reported. Tell the user.`,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { readCommand } from '../hooks/base/shell/command';
+import { baseState } from '../hooks/base/state';
 import { register } from '../hooks/register';
 
 // The test kit cannot load a plugin with options set, so the switch is
@@ -235,4 +236,25 @@ describe('when the Bash check throws', () => {
       context: [expect.stringContaining('could not watch this command')],
     });
   });
+  test('a command whose reading throws again is refused', async () => {
+    const kept = baseState.shellAliases;
+    baseState.shellAliases = new ThrowingAliases();
+    try {
+      expect(await failed({ tool: 'Bash', command: 'ls' })).toEqual({
+        deny: expect.stringContaining('the gate failed'),
+      });
+    } finally {
+      baseState.shellAliases = kept;
+    }
+  });
 });
+
+// Stands in for a reader bug, since no command text makes the reader throw.
+class ThrowingAliases extends Map<string, string> {
+  override get(): string | undefined {
+    throw new Error('alias read failed');
+  }
+  override has(): boolean {
+    throw new Error('alias read failed');
+  }
+}

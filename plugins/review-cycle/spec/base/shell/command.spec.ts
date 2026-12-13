@@ -3,8 +3,10 @@ import { describe, expect, test } from 'vitest';
 import {
   aliasCommits,
   committingAlias,
+  quietReading,
   readCommand,
   shownCommand,
+  type CommandReading,
 } from '../../../hooks/base/shell/command';
 import {
   aliasScript,
@@ -1078,6 +1080,33 @@ describe('readCommand reads every answer through the shell aliases', () => {
     expect(() => readCommand(deep).touchesGate).toThrow(RangeError);
     expect(readCommand(deep).classification.kind).toBe('none');
   });
+});
+
+// A quiet command's reading whose `field` throws when read.
+const failing = (field: keyof CommandReading): CommandReading =>
+  new Proxy(readCommand('ls'), {
+    get: (target, key) => {
+      if (key === field) throw new Error(`${field} failed`);
+      return Reflect.get(target, key);
+    },
+  });
+
+describe('a command the gate failed on', () => {
+  test('runs when it holds no guarded step', () => {
+    expect(quietReading(readCommand('ls'))).toBe(true);
+  });
+  test.each(['git push', 'git ship', 'gh pr create --fill', 'gh stack push', 'gh stack rebase'])(
+    '%s is refused',
+    (command) => {
+      expect(quietReading(readCommand(command))).toBe(false);
+    },
+  );
+  test.each(['classification', 'aliasCalls', 'gh', 'stackRewrite'] as const)(
+    'is refused when reading its %s throws',
+    (field) => {
+      expect(quietReading(failing(field))).toBe(false);
+    },
+  );
 });
 
 const call = (sub: string, inline: string | null = null) => ({ sub, inline });
