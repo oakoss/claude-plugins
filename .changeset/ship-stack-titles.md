@@ -1,0 +1,5 @@
+---
+pr-kit: patch
+---
+
+`/pr-kit:ship` on a stack now opens each new layer's pull request itself, with its real title and body, before `gh stack submit --auto` links the layers into the stack. Before, `submit` opened them under titles made from the branch name and ship retitled them afterwards, so a repository that lints pull request titles failed the check that ran when the pull request opened, and editing the title did not run it again. Ship now asks whenever a layer is new, the current one included, naming every new layer ("Ship `three` and `four`?"); under a stop-before setting that stops at a push or a pull request it may ask again for each layer's pull request and for the submit. It stops before `submit` when a layer's pull request could not be opened or the user says no partway, says what is left and that `gh stack submit --auto` finishes it, moves a layer's tracker items only once its pull request is open, treats any warning `submit` prints as a failure, reports any pull request `submit` opens that the user did not agree to, and no longer marks existing draft layers ready. Titles are single-quoted in `gh pr edit` as well as `gh pr create`.

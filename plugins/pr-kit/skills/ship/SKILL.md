@@ -118,10 +118,10 @@ Write the body to a file in the scratchpad and pass it with `--body-file`.
 **Publish path:**
 
 ```bash
-gh pr create --base <default> --head <branch> --title "<title>" --body-file <file>
+gh pr create --base <default> --head <branch> --title '<title>' --body-file <file>
 ```
 
-Add `--draft` only when the user asked for a draft. When the user asked for auto-merge, arm it after creating, with the repository's merge method.
+Quote the title as **Single quotes** in the Stack path says. Add `--draft` only when the user asked for a draft. When the user asked for auto-merge, arm it after creating, with the repository's merge method.
 
 **Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. Change the title only when the branch's scope outgrew it.
 
@@ -160,25 +160,32 @@ Each layer's own work is its range: `<layer below>..<layer>`, with `origin/<trun
 
 **Check.** Merge nothing into a layer, since a merge commit in one layer lands in every layer above it. After step 2's commits, read `gh stack view --json` again. A layer with `needsRebase: true` lacks commits of the layer below it (only the layer directly above a new commit is flagged), so stop, tell the user, and offer `gh stack rebase --no-trunk`, which rebases each layer onto the one below without moving the stack onto the trunk; the push after it forces every layer with a lease. Once it completes, ship again from step 3; when it stops on a conflict, show it and offer `gh stack rebase --continue` after the user resolves it, or `gh stack rebase --abort`. When the bottom layer is behind the trunk, say so in the report and offer `gh stack sync`, which rebases the stack onto the trunk and pushes it; run it as its own Bash call with nothing before it, and when it runs, read its output, since a diverged stack prints `Sync aborted` and exits 0 having changed nothing. Run step 3's checks on the top layer, which holds every layer's changes: when the current branch is another layer, check out the top with `gh stack top` and run them there, then return with `git checkout <branch>` whether they pass or fail, before stopping or going on.
 
-**Push.** A layer above the current one with no `pr` gets a new pull request from this push. When there is one, name those layers and ask before pushing, since they may still be in progress: say which layers get a new pull request ("This also opens pull requests for `three` and `four`."), then end the reply with "Ship those too?" on a line of its own. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`; pushing layers that already have a pull request needs no question. On a no, stop before pushing: `gh stack submit --auto` opens a pull request for every layer without one, so tell the user they can run `gh stack submit` in their own terminal and deselect those layers in its editor. Then read each listed pull request's draft state, push every layer, and open a pull request for each that has none:
+**Push.** A layer with no `pr` is a new layer, and this ship opens its pull request. When any layer is new, the current one or one below it included, name every new layer and ask before pushing, since they may still be in progress: say which layers get a new pull request ("This opens pull requests for `three` and `four`."), then end the reply with a question naming each, on a line of its own ("Ship `three` and `four`?"), since a bare yes is read against that last line alone. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`; pushing layers that all have a pull request needs no question. On a no, stop before pushing: `gh stack submit` opens a pull request for every layer without one, so tell the user they can run `gh stack submit` in their own terminal and deselect those layers in its editor. Then push every layer, open each new layer's pull request, bottom up, and link them into the stack:
 
 ```bash
-gh pr view <number> --json isDraft
-gh stack submit --auto --open
+gh stack push
+gh pr create --base <layer below> --head <layer> --title '<title>' --body-file <file>
+gh stack submit --auto
 ```
 
-- **Drafts:** `--open` opens new layers ready for review and also marks every existing draft ready. Leave it off when any layer's pull request is a draft, or when the user asked for drafts. Without it, new layers open as drafts; say so in the report.
+- **Titles from the start:** write each new layer's title and body, by **Tracker items and pull requests** below, before its `gh pr create`. A check that lints the title runs when the pull request opens, and `gh stack submit --auto` would title a layer of several commits by its branch name. `<layer below>` is the trunk for the bottom layer.
+- **Single quotes:** put every `--title`, in `gh pr create` and `gh pr edit` alike, in single quotes, so a backtick or `$` in it stays text; double quotes would run a backtick as a command. A title holding a single quote goes in a file of its own in the scratchpad, read back with `--title "$(cat <title file>)"`.
+- **Already open:** before a new layer's `gh pr create`, run `gh pr list --head <layer> --state open --json number`: a layer it lists has its pull request, whatever the view says, so open none for it.
+- **Drafts:** add `--draft` to a new layer's `gh pr create` only when the user asked for drafts. `submit` leaves every pull request's draft state as it is.
 - **No editor:** `gh stack submit --auto` keeps `submit` from opening its editor when a terminal is attached.
-- **Alone:** run `gh stack submit` as its own Bash call with nothing before it, not even a `cd`: the gate can refuse a stack push that runs beside other commands.
-- **Its output:** `submit` prints `Created PR #<n> (<url>) for <branch>` for each pull request it opens, and exits 0 even after printing `⚠ failed to create PR for <branch>`. A failure line, or any non-zero exit, ends the ship there. Say which layers it pushed, since those stay pushed.
-- **A gate refusal:** `submit` forces every layer it pushes with a lease. When the gate refuses it, ask the user as the refusal says, and grant it with act_on from their answer.
+- **Alone:** run `gh stack push` and `gh stack submit` each as its own Bash call with nothing before it, not even a `cd`: the gate can refuse a stack push that runs beside other commands.
+- **A stop partway:** when a `gh pr create` fails, or the user says no to a question the gate asks after the push, stop before `submit`, which would open a layer without a pull request under a made-up title. Say which layers are pushed, which have a pull request, that those pull requests are not in the stack until `gh stack submit --auto` runs, and which tracker items moved. Once every new layer has its pull request, `gh stack submit --auto` finishes the ship.
+- **Its output:** `submit` exits 0 after a warning, so read every line: any line starting `⚠` or `✗`, or a non-zero exit, ends the ship there; say which layers it pushed, since those stay pushed, and which pull requests are open but not in the stack. It prints `Created PR #<n> (<url>) for <branch>` only for a layer ship did not open: a pull request the user did not agree to, a draft titled from its commit or its branch name. Tell them, and ask whether to keep it: on a no, offer to close it; on a yes, write its title and body by **Tracker items and pull requests**.
+- **A gate refusal:** `gh stack push` and `submit` force every layer they push with a lease, and a stop-before setting can ask again for each layer's pull request and for the submit. When the gate refuses any of these commands, ask the user as the refusal says, and grant it with act_on from their answer; run `submit` only once every new layer has its pull request.
 
-**Tracker items and pull requests.** Open none: `submit` did. The layers to write are each one a `Created PR #<n>` line names, and on the update path the current layer too. For each, over that layer's range alone:
+**Tracker items and pull requests.** The layers to write are the new ones, each before its `gh pr create`, and on the update path the current layer too. For each, over that layer's range alone:
 
-- Run step 5's listing and update (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes, and step 6's session note with that layer's number.
+- Run step 5's listing (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes. Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open.
 - Read Known issues from the ledger for that range's changed files (`git diff --name-only <layer below>...<layer>`).
 - Write its title and body by the reference. Verification names the top layer as where the checks ran.
 
+A layer that already has a pull request is rewritten:
+
 ```bash
-gh pr edit <number> --title "<title>" --body-file <file>
+gh pr edit <number> --title '<title>' --body-file <file>
 ```
