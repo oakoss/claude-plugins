@@ -1095,7 +1095,7 @@ describe('a command the gate failed on', () => {
   test('runs when it holds no guarded step', () => {
     expect(quietReading(readCommand('ls'))).toBe(true);
   });
-  test.each(['git push', 'gh pr create --fill', 'gh stack push', 'gh stack rebase'])(
+  test.each(['git push', 'git ship', 'gh pr create --fill', 'gh stack push', 'gh stack rebase'])(
     '%s is refused',
     (command) => {
       expect(quietReading(readCommand(command))).toBe(false);
