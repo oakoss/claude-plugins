@@ -228,7 +228,10 @@ export async function reviewablePaths(
 ): Promise<string[]> {
   const step = `listing what changed since ${from}`;
   const base = ['git', 'diff-tree', '-r', '-z', '--no-renames', '--name-only', from, to, '--'];
-  const main = await must(step, git([...base, ...(await pathspecs(git, root, to))], { cwd: root }));
+  const specs = await pathspecs(git, root, to).catch((error: unknown) => {
+    throw new Error(`${step} failed: ${messageOf(error)}`, { cause: error });
+  });
+  const main = await must(step, git([...base, ...specs], { cwd: root }));
   const cfg = await must(step, git([...base, CONFIG_PATH], { cwd: root }));
   return [...new Set([...nulList(main.stdout), ...nulList(cfg.stdout)])];
 }

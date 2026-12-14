@@ -107,6 +107,9 @@ describe('the working tree as a tree', () => {
   });
 });
 
+const stalled: Git = (argv, opts) =>
+  argv[1] === 'show' ? Promise.reject(new Error('timed out')) : git(argv, opts);
+
 describe('the paths a review must cover', () => {
   test('are the changed ones, without editor and task state', async () => {
     const base = commit('a.ts', 'a');
@@ -131,6 +134,12 @@ describe('the paths a review must cover', () => {
     expect(await reviewablePaths(git, repo, base, ignoring)).toEqual([CONFIG_PATH]);
     const paths = await reviewablePaths(git, repo, base, plain);
     expect(paths.toSorted()).toEqual([CONFIG_PATH, 'gen/out.js'].toSorted());
+  });
+
+  test('a config read the runner gives up on names the listing', async () => {
+    await expect(reviewablePaths(stalled, repo, EMPTY_TREE, 'f'.repeat(40))).rejects.toThrow(
+      `listing what changed since ${EMPTY_TREE} failed: timed out`,
+    );
   });
 
   test("a tree git cannot read throws, naming the base and git's error", async () => {

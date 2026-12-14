@@ -125,6 +125,36 @@ describe('a push publishes only what a reviewer saw', () => {
     await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
   });
+  test('a destination git cannot compare with leaves every path to check', async ($, on) => {
+    const w = branch(on, {
+      dry: ` \trefs/heads/fix/x:refs/heads/fix/x\t${OLD.slice(0, 7)}..${TIP.slice(0, 7)}`,
+      old: { 'a.ts': 'one', 'b.ts': 'new' },
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${OLD} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : null,
+    });
+    commit(w);
+    await asked($, ASK.push);
+    expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: b.ts')).toBe(true);
+  });
+  test('with no default branch, a push whose files git cannot list refuses', async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a.startsWith(`git diff-tree -r -z --no-renames --name-only ${EMPTY_TREE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : answers({})(a),
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, `fix/x: listing what changed since ${EMPTY_TREE} failed: fatal: bad`)).toBe(
+      true,
+    );
+  });
   test("upstream's work a fork's own main lacks is not the branch's", async ($, on) => {
     const w = branch(on, { copies: [BASE, UPSTREAM] });
     await review($);
