@@ -37,8 +37,8 @@ import {
   type ConsentEntry,
   type Tally,
 } from './consent-record';
-import { sessionRepo, SUBAGENT } from './judge';
 import { keepPublish } from './keep';
+import { sessionRepo, SUBAGENT } from './lookups';
 import { offerOf, OFFER_STEPS, phraseOffer } from './offers';
 import { fits, isSpent, releases, spent, type StandingGrant, type Use } from './standing';
 import { publishState } from './state';
