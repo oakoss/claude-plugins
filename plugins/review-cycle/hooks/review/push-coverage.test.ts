@@ -313,6 +313,12 @@ describe('where a review shows the branch from', () => {
     expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe('could not diff the working tree');
   });
+  test('a git run with no name of its own is named by the runner when it gives up', async ($, on) => {
+    const w = branch(on);
+    w.reject = (a) => a.startsWith('git diff-tree -r --no-renames --raw');
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.error).toMatch(/^git diff-tree failed: .*timed out/);
+  });
   test('a git step that fails without a word is named by its exit code', async ($, on) => {
     branch(on, { extra: (a) => (a === 'git symbolic-ref -q HEAD' ? { exitCode: 128 } : null) });
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
@@ -342,7 +348,12 @@ describe('where a review shows the branch from', () => {
     expect(s.reviewBase).toBe(BASE);
     expect(s.reviewBaseError).toBeUndefined();
     expect(s.uncovered).toBeNull();
-    expect(s.error).toMatch(/^could not diff the working tree \(.*timed out.*\)$/);
+    expect(s.error).toMatch(
+      new RegExp(
+        `^could not diff the working tree \\(listing what changed since ${BASE} failed: [^(]*timed out\\)$`,
+      ),
+    );
+    expect(s.error).not.toMatch(/git diff-tree failed/);
   });
   test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
     branch(on, { extra: answers({}) });

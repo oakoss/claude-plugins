@@ -2,7 +2,7 @@
 // store and the working tree come in as parameters, so this runs under plain
 // tests; `storeOf` in base/engine.ts binds the store to `$`.
 
-import { failure, worktreeTree, type Git } from '../../base/git';
+import { must, worktreeTree, type Git } from '../../base/git';
 import type { Store } from '../../base/store';
 import {
   blobsOf,
@@ -34,10 +34,8 @@ export async function blobsAt(
 ): Promise<Map<string, string>> {
   if (paths.length === 0) return new Map();
   const tree = await worktreeTree(git, top);
-  const r = await git(['git', '--literal-pathspecs', 'ls-tree', '-r', '-z', tree, '--', ...paths], {
-    cwd: top,
-  });
-  if (r.exitCode !== 0) throw new Error(failure('git ls-tree', r));
+  const argv = ['git', '--literal-pathspecs', 'ls-tree', '-r', '-z', tree, '--', ...paths];
+  const r = await must('git ls-tree', git(argv, { cwd: top }));
   return blobsOf(r.stdout);
 }
 

@@ -1,19 +1,11 @@
 import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
 import { SWITCHED_BY_USER, withNote, type BashHook } from './base/edits/hooks';
+import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from './base/engine';
 import {
-  ensureRoot,
-  gitOf,
-  run,
-  type $,
-  type Input,
-  type NextOf,
-  type Output,
-} from './base/engine';
-import {
-  failure,
   messageOf,
-  named,
+  must,
+  noneIsAnswer,
   pushedRefs,
   remoteRefs,
   repoAt,
@@ -330,11 +322,11 @@ async function judgeBash(
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
     if (reading.aliasCalls.length > 0) {
-      const configured = await named(
+      const configured = await must(
         'git config',
-        run($, ['git', 'config', '--get-regexp', String.raw`^alias\.`]),
+        gitOf($)(['git', 'config', '--get-regexp', String.raw`^alias\.`]),
+        noneIsAnswer,
       );
-      if (configured.exitCode > 1) throw new Error(failure('git config', configured));
       const sub = committingAlias(configured.stdout, reading.aliasCalls);
       if (sub !== null) {
         return deny(

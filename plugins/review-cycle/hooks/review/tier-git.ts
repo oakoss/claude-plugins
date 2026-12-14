@@ -1,6 +1,6 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
-import { failure, nulList, reasonOf, reviewablePaths, type Git } from '../base/git';
+import { must, nulList, reasonOf, reviewablePaths, stepFailed, type Git } from '../base/git';
 import { legsFor, type LegPick } from './reviewers';
 import { pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
 
@@ -47,8 +47,7 @@ export async function readTier(
 }
 
 async function run(git: Git, root: string, name: string, argv: string[]): Promise<string> {
-  const r = await git(argv, { cwd: root });
-  if (r.exitCode !== 0) throw new Error(failure(name, r));
+  const r = await must(name, git(argv, { cwd: root }));
   return r.stdout;
 }
 
@@ -161,7 +160,7 @@ async function generatedOf(
   const argv = ['git', 'check-attr', '-z', '--source', tree, 'linguist-generated', '--'];
   const r = await git([...argv, ...paths], { cwd: root });
   if (r.exitCode === 0) return { ...parseAttrs(r.stdout), unread: null };
-  if (!/unknown option/i.test(r.stderr)) throw new Error(failure('git check-attr', r));
+  if (!/unknown option/i.test(r.stderr)) throw stepFailed('git check-attr', r);
   return {
     generated: new Set(),
     kept: new Set(paths),
