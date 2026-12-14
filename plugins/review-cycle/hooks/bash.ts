@@ -34,7 +34,7 @@ import {
 import type { Finishes } from './base/shell/git-args';
 import { anonymized } from './base/shell/stack';
 import { baseState } from './base/state';
-import { spendAfter, standingFor, standingPushes } from './publish/act-on-io';
+import { spendAfter, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
 import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
 import { ghLookups, ladderOf, leaseIoOf, overtaken, sessionRepo, SUBAGENT } from './publish/judge';
@@ -48,7 +48,7 @@ import {
   unaskedNotes,
 } from './publish/push-check';
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
-import type { RemoteUrls, StandingGrant, Use } from './publish/standing';
+import { firstFit, type RemoteUrls, type StandingGrant, type Use } from './publish/standing';
 import { publishState } from './publish/state';
 import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
@@ -103,10 +103,10 @@ async function grantRemotes($: $, root: Repo | null): Promise<RemoteUrls> {
   return remotes;
 }
 
-// Why a standing grant could not be judged, for a refusal to name.
-function unreadRemotes(remotes: RemoteUrls | undefined): string | null {
-  const why = [...(remotes ?? [])].flatMap(([, u]) => ('asks' in u ? [u.asks] : []));
-  return why.length === 0 ? null : `A standing grant was not applied: ${why.join('; ')}.`;
+// A refusal, naming why a standing grant could not be judged.
+function withUnread(deny: string, use: Use | null): string {
+  const why = [...(use?.remotes ?? [])].flatMap(([, u]) => ('asks' in u ? [u.asks] : []));
+  return why.length === 0 ? deny : `${deny} A standing grant was not applied: ${why.join('; ')}.`;
 }
 
 // What a GitHub step does, with this repository read only when a standing
@@ -187,8 +187,7 @@ function unsaved(): string[] {
     : [];
 }
 
-// Judged by each standing grant that fits, newest first, then by the setting
-// alone; `by` is the standing grant that let it through.
+// Judged by the standing grants as `firstFit` orders them.
 async function judgedGh(
   $: $,
   shown: string,
@@ -213,18 +212,13 @@ async function judgedGh(
       await lookups.mergeTarget(lookup as readonly string[]);
     }
   }
-  // Refused by every grant that fits, it says what the newest still lacks.
-  let lacks: GhVerdict | null = null;
-  for (const s of standingFor(use)) {
-    const mine = await judgeGh(shown, actions, ghConsent(s.grant), lookups);
-    if (!('deny' in mine)) return { gh: mine, by: s, use };
-    lacks ??= mine;
-  }
-  const gh = await judgeGh(shown, actions, ghConsent(granted), lookups);
-  const refused = 'deny' in gh && lacks !== null ? lacks : gh;
-  const unread = 'gh' in use ? unreadRemotes(use.remotes) : null;
-  if (!('deny' in refused) || unread === null) return { gh: refused, by: null, use };
-  return { gh: { ...refused, deny: `${refused.deny} ${unread}` }, by: null, use };
+  const { verdict: gh, by } = await firstFit(
+    publishState.grants,
+    use,
+    (grant) => judgeGh(shown, actions, ghConsent(grant), lookups),
+    granted,
+  );
+  return { gh: 'deny' in gh ? { ...gh, deny: withUnread(gh.deny, use) } : gh, by, use };
 }
 
 // The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
@@ -416,15 +410,12 @@ async function judgeBash(
         grant,
         prUpdating($),
       );
-    // Judged by each standing grant that fits, newest first, then by the
-    // setting alone; refused by every grant that fits, it says what the newest
-    // still lacks.
-    let verdict: Awaited<ReturnType<typeof judged>> | null = null;
-    let lacks: Awaited<ReturnType<typeof judged>> | null = null;
+    let use: Use | null = null;
+    let grants: readonly StandingGrant[] = [];
     if (publishState.grants.length > 0 && push.argv !== null) {
       const t = await pushTargets(gitOf($), root.top, push.argv);
       // A push whose words delete is read as deleting every ref, whatever its dry run shows.
-      const use: Use = {
+      use = {
         git: t.refs.map((ref) => ({
           ref: ref.to,
           deletes: ref.flag === '-' || push.deletes,
@@ -432,25 +423,11 @@ async function judgeBash(
         })),
         remotes: await grantRemotes($, root),
       };
-      standing = { by: null, use };
-      for (const s of t.failed === null ? standingFor(use) : []) {
-        const mine = await judged(s.grant);
-        if ('deny' in mine) {
-          lacks ??= mine;
-          continue;
-        }
-        verdict = mine;
-        standing = { by: s, use };
-        break;
-      }
+      if (t.failed === null) grants = publishState.grants;
     }
-    verdict ??= await judged(granted);
-    if ('deny' in verdict && lacks !== null) verdict = lacks;
-    if ('deny' in verdict) {
-      const use = standing?.use;
-      const unread = use !== undefined && 'git' in use ? unreadRemotes(use.remotes) : null;
-      return deny(unread === null ? verdict.deny : `${verdict.deny} ${unread}`);
-    }
+    const { verdict, by } = await firstFit(grants, use ?? { git: [] }, judged, granted);
+    standing = use === null ? null : { by, use };
+    if ('deny' in verdict) return deny(withUnread(verdict.deny, use));
     // Only a push that would run is steered, so its own refusals come first.
     const layer = publish
       ? await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root))

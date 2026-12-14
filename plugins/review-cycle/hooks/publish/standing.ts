@@ -188,6 +188,25 @@ export function fits(s: StandingGrant, use: Use): boolean {
   return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
 }
 
+// Judged by each grant that fits, newest first, then by the setting alone;
+// refused by all, the verdict is what the newest lacks. `grants` are as stored,
+// oldest first; `by` is the grant that let it through.
+export async function firstFit<V extends object>(
+  grants: readonly StandingGrant[],
+  use: Use,
+  judge: (grant: Grant) => Promise<V>,
+  setting: Grant,
+): Promise<{ verdict: V; by: StandingGrant | null }> {
+  let lacks: V | null = null;
+  for (const s of grants.filter((g) => fits(g, use)).toReversed()) {
+    const mine = await judge(s.grant);
+    if (!('deny' in mine)) return { verdict: mine, by: s };
+    lacks ??= mine;
+  }
+  const verdict = await judge(setting);
+  return { verdict: 'deny' in verdict && lacks !== null ? lacks : verdict, by: null };
+}
+
 // A pull request as a grant names it: `<n>` for this repository, else
 // `<owner/name>#<n>`, lower case.
 export function pullKey(name: string, here: string | null | undefined): string {
