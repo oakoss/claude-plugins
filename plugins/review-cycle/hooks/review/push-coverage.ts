@@ -306,12 +306,8 @@ export async function unreviewedPublished(
   for (const p of pushes) {
     const name = p.to.replace(/^refs\/(heads|tags)\//, '');
     let tip: string | null;
-    let old: string | null = null;
     let subjects: string;
     try {
-      // An old tip git does not hold leaves more to check; a lookup the runner
-      // gives up on is a git failure, not content no review saw.
-      if (p.old !== null) old = await commitOf(git, root, p.old);
       tip = await commitOf(git, root, p.from);
       if (tip === null) {
         f.failed.push(`${name}: git could not resolve \`${p.from}\``);
@@ -328,6 +324,15 @@ export async function unreviewedPublished(
     const folds = subjects.split('\n').filter((s) => FIXUP.test(s));
     if (folds.length > 0) {
       f.fixups.push(`${name}: ${folds.length} (${folds[0]})`);
+      continue;
+    }
+    // An old tip git does not hold leaves more to check; a lookup the runner
+    // gives up on is a git failure, not content no review saw.
+    let old: string | null = null;
+    try {
+      if (p.old !== null) old = await commitOf(git, root, p.old);
+    } catch (error) {
+      f.failed.push(`${name}: ${messageOf(error)}`);
       continue;
     }
     let paths: string[];

@@ -175,7 +175,10 @@ describe('a git step the runner gives up on is named', () => {
   test('a push whose old tip the runner gives up on is refused, not read as unreviewed', async () => {
     const OLD = 'b'.repeat(40);
     const git = gitOf(
-      [[/\^\{commit\}/, { stdout: `${SHA}\n` }]],
+      [
+        [/\^\{commit\}/, { stdout: `${SHA}\n` }],
+        [/diff-tree/, { stdout: 'p.ts\0' }],
+      ],
       new RegExp(`${OLD}\\^\\{commit\\}`),
     );
     const f = await unreviewedPublished(
