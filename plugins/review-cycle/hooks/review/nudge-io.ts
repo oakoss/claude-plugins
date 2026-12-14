@@ -3,7 +3,7 @@ import type { HookFor } from 'claude-code';
 import { ensureRoot, gitOf, type $, type Input } from '../base/engine';
 import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
-import { coverageOf, type Coverage } from './coverage-git';
+import { coverageOf, type CoverageRows } from './coverage-git';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
 import { explain, reviewState, settleEndedLegs } from './state';
 import { uncoveredOf } from './witness';
@@ -50,7 +50,7 @@ async function unreviewedSince(
   top: string,
   since: string,
   tree: string,
-): Promise<Coverage | null> {
+): Promise<CoverageRows | null> {
   const paths = await reviewablePaths(gitOf($), top, since, tree);
   const c = await coverageOf(
     gitOf($),

@@ -3,7 +3,7 @@
 import { nulList, reviewablePaths, type Git } from '../base/git';
 import { coverage, type Review, type Row } from './witness';
 
-export type Coverage = { rows: Row[]; unread: number };
+export type CoverageRows = { rows: Row[]; unread: number };
 
 // Coverage of the paths `to` changes against `from`. `unread` counts reviewed
 // trees git could not compare, which then cover nothing.
@@ -13,7 +13,7 @@ export async function coverageOf(
   from: string,
   to: string,
   reviews: readonly Review[],
-): Promise<Coverage> {
+): Promise<CoverageRows> {
   const changed = await reviewablePaths(git, root, from, to);
   return coverageAt(git, root, changed, to, reviews);
 }
@@ -25,7 +25,7 @@ export async function coverageAt(
   changed: readonly string[],
   to: string,
   reviews: readonly Review[],
-): Promise<Coverage> {
+): Promise<CoverageRows> {
   if (changed.length === 0) return { rows: [], unread: 0 };
   // A review shown none of the changed paths covers none of them, so its trees
   // need no comparing.

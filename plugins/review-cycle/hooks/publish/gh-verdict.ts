@@ -1,10 +1,11 @@
 // Whether the GitHub writes in a call may run on the stop-before ladder, and
 // the refusals when they may not. Pure: what it needs from gh or the settings
-// comes through `GhLookups`, which judge.ts builds.
+// comes through `GhLookups`, which lookups.ts builds.
 
 import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
+import type { CoverageLookups } from '../base/refusal';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep } from './consent';
 import { asks, isCore, type Ladder, type Step } from './ladder';
@@ -41,16 +42,7 @@ export function parsePullRequest(out: string, what: string): PullRequest | { ask
   return { cross: cross === 'true', repo, branch };
 }
 
-// What the review gate says of a push: refuse it, or let it run with a note.
-export type Coverage = { deny: string } | { note: string | null };
-
-// The review gate's checks of gh-stack's pushes, which the root supplies.
-export type CoverageLookups = Pick<
-  GhLookups,
-  'stackUnreviewed' | 'branchesUnreviewed' | 'reviewOn'
->;
-
-export type GhLookups = {
+export type GhLookups = CoverageLookups & {
   ladder: () => Promise<InForce>;
   // The pull request `gh pr view <lookup>` names: "<url> <state> <mergeStateStatus>".
   mergeTarget: (lookup: readonly string[]) => Promise<Lookup>;
@@ -73,18 +65,6 @@ export type GhLookups = {
     step: 'push' | 'sync' | 'submit',
     remote: string | null,
   ) => Promise<{ ok: true } | { asks: string; remedy?: string }>;
-  // Why gh-stack's push of the current stack to `remote` may not run for
-  // content no reviewer saw, or a note for one that may.
-  stackUnreviewed: (remote: string | null) => Promise<Coverage>;
-  // The same for the branches `gh stack link` pushes, measured from
-  // `defaultBranch`, or from nothing when it could not be read.
-  branchesUnreviewed: (
-    remote: string | null,
-    branches: readonly string[],
-    defaultBranch: string | null,
-  ) => Promise<Coverage>;
-  // The Review gate is on: a write no review could cover is refused.
-  reviewOn: boolean;
 };
 
 // A read's text without surrounding space; one that printed nothing names

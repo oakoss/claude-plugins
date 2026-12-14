@@ -3,7 +3,7 @@ import type { Timer } from 'claude-code';
 import type { KeptReview, KeptSpend } from '../../types';
 import type { Equal } from '../base/equal';
 import type { Capture } from './containment';
-import type { Coverage } from './coverage-git';
+import type { CoverageRows } from './coverage-git';
 import type { RestoredReview } from './kept';
 import { describeUncovered, uncoveredOf, type Review } from './witness';
 
@@ -142,7 +142,7 @@ const _keptRound: Equal<ReviewState['round'], KeptReview['round']> = true;
 const _restoredKeys: Equal<keyof RestoredReview, keyof KeptReview> = true;
 
 // Why uncovered content is uncovered, including what the gate itself lost.
-export function explain(c: Coverage): string {
+export function explain(c: CoverageRows): string {
   const parts = [describeUncovered(uncoveredOf(c.rows))];
   if (c.unread > 0) parts.push(`${c.unread} reviewed tree(s) could not be compared: git failed`);
   const dropped = reviewState.dropped.filter((d) => !d.old).slice(-3);

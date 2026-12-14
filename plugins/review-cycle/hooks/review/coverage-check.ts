@@ -6,11 +6,12 @@ import type { MatchedHook } from 'claude-code';
 
 import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $, type Input } from '../base/engine';
 import { messageOf, type Repo } from '../base/git';
+import type { CoverageLookups, CoverageVerdict } from '../base/refusal';
 import type { LeaseIo } from '../base/shell/stack';
 import { baseState } from '../base/state';
 import { containmentReport, repoStateOf, UNREAD, type Capture } from './containment';
 import { keepReview } from './keep';
-import { branchesUnreviewed, stackUnreviewed, type Coverage } from './push-coverage';
+import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
 import { recordRounds, roundsOf } from './rounds';
 import { endChurn, endCycle, reviewState, runningLeg } from './state';
 
@@ -66,22 +67,11 @@ export async function reviewerCapture(
   return { report };
 }
 
-const noCheck = (): Promise<Coverage> => Promise.resolve({ note: null });
+const noCheck = (): Promise<CoverageVerdict> => Promise.resolve({ note: null });
 
 // Whether gh-stack's pushes publish content no reviewer saw. The stack's
 // lease reads come from the publish half, through `leaseIo`.
-export function coverageLookups(
-  $: $,
-  leaseIo: (root: Repo) => LeaseIo,
-): {
-  stackUnreviewed: (remote: string | null) => Promise<Coverage>;
-  branchesUnreviewed: (
-    remote: string | null,
-    branches: readonly string[],
-    defaultBranch: string | null,
-  ) => Promise<Coverage>;
-  reviewOn: boolean;
-} {
+export function coverageLookups($: $, leaseIo: (root: Repo) => LeaseIo): CoverageLookups {
   if (!baseState.gates.review) {
     return { stackUnreviewed: noCheck, branchesUnreviewed: noCheck, reviewOn: false };
   }

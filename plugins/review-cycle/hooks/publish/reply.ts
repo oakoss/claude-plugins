@@ -3,7 +3,7 @@ import type { MatchedHook } from 'claude-code';
 import { ghRead, TIMED_OUT, type $, type Input, type NextOf, type Output } from '../base/engine';
 import { firstLine, messageOf } from '../base/git';
 import { standingFor } from './act-on-io';
-import { overtaken, prUpdatesInForce, SUBAGENT } from './judge';
+import { overtaken, prUpdatesInForce, SUBAGENT } from './lookups';
 import { askUser, type Offer } from './offers';
 import { publishState } from './state';
 import {

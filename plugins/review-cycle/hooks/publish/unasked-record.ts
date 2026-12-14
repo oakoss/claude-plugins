@@ -1,5 +1,5 @@
 // Each step a setting let run without the user asking, kept per repository for
-// the status tool's rollup. Pure; push-check.ts binds the store.
+// the status tool's rollup. Pure; consent-check.ts binds the store.
 
 import { prune, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';

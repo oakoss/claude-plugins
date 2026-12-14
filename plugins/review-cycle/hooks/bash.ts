@@ -29,9 +29,6 @@ import { anonymized } from './base/shell/stack';
 import { baseState } from './base/state';
 import { spendAfter, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
-import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
-import { ghLookups, ladderOf, leaseIoOf, overtaken, sessionRepo, SUBAGENT } from './publish/judge';
-import { keepFailing, keepPublish } from './publish/keep';
 import {
   ghConsent,
   notePushed,
@@ -39,11 +36,21 @@ import {
   pushConsent,
   ranUnasked,
   unaskedNotes,
-} from './publish/push-check';
+} from './publish/consent-check';
+import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
+import { keepFailing, keepPublish } from './publish/keep';
+import {
+  ghLookups,
+  ladderOf,
+  leaseIoOf,
+  overtaken,
+  sessionRepo,
+  SUBAGENT,
+} from './publish/lookups';
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
 import { firstFit, type RemoteUrls, type StandingGrant, type Use } from './publish/standing';
 import { publishState } from './publish/state';
-import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
+import { coverageLookups, recordPushRounds, reviewerCapture } from './review/coverage-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
 import { reviewState } from './review/state';
 

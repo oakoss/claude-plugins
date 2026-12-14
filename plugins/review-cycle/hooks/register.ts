@@ -42,19 +42,19 @@ import {
   registerActOn,
 } from './publish/act-on-io';
 import { NO_GRANT } from './publish/consent';
+import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/consent-check';
 import { permitted } from './publish/gh-verdict';
-import { ladderOf, prUpdatesInForce } from './publish/judge';
 import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf, where } from './publish/ladder';
+import { ladderOf, prUpdatesInForce } from './publish/lookups';
 import { prUpdatesOf } from './publish/pr-updates';
 import { answeredTurn, heardPrompt } from './publish/prompt';
-import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/push-check';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { branchReviewOf, type BranchReview } from './review/branch-review';
 import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
-import { coverageOf, type Coverage } from './review/coverage-git';
+import { coverageOf, type CoverageRows } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { hintTail, withTail } from './review/hint';
@@ -391,7 +391,7 @@ async function onStatus(
     // A review shows the branch from where it left the default branch, and
     // coverage is read from there, so committed work counts too.
     // A base git cannot read leaves coverage unknown; the rest still holds.
-    let c: Coverage | null = null;
+    let c: CoverageRows | null = null;
     let diffError = '';
     try {
       const { base, fallback } = await reviewBaseRead(gitOf($), root.top);

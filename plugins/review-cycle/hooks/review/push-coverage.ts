@@ -14,6 +14,7 @@ import {
   type Git,
 } from '../base/git';
 import { NO_DEFAULT_BRANCH, pushTargets } from '../base/push-targets';
+import type { CoverageVerdict } from '../base/refusal';
 import { EMPTY_TREE } from '../base/repo-config';
 import { runTimeWords, type PushSpec } from '../base/shell/git-args';
 import { remoteTips, stackPushed, type LeaseIo } from '../base/shell/stack';
@@ -51,9 +52,7 @@ function refusal(f: Findings): string | null {
   return null;
 }
 
-export type Coverage = { deny: string } | { note: string | null };
-
-function verdictOf(f: Findings): Coverage {
+function verdictOf(f: Findings): CoverageVerdict {
   const refused = refusal(f);
   if (refused !== null) return { deny: refused };
   return {
@@ -72,7 +71,7 @@ export async function stackUnreviewed(
   io: LeaseIo,
   remote: string | null,
   reviews: readonly Review[],
-): Promise<Coverage> {
+): Promise<CoverageVerdict> {
   const pushed = await stackPushed(remote, io);
   if ('asks' in pushed) {
     return {
@@ -101,7 +100,7 @@ export async function branchesUnreviewed(
   branches: readonly string[],
   defaultBranch: string | null,
   reviews: readonly Review[],
-): Promise<Coverage> {
+): Promise<CoverageVerdict> {
   // gh-stack pushes only the names that exist here, to the first one's remote;
   // the rest it links by their open pull request (`pushBranchArgs`, gh-stack).
   const local: string[] = [];
@@ -128,7 +127,7 @@ export async function gitPushUnreviewed(
   root: string,
   spec: PushSpec,
   reviews: readonly Review[],
-): Promise<Coverage> {
+): Promise<CoverageVerdict> {
   if (spec.argv === null) {
     const { why, fix } = runTimeWords(spec);
     return { deny: unchecked(why, fix) };
