@@ -234,11 +234,38 @@ describe('when the Bash check throws', () => {
     'claude plugin uninstall review-cycle@oakoss',
     'claude plugin disable review-cycle@oakoss',
     `echo '{"enabledPlugins":{"review-cycle@oakoss":false}}' > .claude/settings.local.json`,
+    'echo {} &> ~/.claude/settings.json',
+    './scripts/apply.sh .claude/settings.local.json',
+    './scripts/sync-settings.sh "$CLAUDE_CONFIG_DIR"',
   ])('%s, which may switch the gate off, is refused', async (command) => {
     expect(await failed({ tool: 'Bash', command: deep(command) })).toEqual({
       deny: expect.stringContaining('the gate failed'),
     });
   });
+  test.each(['cpu --all', 'cpm oakoss', 'x && cpd -a', 'deep2'])(
+    '%s, an alias that may switch the gate off, is refused',
+    async (command) => {
+      const kept = baseState.shellAliases;
+      baseState.shellAliases = new Map([
+        ['cpu', 'claude plugin uninstall'],
+        ['cpm', 'claude plugin marketplace remove'],
+        ['cpd', 'claude plugin disable'],
+        ['deep2', 'cpu --all'],
+        ['ll', 'ls -l'],
+      ]);
+      try {
+        expect(await failed({ tool: 'Bash', command: deep(command) })).toEqual({
+          deny: expect.stringContaining('the gate failed'),
+        });
+        expect(await failed({ tool: 'Bash', command: deep('ll') })).toEqual({
+          result: 'edited',
+          context: [expect.stringContaining('could not watch this command')],
+        });
+      } finally {
+        baseState.shellAliases = kept;
+      }
+    },
+  );
   test('a plain command runs with a note', async () => {
     expect(await failed({ tool: 'Bash', command: deep('ls') })).toEqual({
       result: 'edited',

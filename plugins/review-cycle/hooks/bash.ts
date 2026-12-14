@@ -22,7 +22,7 @@ import {
 import { mcpAction, shownCall, type GhAction } from './base/github';
 import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
-import { marketplaceOf, textTouchesGate } from './base/settings';
+import { marketplaceOf, mayTouchGate } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import {
   committingAlias,
@@ -615,7 +615,10 @@ export function onBashError(
     (next.error.kind === 'timeout'
       ? 'it ran out of time; running it again may work'
       : next.error.kind);
-  if (!textTouchesGate(e.command) && quietReading(readCommand(e.command, baseState.shellAliases))) {
+  if (
+    !mayTouchGate(e.command, baseState.shellAliases) &&
+    quietReading(readCommand(e.command, baseState.shellAliases))
+  ) {
     return withNote(
       next(e),
       `review-cycle could not watch this command (${why}); a commit it made would not be reported. Tell the user.`,

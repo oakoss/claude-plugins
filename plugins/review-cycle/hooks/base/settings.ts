@@ -171,11 +171,36 @@ function runsShell(st: Statement): boolean {
   return n.some((name) => CLAUDE.test(name)) && has(/^(-[a-zA-Z]*p|--print)$/);
 }
 
-// The text check, for a command line this reader cannot parse or a shell runs,
-// and for one the Bash hook failed on before the settings check finished.
-export function textTouchesGate(text: string): boolean {
+// The text check, for a command line this reader cannot parse or a shell runs.
+function textTouchesGate(text: string): boolean {
   if (PLUGIN_CLI.test(text)) return true;
   return WRITES.test(text) && namesSettings(text);
+}
+
+// For a command the Bash hook failed on: regexes only, so it cannot fail as
+// the settings check did, and any mention counts, since nothing read it. The
+// shell would run the body of each alias the text names, so those are read too.
+export function mayTouchGate(text: string, aliases: ShellAliases = new Map()): boolean {
+  try {
+    const read = new Set<string>();
+    const texts = [text];
+    // An array iterator reads its length at each step, so it visits the bodies pushed here.
+    for (const t of texts) {
+      for (const word of t.split(/[\s;&|()`'"<>]+/)) {
+        const body = aliases.get(word);
+        if (body !== undefined && !read.has(word)) {
+          read.add(word);
+          texts.push(body);
+        }
+      }
+    }
+    return texts.some(
+      (t) =>
+        textTouchesGate(t) || POINTS_AT.test(t) || CLAUDE_DIR.test(t) || /review-cycle/i.test(t),
+    );
+  } catch {
+    return true;
+  }
 }
 
 // review-cycle's file in the plugins' store under the Claude Code configuration
