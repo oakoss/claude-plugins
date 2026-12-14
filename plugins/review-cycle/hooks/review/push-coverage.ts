@@ -7,6 +7,8 @@ import {
   defaultBases,
   failure,
   messageOf,
+  must,
+  named,
   reviewablePaths,
   sha,
   type Git,
@@ -168,13 +170,14 @@ export async function gitPushUnreviewed(
 // A remote's default branch as this repository last read it: the branch its
 // HEAD names, else main or master, whichever it has a copy of.
 async function localDefault(git: Git, root: string, remote: string): Promise<string | null> {
-  const head = await git(['git', 'symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`], {
-    cwd: root,
-  });
+  const head = await named(
+    'git symbolic-ref',
+    git(['git', 'symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`], { cwd: root }),
+  );
   if (head.exitCode > 1) throw new Error(failure('git symbolic-ref', head));
-  const named =
+  const headName =
     head.exitCode === 0 ? head.stdout.trim().replace(`refs/remotes/${remote}/`, '') : '';
-  for (const name of [named, 'main', 'master']) {
+  for (const name of [headName, 'main', 'master']) {
     if (name !== '' && (await commitOf(git, root, `refs/remotes/${remote}/${name}`)) !== null)
       return name;
   }
@@ -188,11 +191,15 @@ async function copiesBefore(
   branch: string,
   moved: ReadonlyMap<string, string | null>,
 ): Promise<(string | null)[]> {
-  const r = await git(
-    ['git', 'for-each-ref', '--format=%(objectname)%09%(refname)', `refs/remotes/*/${branch}`],
-    { cwd: root },
+  const r = await must(
+    'git for-each-ref',
+    git(
+      ['git', 'for-each-ref', '--format=%(objectname)%09%(refname)', `refs/remotes/*/${branch}`],
+      {
+        cwd: root,
+      },
+    ),
   );
-  if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   return r.stdout
     .split('\n')
     .filter(Boolean)
@@ -213,8 +220,7 @@ export async function pushedUnreviewed(
   pushed: readonly { name: string; id: string; old: string | null }[],
   reviews: readonly Review[],
 ): Promise<string | null> {
-  const listed = await git(['git', 'remote'], { cwd: root });
-  if (listed.exitCode !== 0) throw new Error(failure('git remote', listed));
+  const listed = await must('git remote', git(['git', 'remote'], { cwd: root }));
   // A remote's name may hold a slash, so the longest that prefixes the ref is it.
   const remotes = listed.stdout
     .split('\n')
@@ -304,12 +310,16 @@ export async function unreviewedPublished(
       continue;
     }
     // Commits no remote holds yet are the ones this push sends.
-    const log = await git(['git', 'log', '--format=%s', tip, '--not', '--remotes'], { cwd: root });
-    if (log.exitCode !== 0) {
-      f.failed.push(`${name}: ${failure('git log', log)}`);
+    let subjects: string;
+    try {
+      const argv = ['git', 'log', '--format=%s', tip, '--not', '--remotes'];
+      const log = await must('git log', git(argv, { cwd: root }));
+      subjects = log.stdout;
+    } catch (error) {
+      f.failed.push(`${name}: ${messageOf(error)}`);
       continue;
     }
-    const folds = log.stdout.split('\n').filter((s) => FIXUP.test(s));
+    const folds = subjects.split('\n').filter((s) => FIXUP.test(s));
     if (folds.length > 0) {
       f.fixups.push(`${name}: ${folds.length} (${folds[0]})`);
       continue;
