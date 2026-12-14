@@ -177,27 +177,38 @@ function textTouchesGate(text: string): boolean {
   return WRITES.test(text) && namesSettings(text);
 }
 
-// For a command the Bash hook failed on: regexes only, so it cannot fail as
-// the settings check did, and any mention counts, since nothing read it. The
-// shell would run the body of each alias the text names, so those are read too.
-export function mayTouchGate(text: string, aliases: ShellAliases = new Map()): boolean {
-  try {
-    const read = new Set<string>();
-    const texts = [text];
-    // An array iterator reads its length at each step, so it visits the bodies pushed here.
-    for (const t of texts) {
-      for (const word of t.split(/[\s;&|()`'"<>]+/)) {
-        const body = aliases.get(word);
-        if (body !== undefined && !read.has(word)) {
-          read.add(word);
-          texts.push(body);
-        }
+const WORDS = /[\s;&|()`'"<>]+/;
+const mentionsGate = (t: string): boolean =>
+  POINTS_AT.test(t) || CLAUDE_DIR.test(t) || /review-cycle/i.test(t);
+
+// Aliases whose body names claude or the gate's files, or another such alias.
+// Judged over the table, so nothing is expanded.
+function riskyAliases(aliases: ShellAliases): Set<string> {
+  const risky = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, body] of aliases) {
+      if (risky.has(name)) continue;
+      if (
+        /\bclaude\b/.test(body) ||
+        mentionsGate(body) ||
+        body.split(WORDS).some((w) => risky.has(w))
+      ) {
+        risky.add(name);
+        grew = true;
       }
     }
-    return texts.some(
-      (t) =>
-        textTouchesGate(t) || POINTS_AT.test(t) || CLAUDE_DIR.test(t) || /review-cycle/i.test(t),
-    );
+  }
+  return risky;
+}
+
+// For a command the Bash hook failed on: regexes only, so it cannot fail as
+// the settings check did, and any mention counts, since nothing read it.
+export function mayTouchGate(text: string, aliases: ShellAliases = new Map()): boolean {
+  try {
+    if (textTouchesGate(text) || mentionsGate(text)) return true;
+    const risky = riskyAliases(aliases);
+    return text.split(WORDS).some((w) => risky.has(w));
   } catch {
     return true;
   }

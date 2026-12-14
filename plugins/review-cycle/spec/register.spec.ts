@@ -242,30 +242,46 @@ describe('when the Bash check throws', () => {
       deny: expect.stringContaining('the gate failed'),
     });
   });
-  test.each(['cpu --all', 'cpm oakoss', 'x && cpd -a', 'deep2'])(
-    '%s, an alias that may switch the gate off, is refused',
-    async (command) => {
-      const kept = baseState.shellAliases;
-      baseState.shellAliases = new Map([
-        ['cpu', 'claude plugin uninstall'],
-        ['cpm', 'claude plugin marketplace remove'],
-        ['cpd', 'claude plugin disable'],
-        ['deep2', 'cpu --all'],
-        ['ll', 'ls -l'],
-      ]);
-      try {
-        expect(await failed({ tool: 'Bash', command: deep(command) })).toEqual({
-          deny: expect.stringContaining('the gate failed'),
-        });
-        expect(await failed({ tool: 'Bash', command: deep('ll') })).toEqual({
+  test.each([
+    'cpu --all',
+    'cpm oakoss',
+    'x && cpd -a',
+    'deep2',
+    'c plugin uninstall --all',
+    'cpl uninstall --all',
+    'ls; c plugin disable -a',
+    'c --version; d -a',
+    'cpl list; e -a',
+    'd -a',
+    'e -a',
+  ])('%s, an alias that may switch the gate off, is refused', async (command) => {
+    const kept = baseState.shellAliases;
+    baseState.shellAliases = new Map([
+      ['cpu', 'claude plugin uninstall'],
+      ['cpm', 'claude plugin marketplace remove'],
+      ['cpd', 'claude plugin disable'],
+      ['deep2', 'cpu --all'],
+      ['c', 'claude'],
+      ['cpl', 'claude plugin'],
+      ['d', 'c plugin disable'],
+      ['e', 'cpl disable'],
+      ['ll', 'ls -l'],
+      ['ls', 'ls -G'],
+    ]);
+    try {
+      expect(await failed({ tool: 'Bash', command: deep(command) })).toEqual({
+        deny: expect.stringContaining('the gate failed'),
+      });
+      for (const harmless of ['ll', 'ls src']) {
+        expect(await failed({ tool: 'Bash', command: deep(harmless) })).toEqual({
           result: 'edited',
           context: [expect.stringContaining('could not watch this command')],
         });
-      } finally {
-        baseState.shellAliases = kept;
       }
-    },
-  );
+    } finally {
+      baseState.shellAliases = kept;
+    }
+  });
   test('a plain command runs with a note', async () => {
     expect(await failed({ tool: 'Bash', command: deep('ls') })).toEqual({
       result: 'edited',
