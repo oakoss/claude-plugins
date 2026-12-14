@@ -665,6 +665,9 @@ describe('a merge', () => {
     expect(beside).toMatchObject({
       deny: expect.stringContaining('Run the merge as its own command'),
     });
+    expect(beside).toMatchObject({
+      deny: expect.stringContaining('`gh pr merge <number> --repo <owner>/<name>`'),
+    });
     const elsewhere = await judge(
       [{ kind: 'merge', admin: false, auto: false, lookup: { cannot: 'elsewhere' } }],
       world('release'),

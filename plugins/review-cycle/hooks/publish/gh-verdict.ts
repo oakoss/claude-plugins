@@ -189,7 +189,8 @@ export const shownNamed = (named: string) =>
 const UNTOLD: Record<'elsewhere' | 'unnamed' | 'beside', { asks: string; remedy: string }> = {
   beside: {
     asks: 'other steps in the same command can change which pull request it reaches',
-    remedy: 'Run the merge as its own command.',
+    remedy:
+      'Run the merge as its own command. To merge in another repository, name the pull request and the repository: `gh pr merge <number> --repo <owner>/<name>`; `gh stack merge` takes no `--repo`, so give the user the command to run there themselves.',
   },
   elsewhere: {
     asks: 'something outside its words picks where it merges (`GH_REPO=`, `GH_HOST=`, `GIT_DIR=`, `env -C`, `--hostname`, a `--repo` built at run time, a URL on another host)',
@@ -754,7 +755,7 @@ export async function judgeGh(
         else if (!('cannot' in lookup)) which = await mergeStep(lookups, lookup);
         else if (lookup.cannot === 'beside') {
           return {
-            deny: `other steps in the same command can change which pull request the merge reaches, so the gate cannot tell a release from a merge, and nothing ran. Run the merge as its own command. The command: ${shown}`,
+            deny: `other steps in the same command can change which pull request the merge reaches, so the gate cannot tell a release from a merge, and nothing ran. ${UNTOLD.beside.remedy} The command: ${shown}`,
           };
         } else which = { asks: CANNOT[lookup.cannot] };
         const refused = 'asks' in which || !mayHere[which.step];

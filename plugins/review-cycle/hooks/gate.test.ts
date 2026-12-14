@@ -2346,6 +2346,9 @@ describe('the stop-before setting', () => {
     expect(
       denied(await bash($, 'gh pr merge 62 && echo merged'), 'Run the merge as its own command'),
     ).toBe(true);
+    const moved = await bash($, 'cd ../probe && gh stack merge 1 --yes --squash');
+    expect(denied(moved, '`gh stack merge` takes no `--repo`')).toBe(true);
+    expect(denied(moved, 'give the user the command to run there themselves')).toBe(true);
   });
   test('a lookup that never answers is tried again for longer, then says to run it again', async ($, on) => {
     const w = fakeWorld(on, {
@@ -2544,6 +2547,16 @@ describe('the stop-before setting', () => {
     expect(denied(r, asksFor(question))).toBe(true);
     await asked($, question);
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+  });
+  test('a stack push or submit that reported an error is spent anyway', async ($, on) => {
+    const w = fakeWorld(on, { git: github('fix/x'), bashFails: true });
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
+    expect(await bash($, 'gh stack submit --auto')).toMatchObject({ isError: true });
+    await asked($, ASK.stackLease);
+    expect(await bash($, 'gh stack push')).toMatchObject({ isError: true });
+    w.bashFails = false;
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(false);
+    expect(ran(await bash($, 'gh stack push'))).toBe(false);
   });
   test('a stack push grant still has gh stack submit ask for its pull requests', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });

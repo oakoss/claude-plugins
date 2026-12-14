@@ -45,8 +45,9 @@ const STEP_WORDS: Readonly<Record<OfferStep, { words: readonly Needed[]; hard?: 
   'push-tag': { words: [PUSH] },
   'push-pr': { words: [PUSH, PR] },
   pr: { words: [PR] },
-  'stack-push': { words: [PUSH] },
-  'stack-submit': { words: [SUBMIT_PUSH, SUBMIT_PR] },
+  // Each force-pushes every layer (submit before anything else), so a run that fails may have pushed.
+  'stack-push': { words: [PUSH], hard: true },
+  'stack-submit': { words: [SUBMIT_PUSH, SUBMIT_PR], hard: true },
   'force-push': { words: [FORCE], hard: true },
   'force-push-bare': { words: [FORCE, BARE], hard: true },
   'force-push-tag': { words: [FORCE, BARE], hard: true },
