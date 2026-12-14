@@ -475,6 +475,38 @@ describe('what a push publishes when the default branch gives no base', () => {
     expect(denied(r, 'Push again once git answers')).toBe(true);
     expect(denied(r, '/review-cycle:review')).toBe(false);
   });
+  test('a merge base the runner gives up on is named as a git failure', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    w.reject = (a) => a.startsWith('git merge-base ');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git merge-base failed: ')).toBe(true);
+    expect(denied(r, 'Push again once git answers')).toBe(true);
+  });
+  test('a copy lookup the runner gives up on is named as a git failure', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    w.reject = (a) => a === copiesOf('main');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git for-each-ref failed: ')).toBe(true);
+  });
+  test('a copy of the default branch git cannot list is named, not read as none', async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a === copiesOf('main') ? { exitCode: 128, stderr: 'fatal: bad ref' } : null,
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git for-each-ref: fatal: bad ref)')).toBe(true);
+  });
   test('a reviewed tree git cannot compare is a git failure, not unreviewed content', async ($, on) => {
     const w = branch(on);
     await review($);

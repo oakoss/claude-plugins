@@ -108,9 +108,12 @@ export async function defaultBases(
   tip: string,
   name: string,
 ): Promise<string[]> {
-  const r = await git(['git', 'for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], {
-    cwd: root,
-  });
+  const r = await named(
+    'git for-each-ref',
+    git(['git', 'for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], {
+      cwd: root,
+    }),
+  );
   if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   return basesWith(
     git,
@@ -130,7 +133,7 @@ export async function basesWith(
   const bases: string[] = [];
   for (const copy of new Set(copies)) {
     if (copy === null) continue;
-    const mb = await git(['git', 'merge-base', tip, copy], { cwd: root });
+    const mb = await named('git merge-base', git(['git', 'merge-base', tip, copy], { cwd: root }));
     // Exit 1 with nothing printed: the two share no history.
     if (mb.exitCode === 1 && mb.stdout.trim() === '' && mb.stderr.trim() === '') continue;
     const base = mb.exitCode === 0 ? sha(mb.stdout) : null;
@@ -161,14 +164,14 @@ async function defaultNames(git: Git, root: string): Promise<string[]> {
     { cwd: root },
   );
   if (heads.exitCode !== 0) throw new Error(failure('git for-each-ref', heads));
-  const named: { remote: string; name: string }[] = [];
+  const remoteDefaults: { remote: string; name: string }[] = [];
   for (const line of heads.stdout.split('\n')) {
     const m = /^refs\/remotes\/(.+)\/HEAD\trefs\/remotes\/\1\/(.+)$/.exec(line.trim());
-    if (m?.[1] && m[2]) named.push({ remote: m[1], name: m[2] });
+    if (m?.[1] && m[2]) remoteDefaults.push({ remote: m[1], name: m[2] });
   }
   const rank = (remote: string) => (remote === pushRemote ? 0 : remote === 'origin' ? 1 : 2);
-  named.sort((a, b) => rank(a.remote) - rank(b.remote));
-  return [...new Set([...named.map((n) => n.name), 'main', 'master'])];
+  remoteDefaults.sort((a, b) => rank(a.remote) - rank(b.remote));
+  return [...new Set([...remoteDefaults.map((n) => n.name), 'main', 'master'])];
 }
 
 export const NO_REVIEW_BASE =
