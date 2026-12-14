@@ -2545,6 +2545,16 @@ describe('the stop-before setting', () => {
     await asked($, question);
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
+  test('a stack push or submit that reported an error is spent anyway', async ($, on) => {
+    const w = fakeWorld(on, { git: github('fix/x'), bashFails: true });
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
+    expect(await bash($, 'gh stack submit --auto')).toMatchObject({ isError: true });
+    await asked($, ASK.stackLease);
+    expect(await bash($, 'gh stack push')).toMatchObject({ isError: true });
+    w.bashFails = false;
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(false);
+    expect(ran(await bash($, 'gh stack push'))).toBe(false);
+  });
   test('a stack push grant still has gh stack submit ask for its pull requests', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
     await asked($, ASK.stackLease);
