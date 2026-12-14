@@ -41,7 +41,7 @@ export async function repoAt(git: Git, dir: string | null, cwd?: string): Promis
     if (top && common) return { top, common };
   }
   if (/not a git repository/i.test(r.stderr)) return 'none';
-  throw new Error(failure('git rev-parse', r));
+  throw stepFailed('git rev-parse', r);
 }
 
 // The branch checked out, or null on a detached HEAD; a throw when git failed.
@@ -52,7 +52,7 @@ export async function currentBranchOf(git: Git, root: string): Promise<string | 
   );
   if (r.exitCode === 0) return r.stdout.trim() || null;
   if (r.exitCode === 1) return null;
-  throw new Error(failure('git symbolic-ref HEAD', r));
+  throw stepFailed('git symbolic-ref HEAD', r);
 }
 
 // HEAD's commit, or EMPTY_TREE on an unborn branch or when HEAD names a
@@ -67,7 +67,7 @@ export async function headOf(git: Git, root: string): Promise<string> {
     if (head) return head;
   }
   if (r.exitCode === 1 && r.stdout.trim() === '') return EMPTY_TREE;
-  throw new Error(failure('git rev-parse HEAD', r));
+  throw stepFailed('git rev-parse HEAD', r);
 }
 
 // The tree `commit` holds, or null when git has no such commit; a throw when git failed.
@@ -79,7 +79,7 @@ export async function treeOf(git: Git, root: string, commit: string): Promise<st
   );
   if (r.exitCode === 0) return sha(r.stdout) ?? null;
   if (r.exitCode === 1 && r.stdout.trim() === '') return null;
-  throw new Error(failure(`git rev-parse ${rev}`, r));
+  throw stepFailed(`git rev-parse ${rev}`, r);
 }
 
 // The trees git holds among `ids`, and git's warning, if it printed one. One
@@ -112,8 +112,12 @@ export async function heldTrees(
 export const reasonOf = (r: Pick<Run, 'exitCode' | 'stderr'>): string =>
   firstLine(r.stderr) || `exit ${r.exitCode}`;
 
+// A step git ran and failed, named as a runner's rejection of it is.
+export const stepFailed = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): StepFailed =>
+  new StepFailed(step, reasonOf(r));
+
 export const failure = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): string =>
-  `${step} failed: ${reasonOf(r)}`;
+  stepFailed(step, r).message;
 
 // A step git ran cleanly whose output the gate cannot read.
 const unreadable = (step: string, stdout: string): string =>
@@ -155,7 +159,7 @@ export async function basesWith(
     const mb = await named('git merge-base', git(['git', 'merge-base', tip, copy], { cwd: root }));
     // Exit 1 with nothing printed: the two share no history.
     if (mb.exitCode === 1 && mb.stdout.trim() === '' && mb.stderr.trim() === '') continue;
-    if (mb.exitCode !== 0) throw new Error(failure('git merge-base', mb));
+    if (mb.exitCode !== 0) throw stepFailed('git merge-base', mb);
     const base = sha(mb.stdout);
     if (base === null) throw new Error(unreadable('git merge-base', mb.stdout));
     bases.push(base);
@@ -266,7 +270,8 @@ export async function named<T>(name: string, step: Promise<T>): Promise<T> {
   try {
     return await step;
   } catch (error) {
-    // A step the runner already named is renamed, not named twice.
+    // A step already named, by the runner or by its exit, is renamed, not
+    // named twice; wrap one git run, so the step it renames is that run.
     const reason = error instanceof StepFailed ? error.reason : messageOf(error);
     throw new StepFailed(name, reason, { cause: error });
   }
@@ -310,7 +315,7 @@ export async function must(
   ok: (r: Run) => boolean = (r) => r.exitCode === 0,
 ): Promise<Run> {
   const r = await named(name, run);
-  if (!ok(r)) throw new Error(failure(name, r));
+  if (!ok(r)) throw stepFailed(name, r);
   return r;
 }
 

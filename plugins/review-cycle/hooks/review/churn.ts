@@ -1,6 +1,6 @@
 // Where a review cycle's fixes landed, from the trees its rounds were given.
 
-import { failure, nulList, type Git } from '../base/git';
+import { nulList, stepFailed, type Git } from '../base/git';
 
 export type Growth = Readonly<{ files: number; added: number; deleted: number }>;
 
@@ -70,11 +70,11 @@ export async function readChurn(
   for (const [i, from] of trees.entries()) {
     const to = ends[i] ?? now;
     const r = await git(['git', 'diff-tree', '-r', '-z', '--name-only', from, to], { cwd: root });
-    if (r.exitCode !== 0) throw new Error(failure('git diff-tree', r));
+    if (r.exitCode !== 0) throw stepFailed('git diff-tree', r);
     sets.push(nulList(r.stdout));
   }
   const s = await git(['git', 'diff', '--shortstat', first, now], { cwd: root });
-  if (s.exitCode !== 0) throw new Error(failure('git diff --shortstat', s));
+  if (s.exitCode !== 0) throw stepFailed('git diff --shortstat', s);
   // Two tree ids differ only when their contents do, so shortstat names files.
   const growth = parseShortstat(s.stdout);
   if (growth === null && first !== now) {

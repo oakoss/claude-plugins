@@ -348,7 +348,12 @@ describe('where a review shows the branch from', () => {
     expect(s.reviewBase).toBe(BASE);
     expect(s.reviewBaseError).toBeUndefined();
     expect(s.uncovered).toBeNull();
-    expect(s.error).toMatch(/^could not diff the working tree \(.*timed out.*\)$/);
+    expect(s.error).toMatch(
+      new RegExp(
+        `^could not diff the working tree \\(listing what changed since ${BASE} failed: [^(]*timed out\\)$`,
+      ),
+    );
+    expect(s.error).not.toMatch(/git diff-tree failed/);
   });
   test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
     branch(on, { extra: answers({}) });
