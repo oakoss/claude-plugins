@@ -3082,6 +3082,20 @@ describe('the stop-before setting', () => {
       expect(ran(await bash($, command))).toBe(false);
     }
   });
+  test("a GitHub push whose grant's remote URLs cannot be read says so when it refuses", async ($, on) => {
+    fakeWorld(on, {
+      settings: { local: stops('push') },
+      git: (a) =>
+        a.startsWith('git remote get-url')
+          ? { exitCode: 2, stderr: "error: No such remote 'origin'\n" }
+          : github('fix/x')(a),
+    });
+    await say($, 'fix the parser');
+    await asked($, 'Push to `main`?');
+    const r = await bash($, 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc');
+    expect(ran(r)).toBe(false);
+    expect(denied(r, "A standing grant was not applied: reading origin's URLs failed")).toBe(true);
+  });
   test('a refused push whose target lookup throws is still refused', async ($, on) => {
     fakeWorld(on, {
       settings: { local: stops('push') },
