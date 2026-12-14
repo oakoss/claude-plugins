@@ -171,6 +171,22 @@ describe('a git step the runner gives up on is named', () => {
     );
     expect(f.failed).toEqual(['x: git rev-parse HEAD failed: timed out']);
   });
+
+  test('a push whose old tip the runner gives up on is refused, not read as unreviewed', async () => {
+    const OLD = 'b'.repeat(40);
+    const git = gitOf(
+      [[/\^\{commit\}/, { stdout: `${SHA}\n` }]],
+      new RegExp(`${OLD}\\^\\{commit\\}`),
+    );
+    const f = await unreviewedPublished(
+      git,
+      '/r',
+      [{ from: SHA, to: 'refs/heads/x', old: OLD, defaultBranch: null }],
+      [],
+    );
+    expect(f.failed).toEqual([`x: git rev-parse ${OLD} failed: timed out`]);
+    expect(f.unseen).toEqual([]);
+  });
 });
 
 describe('output git printed cleanly but the gate cannot read', () => {

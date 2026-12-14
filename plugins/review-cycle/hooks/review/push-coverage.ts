@@ -306,8 +306,12 @@ export async function unreviewedPublished(
   for (const p of pushes) {
     const name = p.to.replace(/^refs\/(heads|tags)\//, '');
     let tip: string | null;
+    let old: string | null = null;
     let subjects: string;
     try {
+      // An old tip git does not hold leaves more to check; a lookup the runner
+      // gives up on is a git failure, not content no review saw.
+      if (p.old !== null) old = await commitOf(git, root, p.old);
       tip = await commitOf(git, root, p.from);
       if (tip === null) {
         f.failed.push(`${name}: git could not resolve \`${p.from}\``);
@@ -333,8 +337,6 @@ export async function unreviewedPublished(
       f.failed.push(`${name}: ${messageOf(error)}`);
       continue;
     }
-    // Skipped when the old tip is not here: that only leaves more to check.
-    const old = p.old === null ? null : await commitOf(git, root, p.old).catch(() => null);
     if (old !== null) {
       const moved = await reviewablePaths(git, root, old, tip).catch(() => null);
       if (moved !== null) {
