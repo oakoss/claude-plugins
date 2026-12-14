@@ -2346,6 +2346,9 @@ describe('the stop-before setting', () => {
     expect(
       denied(await bash($, 'gh pr merge 62 && echo merged'), 'Run the merge as its own command'),
     ).toBe(true);
+    const moved = await bash($, 'cd ../probe && gh stack merge 1 --yes --squash');
+    expect(denied(moved, '`gh stack merge` takes no `--repo`')).toBe(true);
+    expect(denied(moved, 'give the user the command to run there themselves')).toBe(true);
   });
   test('a lookup that never answers is tried again for longer, then says to run it again', async ($, on) => {
     const w = fakeWorld(on, {
