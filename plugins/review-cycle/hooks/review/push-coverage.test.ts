@@ -100,6 +100,17 @@ describe('a push publishes only what a reviewer saw', () => {
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, `fix/x: listing what changed since ${BASE} failed: fatal: bad`)).toBe(true);
   });
+  test('a push whose reviewed trees the runner gives up comparing is refused', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    w.reject = (a) => a.startsWith('git --literal-pathspecs diff-tree');
+    const r = await bash($, 'git push origin fix/x');
+    expect(
+      denied(r, 'the gate failed while checking this command (Error: git diff-tree failed:'),
+    ).toBe(true);
+  });
   test('reviewed content pushes', async ($, on) => {
     const w = branch(on);
     await review($);
