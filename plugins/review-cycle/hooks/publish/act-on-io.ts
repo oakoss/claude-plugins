@@ -123,9 +123,9 @@ export async function registerActOn($: $): Promise<void> {
   }
 }
 
-// The standing grants a command may be judged by, newest first.
+// The standing grants a command may be judged by.
 export function standingFor(use: Use): StandingGrant[] {
-  return publishState.grants.filter((g) => fits(g, use)).toReversed();
+  return publishState.grants.filter((g) => fits(g, use));
 }
 
 // Whether a standing grant names every branch a push the gate did not judge reached.
