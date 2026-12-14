@@ -295,6 +295,29 @@ async function branchPaths(
   return paths ?? reviewablePaths(git, root, EMPTY_TREE, tip);
 }
 
+// What one ref's push sends: fixup commits to fold first, or the paths it
+// changes at its tip. Throws for a step git or the runner failed.
+async function sent(
+  git: Git,
+  root: string,
+  p: Published,
+): Promise<{ fixups: string } | { tip: string; paths: string[] }> {
+  const tip = await commitOf(git, root, p.from);
+  if (tip === null) throw new Error(`git could not resolve \`${p.from}\``);
+  // Commits no remote holds yet are the ones this push sends.
+  const argv = ['git', 'log', '--format=%s', tip, '--not', '--remotes'];
+  const log = await must('git log', git(argv, { cwd: root }));
+  const folds = log.stdout.split('\n').filter((s) => FIXUP.test(s));
+  if (folds.length > 0) return { fixups: `${folds.length} (${folds[0]})` };
+  // An old tip git does not hold, or cannot list changes since, leaves more to check.
+  const old = p.old === null ? null : await commitOf(git, root, p.old);
+  const paths = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
+  const moved = old === null ? null : await reviewablePaths(git, root, old, tip).catch(() => null);
+  if (moved === null) return { tip, paths };
+  const differs = new Set(moved);
+  return { tip, paths: paths.filter((path) => differs.has(path)) };
+}
+
 // Each ref's paths no review saw, and each ref git could not answer for.
 export async function unreviewedPublished(
   git: Git,
@@ -305,50 +328,16 @@ export async function unreviewedPublished(
   const f: Findings = { unseen: [], failed: [], fixups: [], published: 0 };
   for (const p of pushes) {
     const name = p.to.replace(/^refs\/(heads|tags)\//, '');
-    let tip: string | null;
-    let subjects: string;
-    try {
-      tip = await commitOf(git, root, p.from);
-      if (tip === null) {
-        f.failed.push(`${name}: git could not resolve \`${p.from}\``);
-        continue;
-      }
-      // Commits no remote holds yet are the ones this push sends.
-      const argv = ['git', 'log', '--format=%s', tip, '--not', '--remotes'];
-      const log = await must('git log', git(argv, { cwd: root }));
-      subjects = log.stdout;
-    } catch (error) {
+    const s = await sent(git, root, p).catch((error: unknown) => {
       f.failed.push(`${name}: ${messageOf(error)}`);
+      return null;
+    });
+    if (s === null) continue;
+    if ('fixups' in s) {
+      f.fixups.push(`${name}: ${s.fixups}`);
       continue;
     }
-    const folds = subjects.split('\n').filter((s) => FIXUP.test(s));
-    if (folds.length > 0) {
-      f.fixups.push(`${name}: ${folds.length} (${folds[0]})`);
-      continue;
-    }
-    // An old tip git does not hold leaves more to check; a lookup the runner
-    // gives up on is a git failure, not content no review saw.
-    let old: string | null = null;
-    try {
-      if (p.old !== null) old = await commitOf(git, root, p.old);
-    } catch (error) {
-      f.failed.push(`${name}: ${messageOf(error)}`);
-      continue;
-    }
-    let paths: string[];
-    try {
-      paths = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
-    } catch (error) {
-      f.failed.push(`${name}: ${messageOf(error)}`);
-      continue;
-    }
-    if (old !== null) {
-      const moved = await reviewablePaths(git, root, old, tip).catch(() => null);
-      if (moved !== null) {
-        const differs = new Set(moved);
-        paths = paths.filter((path) => differs.has(path));
-      }
-    }
+    const { tip, paths } = s;
     f.published += paths.length;
     const c = await coverageAt(git, root, paths, tip, reviews);
     if (c.unread > 0) {
