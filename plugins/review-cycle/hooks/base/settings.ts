@@ -81,8 +81,10 @@ export function applyEdit(
 
 // `.claude` itself: a plugin's `.claude-plugin/` holds no settings.
 const CLAUDE_DIR = /\.claude(?![-\w])|CLAUDE_CONFIG_DIR/i;
+// Any redirect writes (`&>`, `1>`, `2>`, `>& file` included) but a descriptor
+// copy (`>&2`, `>&-`) or /dev/null.
 const WRITES =
-  /(^|[^<&0-9])>|\b(rm|mv|cp|ln|tee|truncate|sponge|install|dd|rsync|python3?|node|bun|deno|tsx|ts-node|lua|perl|ruby|php|osascript)\b|\bg?sed\b[^|;&]*\s(-[a-zA-Z0-9]*i|--in-place)|\bsort\b[^|;&]*\s(-[a-zA-Z]*o|--output)/;
+  />(?!>?\s*(&[0-9-]|\/dev\/null\b))|\b(rm|mv|cp|ln|tee|truncate|sponge|install|dd|rsync|python3?|node|bun|deno|tsx|ts-node|lua|perl|ruby|php|osascript)\b|\bg?sed\b[^|;&]*\s(-[a-zA-Z0-9]*i|--in-place)|\bsort\b[^|;&]*\s(-[a-zA-Z]*o|--output)/;
 const SORT_OUTPUT = /^(-[a-zA-Z]*o|--output)/;
 // Removing a marketplace uninstalls the plugins installed from it.
 const PLUGIN_CLI =
