@@ -29,9 +29,12 @@ export function messageOf(error: unknown): string {
 // a throw when git could not say.
 export async function repoAt(git: Git, dir: string | null, cwd?: string): Promise<Repo | 'none'> {
   const argv = ['git', ...(dir === null ? [] : ['-C', dir])];
-  const r = await git(
-    [...argv, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'],
-    cwd === undefined ? {} : { cwd },
+  const r = await named(
+    'git rev-parse',
+    git(
+      [...argv, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'],
+      cwd === undefined ? {} : { cwd },
+    ),
   );
   if (r.exitCode === 0) {
     const [top, common] = r.stdout.trim().split('\n');
@@ -43,7 +46,10 @@ export async function repoAt(git: Git, dir: string | null, cwd?: string): Promis
 
 // The branch checked out, or null on a detached HEAD; a throw when git failed.
 export async function currentBranchOf(git: Git, root: string): Promise<string | null> {
-  const r = await git(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root });
+  const r = await named(
+    'git symbolic-ref HEAD',
+    git(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root }),
+  );
   if (r.exitCode === 0) return r.stdout.trim() || null;
   if (r.exitCode === 1) return null;
   throw new Error(failure('git symbolic-ref HEAD', r));
@@ -52,7 +58,10 @@ export async function currentBranchOf(git: Git, root: string): Promise<string | 
 // HEAD's commit, or EMPTY_TREE on an unborn branch or when HEAD names a
 // missing object; a throw when git failed.
 export async function headOf(git: Git, root: string): Promise<string> {
-  const r = await git(['git', 'rev-parse', '--verify', '-q', 'HEAD^{commit}'], { cwd: root });
+  const r = await named(
+    'git rev-parse HEAD',
+    git(['git', 'rev-parse', '--verify', '-q', 'HEAD^{commit}'], { cwd: root }),
+  );
   if (r.exitCode === 0) {
     const head = sha(r.stdout);
     if (head) return head;
@@ -64,7 +73,10 @@ export async function headOf(git: Git, root: string): Promise<string> {
 // The tree `commit` holds, or null when git has no such commit; a throw when git failed.
 export async function treeOf(git: Git, root: string, commit: string): Promise<string | null> {
   const rev = `${commit}^{tree}`;
-  const r = await git(['git', 'rev-parse', '--verify', '-q', rev], { cwd: root });
+  const r = await named(
+    `git rev-parse ${rev}`,
+    git(['git', 'rev-parse', '--verify', '-q', rev], { cwd: root }),
+  );
   if (r.exitCode === 0) return sha(r.stdout) ?? null;
   if (r.exitCode === 1 && r.stdout.trim() === '') return null;
   throw new Error(failure(`git rev-parse ${rev}`, r));
@@ -80,12 +92,14 @@ export async function heldTrees(
   ids: readonly string[],
 ): Promise<{ held: Set<string>; warning: string | null }> {
   if (ids.length === 0) return { held: new Set(), warning: null };
-  const r = await git(['git', 'cat-file', '--batch-check'], {
-    cwd: root,
-    env: { GIT_NO_LAZY_FETCH: '1' },
-    stdin: `${ids.join('\n')}\n`,
-  });
-  if (r.exitCode !== 0) throw new Error(failure('git cat-file', r));
+  const r = await must(
+    'git cat-file',
+    git(['git', 'cat-file', '--batch-check'], {
+      cwd: root,
+      env: { GIT_NO_LAZY_FETCH: '1' },
+      stdin: `${ids.join('\n')}\n`,
+    }),
+  );
   const held = new Set<string>();
   for (const line of r.stdout.split('\n')) {
     const [id, type] = line.split(' ');
@@ -101,6 +115,10 @@ export const reasonOf = (r: Pick<Run, 'exitCode' | 'stderr'>): string =>
 export const failure = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): string =>
   `${step} failed: ${reasonOf(r)}`;
 
+// A step git ran cleanly whose output the gate cannot read.
+const unreadable = (step: string, stdout: string): string =>
+  `${step} printed ${JSON.stringify(firstLine(stdout))}, which the gate cannot read`;
+
 // The merge base of `tip` with each remote's copy of branch `name`, one per
 // copy that shares its history. A push and a review both read the branch's
 // start from these.
@@ -110,13 +128,12 @@ export async function defaultBases(
   tip: string,
   name: string,
 ): Promise<string[]> {
-  const r = await named(
+  const r = await must(
     'git for-each-ref',
     git(['git', 'for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], {
       cwd: root,
     }),
   );
-  if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   return basesWith(
     git,
     root,
@@ -138,8 +155,9 @@ export async function basesWith(
     const mb = await named('git merge-base', git(['git', 'merge-base', tip, copy], { cwd: root }));
     // Exit 1 with nothing printed: the two share no history.
     if (mb.exitCode === 1 && mb.stdout.trim() === '' && mb.stderr.trim() === '') continue;
-    const base = mb.exitCode === 0 ? sha(mb.stdout) : null;
-    if (base === null) throw new Error(failure('git merge-base', mb));
+    if (mb.exitCode !== 0) throw new Error(failure('git merge-base', mb));
+    const base = sha(mb.stdout);
+    if (base === null) throw new Error(unreadable('git merge-base', mb.stdout));
     bases.push(base);
   }
   return bases;
@@ -148,24 +166,27 @@ export async function basesWith(
 // Default branch names to try, most likely first: the HEAD of the remote this
 // branch pushes to, origin's, any other remote's, then main and master.
 async function defaultNames(git: Git, root: string): Promise<string[]> {
-  const branch = await git(['git', 'symbolic-ref', '-q', 'HEAD'], { cwd: root });
+  const branch = await named(
+    'git symbolic-ref',
+    git(['git', 'symbolic-ref', '-q', 'HEAD'], { cwd: root }),
+  );
   if (branch.exitCode > 1) throw new Error(failure('git symbolic-ref', branch));
   let pushRemote = '';
   if (branch.exitCode === 0) {
-    const r = await git(
-      ['git', 'for-each-ref', '--format=%(push:remotename)', branch.stdout.trim()],
-      {
+    const r = await must(
+      'git for-each-ref',
+      git(['git', 'for-each-ref', '--format=%(push:remotename)', branch.stdout.trim()], {
         cwd: root,
-      },
+      }),
     );
-    if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
     pushRemote = r.stdout.trim();
   }
-  const heads = await git(
-    ['git', 'for-each-ref', '--format=%(refname)%09%(symref)', 'refs/remotes/*/HEAD'],
-    { cwd: root },
+  const heads = await must(
+    'git for-each-ref',
+    git(['git', 'for-each-ref', '--format=%(refname)%09%(symref)', 'refs/remotes/*/HEAD'], {
+      cwd: root,
+    }),
   );
-  if (heads.exitCode !== 0) throw new Error(failure('git for-each-ref', heads));
   const remoteDefaults: { remote: string; name: string }[] = [];
   for (const line of heads.stdout.split('\n')) {
     const m = /^refs\/remotes\/(.+)\/HEAD\trefs\/remotes\/\1\/(.+)$/.exec(line.trim());
@@ -193,11 +214,13 @@ export async function reviewBaseRead(
   for (const name of await defaultNames(git, root)) {
     let newest: { base: string; ahead: number } | null = null;
     for (const base of new Set(await defaultBases(git, root, head, name))) {
-      const count = await git(['git', 'rev-list', '--count', `${base}..${head}`], { cwd: root });
+      const step = 'git rev-list --count';
+      const count = await must(
+        step,
+        git(['git', 'rev-list', '--count', `${base}..${head}`], { cwd: root }),
+      );
       const ahead = Number(count.stdout.trim());
-      if (count.exitCode !== 0 || !Number.isInteger(ahead)) {
-        throw new Error(failure('git rev-list --count', count));
-      }
+      if (!Number.isInteger(ahead)) throw new TypeError(unreadable(step, count.stdout));
       if (newest === null || ahead < newest.ahead) newest = { base, ahead };
     }
     if (newest !== null) return { base: newest.base, fallback: null };
@@ -239,7 +262,7 @@ export async function reviewablePaths(
 
 // Names a step in its rejection, such as the runner's reason when it could
 // not run the step at all (a timeout).
-async function named<T>(name: string, step: Promise<T>): Promise<T> {
+export async function named<T>(name: string, step: Promise<T>): Promise<T> {
   try {
     return await step;
   } catch (error) {
@@ -249,7 +272,7 @@ async function named<T>(name: string, step: Promise<T>): Promise<T> {
 
 // Runs one step and names it in any failure: git's own first error line, or
 // the runner's reason.
-async function must(name: string, run: Promise<Run>): Promise<Run> {
+export async function must(name: string, run: Promise<Run>): Promise<Run> {
   const r = await named(name, run);
   if (r.exitCode !== 0) throw new Error(failure(name, r));
   return r;
@@ -312,11 +335,15 @@ export type Refs = Map<string, string>;
 // Remote-tracking refs by name. Symbolic refs are left out: their reflog does
 // not follow the ref they point at.
 export async function remoteRefs(git: Git, root: string): Promise<Refs> {
-  const r = await git(
-    ['git', 'for-each-ref', '--format=%(objectname)%09%(symref)%09%(refname)', 'refs/remotes'],
-    { cwd: root },
+  const r = await must(
+    'git for-each-ref',
+    git(
+      ['git', 'for-each-ref', '--format=%(objectname)%09%(symref)%09%(refname)', 'refs/remotes'],
+      {
+        cwd: root,
+      },
+    ),
   );
-  if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   const refs: Refs = new Map();
   for (const line of r.stdout.split('\n')) {
     const [id, symref, name] = line.split('\t');
@@ -336,10 +363,10 @@ async function reflogSince(
   ref: string,
   was: string | undefined,
 ): Promise<{ id: string; message: string }[]> {
-  const r = await git(['git', 'log', '-g', '-n', '50', '--format=%H %gs', ref, '--'], {
-    cwd: root,
-  });
-  if (r.exitCode !== 0) throw new Error(failure(`git log -g ${ref}`, r));
+  const r = await must(
+    `git log -g ${ref}`,
+    git(['git', 'log', '-g', '-n', '50', '--format=%H %gs', ref, '--'], { cwd: root }),
+  );
   const entries: { id: string; message: string }[] = [];
   for (const line of r.stdout.split('\n')) {
     const space = line.indexOf(' ');
@@ -371,7 +398,7 @@ export async function pushedRefs(
     if (push) moved.push({ name: ref.slice('refs/remotes/'.length), id: push.id });
   }
   if (moved.length === 0) return [];
-  const r = await git(['git', 'remote'], { cwd: root });
+  const r = await named('git remote', git(['git', 'remote'], { cwd: root }));
   const remotes = r.exitCode === 0 ? r.stdout.split('\n').filter(Boolean) : [];
   return moved.map((p) => ({ ...p, branch: branchOfTracking(p.name, remotes) }));
 }

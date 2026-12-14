@@ -22,6 +22,10 @@ describe('aliases', () => {
     });
     expect(denied(await bash($, 'git ci -am x'), 'git config failed: exit 128')).toBe(true);
   });
+  test('an alias lookup the runner gives up on is named', async ($, on) => {
+    fakeWorld(on, { reject: (a) => a.startsWith('git config --get-regexp') });
+    expect(denied(await bash($, 'git ci -am x'), 'git config failed: ')).toBe(true);
+  });
   test('an alias that does not commit runs', async ($, on) => {
     fakeWorld(on, { aliases: 'alias.st status -sb\n' });
     expect(ran(await bash($, 'git st'))).toBe(true);
