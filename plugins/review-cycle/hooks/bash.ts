@@ -22,7 +22,7 @@ import {
 import { mcpAction, shownCall, type GhAction } from './base/github';
 import { pushTargets } from './base/push-targets';
 import { deny } from './base/refusal';
-import { marketplaceOf } from './base/settings';
+import { marketplaceOf, textTouchesGate } from './base/settings';
 import { loadShellAliases } from './base/shell/aliases-io';
 import {
   committingAlias,
@@ -601,8 +601,9 @@ async function watch(
 }
 
 // A throw is skipped by the engine and the call proceeds, so a failure while
-// judging any step readCommand finds is caught here and refused.
-// Anything else runs, with a note that the gate could not watch it.
+// judging any step readCommand finds, or a command that may switch the gate
+// off, is caught here and refused. Anything else runs, with a note that the
+// gate could not watch it.
 export function onBashError(
   $: $,
   e: Input<BashHook>,
@@ -614,7 +615,7 @@ export function onBashError(
     (next.error.kind === 'timeout'
       ? 'it ran out of time; running it again may work'
       : next.error.kind);
-  if (quietReading(readCommand(e.command, baseState.shellAliases))) {
+  if (!textTouchesGate(e.command) && quietReading(readCommand(e.command, baseState.shellAliases))) {
     return withNote(
       next(e),
       `review-cycle could not watch this command (${why}); a commit it made would not be reported. Tell the user.`,

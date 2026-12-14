@@ -230,6 +230,15 @@ describe('when the Bash check throws', () => {
       deny: expect.stringContaining('the gate failed'),
     });
   });
+  test.each([
+    'claude plugin uninstall review-cycle@oakoss',
+    'claude plugin disable review-cycle@oakoss',
+    `echo '{"enabledPlugins":{"review-cycle@oakoss":false}}' > .claude/settings.local.json`,
+  ])('%s, which may switch the gate off, is refused', async (command) => {
+    expect(await failed({ tool: 'Bash', command: deep(command) })).toEqual({
+      deny: expect.stringContaining('the gate failed'),
+    });
+  });
   test('a plain command runs with a note', async () => {
     expect(await failed({ tool: 'Bash', command: deep('ls') })).toEqual({
       result: 'edited',

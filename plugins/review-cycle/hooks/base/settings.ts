@@ -171,8 +171,9 @@ function runsShell(st: Statement): boolean {
   return n.some((name) => CLAUDE.test(name)) && has(/^(-[a-zA-Z]*p|--print)$/);
 }
 
-// The text check, for a command line this reader cannot parse or a shell runs.
-function textTouchesGate(text: string): boolean {
+// The text check, for a command line this reader cannot parse or a shell runs,
+// and for one the Bash hook failed on before the settings check finished.
+export function textTouchesGate(text: string): boolean {
   if (PLUGIN_CLI.test(text)) return true;
   return WRITES.test(text) && namesSettings(text);
 }
