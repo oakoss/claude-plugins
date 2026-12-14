@@ -11,10 +11,15 @@ import {
   repoAt,
   reviewBaseRead,
   treeOf,
+  namedGit,
   type Git,
   type Run,
 } from '../../hooks/base/git';
-import { pushedUnreviewed, unreviewedPublished } from '../../hooks/review/push-coverage';
+import {
+  pushedUnreviewed,
+  unreviewedPublished,
+  type Published,
+} from '../../hooks/review/push-coverage';
 
 const SHA = 'a'.repeat(40);
 const TIMED_OUT = new Error('timed out');
@@ -189,6 +194,81 @@ describe('a git step the runner gives up on is named', () => {
     );
     expect(f.failed).toEqual([`x: git rev-parse ${OLD} failed: timed out`]);
     expect(f.unseen).toEqual([]);
+  });
+});
+
+describe('each pushed ref is judged in order, apart from the others', () => {
+  const OLD = 'b'.repeat(40);
+  const TIP_IS: [RegExp, Partial<Run>] = [
+    new RegExp(`^git rev-parse .*${SHA}`),
+    { stdout: `${SHA}\n` },
+  ];
+  const OLD_IS: [RegExp, Partial<Run>] = [
+    new RegExp(`${OLD}\\^\\{commit\\}`),
+    { stdout: `${OLD}\n` },
+  ];
+  const LISTS: [RegExp, Partial<Run>] = [/diff-tree .* -- \./, { stdout: 'p.ts\0q.ts\0' }];
+  const ref = (to: string, from = SHA, old: string | null = null): Published => ({
+    from,
+    to: `refs/heads/${to}`,
+    old,
+    defaultBranch: null,
+  });
+
+  test('fixup commits refuse before the old tip or the paths are read', async () => {
+    const git = namedGit(
+      gitOf([TIP_IS, [/^git log/, { stdout: 'fixup! one\n' }]], new RegExp(`${OLD}|diff-tree`)),
+    );
+    const f = await unreviewedPublished(git, '/r', [ref('x', SHA, OLD)], []);
+    expect(f).toEqual({ unseen: [], failed: [], fixups: ['x: 1 (fixup! one)'], published: 0 });
+  });
+
+  test('an old tip that fails is named before the paths that would fail too', async () => {
+    const git = namedGit(gitOf([TIP_IS], new RegExp(`${OLD}|diff-tree`)));
+    const f = await unreviewedPublished(git, '/r', [ref('x', SHA, OLD)], []);
+    expect(f.failed).toEqual([`x: git rev-parse ${OLD} failed: timed out`]);
+  });
+
+  test('changes since an old tip git cannot list leave every path to check', async () => {
+    const git = namedGit(gitOf([TIP_IS, OLD_IS, LISTS], new RegExp(`diff-tree .*${OLD} ${SHA}`)));
+    const f = await unreviewedPublished(git, '/r', [ref('x', SHA, OLD)], []);
+    expect(f).toEqual({
+      unseen: ['x: never reviewed: p.ts, q.ts'],
+      failed: [],
+      fixups: [],
+      published: 2,
+    });
+  });
+
+  test('an old tip git does not hold leaves every path to check', async () => {
+    const OLD_GONE: [RegExp, Partial<Run>] = [
+      new RegExp(`${OLD}\\^\\{commit\\}`),
+      { exitCode: 1, stdout: `${OLD}\n` },
+    ];
+    // Read as held, the old tip would narrow the paths to p.ts.
+    const MOVED: [RegExp, Partial<Run>] = [
+      new RegExp(`diff-tree .*${OLD} ${SHA}`),
+      { stdout: 'p.ts\0' },
+    ];
+    const git = namedGit(gitOf([OLD_GONE, TIP_IS, MOVED, LISTS]));
+    const f = await unreviewedPublished(git, '/r', [ref('x', SHA, OLD)], []);
+    expect(f).toEqual({
+      unseen: ['x: never reviewed: p.ts, q.ts'],
+      failed: [],
+      fixups: [],
+      published: 2,
+    });
+  });
+
+  test('a ref git fails on leaves the next judged, and published counts every ref', async () => {
+    const git = namedGit(gitOf([TIP_IS, LISTS, [/^git rev-parse/, { exitCode: 1 }]]));
+    const f = await unreviewedPublished(git, '/r', [ref('bad', 'nope'), ref('x'), ref('y')], []);
+    expect(f).toEqual({
+      unseen: ['x: never reviewed: p.ts, q.ts', 'y: never reviewed: p.ts, q.ts'],
+      failed: ['bad: git could not resolve `nope`'],
+      fixups: [],
+      published: 4,
+    });
   });
 });
 
