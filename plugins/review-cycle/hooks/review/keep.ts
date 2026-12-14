@@ -17,8 +17,9 @@ import { recallStoredReviews } from './stored-reviews-io';
 // gate remembers is copied here after each change and read back at the start.
 // Bump the shape whenever KeptReview changes, so a reload into new code starts
 // fresh.
+export const GATE_SHAPE = 'gate-22';
 const gate = atom({ plugin: 'review-cycle', key: 'gate' } as const, null, {
-  shape: 'gate-22',
+  shape: GATE_SHAPE,
 });
 let keptText = '';
 let isKeepFailing = false;

@@ -1,3 +1,6 @@
+import { PUBLISH_SHAPE } from './publish/keep';
+import { GATE_SHAPE } from './review/keep';
+
 // A scripted git: trees are maps of path to content, the working tree is
 // `world.work`, and HEAD points at a commit whose tree is `world.commits[head]`.
 // write-tree names the working tree by its content, so an edit made between
@@ -616,7 +619,7 @@ export function keptRecord(over: Record<string, unknown>) {
 }
 
 // The shape each gate's atom is kept under, by state key.
-const KEPT_SHAPES = { gate: 'gate-22', publish: 'publish-6' } as const;
+const KEPT_SHAPES = { gate: GATE_SHAPE, publish: PUBLISH_SHAPE } as const;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.

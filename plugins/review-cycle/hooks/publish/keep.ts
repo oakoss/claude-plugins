@@ -14,8 +14,9 @@ import { publishState, type PublishState } from './state';
 // included, so a reload mid-step does not ask twice. Bump the shape whenever
 // KeptPublish or what a kept grant allows changes, so a reload into new code
 // starts fresh.
+export const PUBLISH_SHAPE = 'publish-6';
 const publish = atom({ plugin: 'review-cycle', key: 'publish' } as const, null, {
-  shape: 'publish-6',
+  shape: PUBLISH_SHAPE,
 });
 let keptText = '';
 let isKeepFailing = false;

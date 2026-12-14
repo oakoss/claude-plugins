@@ -9,6 +9,8 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
+import { PUBLISH_SHAPE } from '../../hooks/publish/keep';
+import { GATE_SHAPE } from '../../hooks/review/keep';
 import { REPO_ROOT } from './agents';
 
 const PINNED = { review: 'gate-22', publish: 'publish-6', contract: '01484b4e0a8e1837' };
@@ -24,8 +26,8 @@ test('the kept records change their shape tags whenever their types change', () 
     .replaceAll(/\s+/g, ' ')
     .trim();
   expect({
-    review: /shape: '(gate-\d+)'/.exec(read('hooks/review/keep.ts'))?.[1],
-    publish: /shape: '(publish-\d+)'/.exec(read('hooks/publish/keep.ts'))?.[1],
+    review: GATE_SHAPE,
+    publish: PUBLISH_SHAPE,
     contract: createHash('sha256').update(contract).digest('hex').slice(0, 16),
   }).toEqual(PINNED);
 });
