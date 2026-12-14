@@ -97,7 +97,9 @@ export type World = {
   grantLogs?: string[];
   // What a reload left in the host's store, which the load's first read of it
   // gets; 'unreadable' refuses that read. Unset, the store starts empty.
-  kept?: { record: unknown } | 'unreadable';
+  kept?:
+    | { record: unknown; shapes?: Partial<Record<keyof typeof KEPT_SHAPES, string>> }
+    | 'unreadable';
   // The load has read its record, so seeding one now would go unread.
   keptRead?: boolean;
 };
@@ -172,7 +174,8 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
     if (w.kept === undefined) return { value: { version: 0 } };
     const key = e.key as keyof typeof KEPT_SHAPES;
     const value = keptHalves(w.kept.record)[key];
-    return { value: { value: { shape: KEPT_SHAPES[key], value }, version: 1 } };
+    const shape = w.kept.shapes?.[key] ?? KEPT_SHAPES[key];
+    return { value: { value: { shape, value }, version: 1 } };
   });
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
@@ -627,12 +630,17 @@ export function keptHalves(record: any): { gate: unknown; publish: unknown } {
   };
 }
 
-// What a reload finds: the host's copy of what the gate remembered, read once.
-export function reloadInto(on: any, kept: unknown) {
+// What a reload finds: the host's copy of what the gate remembered, read once,
+// kept under `shapes` when an older version of the gate wrote it.
+export function reloadInto(
+  on: any,
+  kept: unknown,
+  shapes?: Partial<Record<keyof typeof KEPT_SHAPES, string>>,
+) {
   const w = worlds.get(on);
   if (!w) throw new Error('reloadInto needs fakeWorld(on) first');
   if (w.keptRead) throw new Error('reloadInto after the gate already read its record');
-  w.kept = { record: kept };
+  w.kept = { record: kept, ...(shapes && { shapes }) };
 }
 
 export async function endTurn($: any, reason = 'answer', answer = 'done') {
