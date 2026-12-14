@@ -16,6 +16,12 @@ describe('aliases', () => {
     fakeWorld(on, { fail: (a) => a.startsWith('git config --get-regexp') });
     expect(denied(await bash($, 'git ci -am x'), 'the gate failed')).toBe(true);
   });
+  test('a failed alias lookup git says nothing about is named by its exit code', async ($, on) => {
+    fakeWorld(on, {
+      git: (a) => (a.startsWith('git config --get-regexp') ? { exitCode: 128 } : null),
+    });
+    expect(denied(await bash($, 'git ci -am x'), 'git config failed: exit 128')).toBe(true);
+  });
   test('an alias that does not commit runs', async ($, on) => {
     fakeWorld(on, { aliases: 'alias.st status -sb\n' });
     expect(ran(await bash($, 'git st'))).toBe(true);

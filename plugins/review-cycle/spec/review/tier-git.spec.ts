@@ -196,4 +196,16 @@ describe('tierAt', () => {
     const t = await tierAt(git, '/r', 'origin/main', reviews);
     expect(t).toMatchObject({ tier: 'light', lines: 3 });
   });
+
+  test('a coverage git cannot read throws rather than reading a tier', async () => {
+    const git = gitOf([
+      [/write-tree/, { stdout: `${'a'.repeat(40)}\n` }],
+      [/^mktemp/, { stdout: '/tmp/index\n' }],
+      [/merge-base/, { stdout: `${'b'.repeat(40)}\n` }],
+      [/--no-renames --name-only/, { exitCode: 128, stderr: 'fatal: bad tree\n' }],
+    ]);
+    await expect(tierAt(git, '/r', 'origin/main', [])).rejects.toThrow(
+      `listing what changed since ${'b'.repeat(40)} failed: fatal: bad tree`,
+    );
+  });
 });

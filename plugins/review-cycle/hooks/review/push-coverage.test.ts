@@ -85,6 +85,21 @@ describe('a push publishes only what a reviewer saw', () => {
     );
     expect(denied(r, 'Run `/review-cycle:review` on the branch')).toBe(true);
   });
+  test("a push whose changes git cannot list refuses, naming git's error", async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : null,
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, `fix/x: listing what changed since ${BASE} failed: fatal: bad`)).toBe(true);
+  });
   test('reviewed content pushes', async ($, on) => {
     const w = branch(on);
     await review($);
@@ -109,6 +124,36 @@ describe('a push publishes only what a reviewer saw', () => {
     commit(w);
     await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
+  test('a destination git cannot compare with leaves every path to check', async ($, on) => {
+    const w = branch(on, {
+      dry: ` \trefs/heads/fix/x:refs/heads/fix/x\t${OLD.slice(0, 7)}..${TIP.slice(0, 7)}`,
+      old: { 'a.ts': 'one', 'b.ts': 'new' },
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${OLD} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : null,
+    });
+    commit(w);
+    await asked($, ASK.push);
+    expect(denied(await bash($, 'git push origin fix/x'), 'never reviewed: b.ts')).toBe(true);
+  });
+  test('with no default branch, a push whose files git cannot list refuses', async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a.startsWith(`git diff-tree -r -z --no-renames --name-only ${EMPTY_TREE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : answers({})(a),
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, `fix/x: listing what changed since ${EMPTY_TREE} failed: fatal: bad`)).toBe(
+      true,
+    );
   });
   test("upstream's work a fork's own main lacks is not the branch's", async ($, on) => {
     const w = branch(on, { copies: [BASE, UPSTREAM] });
@@ -251,7 +296,9 @@ describe('where a review shows the branch from', () => {
     await review($, { during: () => (broken = false) });
     const s = (await baseOf($)) as unknown as { reviews: number; droppedReviews: string[] };
     expect(s.reviews).toBe(0);
-    expect(s.droppedReviews.some((d) => d.includes('git symbolic-ref: fatal: bad'))).toBe(true);
+    expect(s.droppedReviews.some((d) => d.includes('git symbolic-ref failed: fatal: bad'))).toBe(
+      true,
+    );
   });
   test('a base git cannot read is named, and the rest of the status still answers', async ($, on) => {
     branch(on, {
@@ -259,14 +306,62 @@ describe('where a review shows the branch from', () => {
         a === 'git symbolic-ref -q HEAD' ? { exitCode: 128, stderr: 'fatal: bad' } : null,
     });
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
-    expect(s.reviewBaseError).toBe('git symbolic-ref: fatal: bad');
+    expect(s.reviewBaseError).toBe('git symbolic-ref failed: fatal: bad');
     expect(typeof s.worktreeTree).toBe('string');
+    expect(s.uncovered).toBeNull();
+    expect(s.changed).toBeNull();
+    expect(s.unreadReviews).toBeNull();
+    expect(s.error).toBe('could not diff the working tree');
+  });
+  test('a git step that fails without a word is named by its exit code', async ($, on) => {
+    branch(on, { extra: (a) => (a === 'git symbolic-ref -q HEAD' ? { exitCode: 128 } : null) });
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBaseError).toBe('git symbolic-ref failed: exit 128');
+  });
+  test('a coverage git cannot diff from a readable base is an error, not clean', async ($, on) => {
+    branch(on, {
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : null,
+    });
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBase).toBe(BASE);
+    expect(s.reviewBaseError).toBeUndefined();
+    expect(s.uncovered).toBeNull();
+    expect(s.changed).toBeNull();
+    expect(s.unreadReviews).toBeNull();
+    expect(s.error).toBe(
+      `could not diff the working tree (listing what changed since ${BASE} failed: fatal: bad)`,
+    );
+  });
+  test('a coverage diff the runner gave up on is a diff error, not a base error', async ($, on) => {
+    const w = branch(on);
+    w.reject = (a) => a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `);
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBase).toBe(BASE);
+    expect(s.reviewBaseError).toBeUndefined();
+    expect(s.uncovered).toBeNull();
+    expect(s.error).toMatch(/^could not diff the working tree \(.*timed out.*\)$/);
   });
   test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
     branch(on, { extra: answers({}) });
     const s = await baseOf($);
     expect(s.reviewBase).toBe(EMPTY_TREE);
     expect(s.reviewBaseNote).toContain('git remote set-head origin --auto');
+  });
+  test('a base read with a note keeps it when the diff from it fails', async ($, on) => {
+    branch(on, {
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${EMPTY_TREE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : answers({})(a),
+    });
+    const s = await baseOf($);
+    expect(s.reviewBaseNote).toContain('git remote set-head origin --auto');
+    expect((s as unknown as Record<string, unknown>).error).toMatch(
+      /^could not diff the working tree \(/,
+    );
   });
 });
 
@@ -312,7 +407,7 @@ describe('what a push carries besides content', () => {
     await review($);
     commit(w);
     await asked($, ASK.push);
-    expect(denied(await bash($, 'git push origin fix/x'), 'git log: fatal: bad')).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'git log failed: fatal: bad')).toBe(true);
   });
   test(`a push of exactly ${LARGE_PUSH} files has no split note`, async ($, on) => {
     const w = branch(on, { base: {} });
@@ -383,9 +478,41 @@ describe('what a push publishes when the default branch gives no base', () => {
     commit(w);
     await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
-    expect(denied(r, 'git failed (fix/x: git merge-base: fatal: bad object x)')).toBe(true);
+    expect(denied(r, 'git failed (fix/x: git merge-base failed: fatal: bad object x)')).toBe(true);
     expect(denied(r, 'Push again once git answers')).toBe(true);
     expect(denied(r, '/review-cycle:review')).toBe(false);
+  });
+  test('a merge base the runner gives up on is named as a git failure', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    w.reject = (a) => a.startsWith('git merge-base ');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git merge-base failed: ')).toBe(true);
+    expect(denied(r, 'Push again once git answers')).toBe(true);
+  });
+  test('a copy lookup the runner gives up on is named as a git failure', async ($, on) => {
+    const w = branch(on);
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    w.reject = (a) => a === copiesOf('main');
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git for-each-ref failed: ')).toBe(true);
+  });
+  test('a copy of the default branch git cannot list is named, not read as none', async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a === copiesOf('main') ? { exitCode: 128, stderr: 'fatal: bad ref' } : null,
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, 'git failed (fix/x: git for-each-ref failed: fatal: bad ref)')).toBe(true);
   });
   test('a reviewed tree git cannot compare is a git failure, not unreviewed content', async ($, on) => {
     const w = branch(on);

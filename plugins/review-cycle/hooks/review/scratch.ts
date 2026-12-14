@@ -1,7 +1,7 @@
 import type { MatchedHook } from 'claude-code';
 
 import { run, type $, type Input, type NextOf, type Output } from '../base/engine';
-import { firstLine, messageOf } from '../base/git';
+import { messageOf, reasonOf } from '../base/git';
 import { endCycle, reviewState } from './state';
 import { madeByAnother, miseTrustDir, ownerOf, scratchNamed, sweep } from './sweep';
 
@@ -56,7 +56,7 @@ export async function onScratch(
     const dir = r.stdout.trim();
     if (r.exitCode !== 0 || dir === '') {
       return {
-        result: `review-cycle could not make a scratch directory (${firstLine(r.stderr) || `exit ${r.exitCode}`}). ${fallback}`,
+        result: `review-cycle could not make a scratch directory (${reasonOf(r)}). ${fallback}`,
       };
     }
     reviewState.scratch.push(dir);

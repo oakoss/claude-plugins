@@ -52,7 +52,6 @@ async function unreviewedSince(
   tree: string,
 ): Promise<Coverage | null> {
   const paths = await reviewablePaths(gitOf($), top, since, tree);
-  if (paths === null) throw new Error('git could not list what changed');
   const c = await coverageOf(
     gitOf($),
     top,
@@ -60,7 +59,6 @@ async function unreviewedSince(
     tree,
     reviewState.reviews,
   );
-  if (c === null) throw new Error('git could not compare the tree with the reviewed ones');
   const touched = new Set(paths);
   const rows = c.rows.filter((row) => touched.has(row.path));
   return uncoveredOf(rows).length === 0 ? null : { ...c, rows };

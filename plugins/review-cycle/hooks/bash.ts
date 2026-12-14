@@ -11,7 +11,7 @@ import {
   type Output,
 } from './base/engine';
 import {
-  firstLine,
+  failure,
   messageOf,
   pushedRefs,
   remoteRefs,
@@ -330,8 +330,7 @@ async function judgeBash(
     const since = actions.length > 0 ? message : null;
     if (reading.aliasCalls.length > 0) {
       const configured = await run($, ['git', 'config', '--get-regexp', String.raw`^alias\.`]);
-      if (configured.exitCode > 1)
-        throw new Error(`git config failed: ${firstLine(configured.stderr)}`);
+      if (configured.exitCode > 1) throw new Error(failure('git config', configured));
       const sub = committingAlias(configured.stdout, reading.aliasCalls);
       if (sub !== null) {
         return deny(

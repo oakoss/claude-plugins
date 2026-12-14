@@ -145,7 +145,7 @@ export async function onBashEdits(
   const git = gitOf($);
   const { result, note } = await measureEdits(
     () => worktreeTree(git, top),
-    (before, after) => reviewablePaths(git, top, before, after),
+    (before, after) => reviewablePaths(git, top, before, after, 'listing what the command changed'),
     () => next(e),
   );
   return note === null ? result : withNote(result, note);

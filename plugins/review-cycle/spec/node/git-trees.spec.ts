@@ -107,6 +107,9 @@ describe('the working tree as a tree', () => {
   });
 });
 
+const stalled: Git = (argv, opts) =>
+  argv[1] === 'show' ? Promise.reject(new Error('timed out')) : git(argv, opts);
+
 describe('the paths a review must cover', () => {
   test('are the changed ones, without editor and task state', async () => {
     const base = commit('a.ts', 'a');
@@ -130,12 +133,21 @@ describe('the paths a review must cover', () => {
     write(CONFIG_PATH, JSON.stringify({ ignore: ['gen/**'] }));
     expect(await reviewablePaths(git, repo, base, ignoring)).toEqual([CONFIG_PATH]);
     const paths = await reviewablePaths(git, repo, base, plain);
-    expect(paths?.toSorted()).toEqual([CONFIG_PATH, 'gen/out.js'].toSorted());
+    expect(paths.toSorted()).toEqual([CONFIG_PATH, 'gen/out.js'].toSorted());
   });
 
-  test('a tree git cannot read gives no answer', async () => {
+  test('a config read the runner gives up on names the listing', async () => {
+    const tree = g('rev-parse', `${commit('a.ts', 'a')}^{tree}`);
+    await expect(reviewablePaths(stalled, repo, EMPTY_TREE, tree)).rejects.toThrow(
+      `listing what changed since ${EMPTY_TREE} failed: timed out`,
+    );
+  });
+
+  test("a tree git cannot read throws, naming the base and git's error", async () => {
     commit('a.ts', 'a');
-    expect(await reviewablePaths(git, repo, EMPTY_TREE, 'f'.repeat(40))).toBeNull();
+    await expect(reviewablePaths(git, repo, EMPTY_TREE, 'f'.repeat(40))).rejects.toThrow(
+      new RegExp(`^listing what changed since ${EMPTY_TREE} failed: fatal: `),
+    );
   });
 });
 
@@ -151,14 +163,14 @@ describe('coverage of a commit by reviews', () => {
     write('b.ts', 'edited after');
     const now = await worktreeTree(git, repo);
     const c = await coverageOf(git, repo, base, now, reviews);
-    expect(c?.rows).toEqual([
+    expect(c.rows).toEqual([
       { path: 'a.ts', state: 'covered' },
       { path: 'b.ts', state: 'edited-after-review' },
     ]);
-    expect(c?.unread).toBe(0);
+    expect(c.unread).toBe(0);
     const lost = reviews.map((r) => ({ ...r, trees: ['f'.repeat(40), 'f'.repeat(40)] as const }));
     const unread = await coverageOf(git, repo, base, now, lost);
-    expect(unread?.unread).toBe(1);
+    expect(unread.unread).toBe(1);
   });
 
   test('a path no review saw is never reviewed', async () => {
@@ -166,7 +178,7 @@ describe('coverage of a commit by reviews', () => {
     write('c.ts', 'c');
     const now = await worktreeTree(git, repo);
     const c = await coverageOf(git, repo, base, now, []);
-    expect(c?.rows).toEqual([{ path: 'c.ts', state: 'never-reviewed' }]);
+    expect(c.rows).toEqual([{ path: 'c.ts', state: 'never-reviewed' }]);
   });
 });
 

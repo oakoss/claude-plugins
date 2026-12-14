@@ -82,7 +82,6 @@ export async function tierAt(
   let paths: string[] | undefined;
   if (reviews !== null) {
     const c = await coverageOf(git, top, from, to, reviews);
-    if (c === null) throw new Error('reading which paths a reviewer saw failed');
     paths = uncoveredOf(c.rows).map((r) => r.path);
   }
   return (

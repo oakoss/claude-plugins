@@ -20,9 +20,7 @@ export async function refreshHint($: $): Promise<void> {
     const tree = await worktreeTree(gitOf($), root.top);
     const base = await reviewBase(gitOf($), root.top);
     const c = await coverageOf(gitOf($), root.top, base, tree, reviewState.reviews);
-    reviewState.hint.unreviewed = c === null ? 0 : uncoveredOf(c.rows).length;
-    // coverageOf answers a git failure with null, read again like a throw.
-    if (c === null) reviewState.hint.stale = true;
+    reviewState.hint.unreviewed = uncoveredOf(c.rows).length;
   } catch {
     reviewState.hint.unreviewed = 0;
     reviewState.hint.stale = true;

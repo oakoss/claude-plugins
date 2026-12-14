@@ -1,7 +1,7 @@
 // Where a git push goes: the refs a dry run says it updates, and each remote's
 // default branch. Facts only; what a push may do with them is decided elsewhere.
 
-import { firstLine, messageOf, type Git } from './git';
+import { firstLine, messageOf, reasonOf, type Git } from './git';
 import { CONFIG_PATH, pushesToDefaultOf } from './repo-config';
 import type { PushSpec } from './shell/git-args';
 
@@ -90,7 +90,7 @@ async function readPushTargets(
   const { config, args, end } = argv;
   const probe = ['--dry-run', ...args.slice(0, end), ...DRY_RUN, ...args.slice(end)];
   const dry = await git(['git', ...config, 'push', ...probe], { cwd: top, env: NO_PROMPT });
-  const failed = dry.exitCode === 0 ? null : firstLine(dry.stderr) || `exit ${dry.exitCode}`;
+  const failed = dry.exitCode === 0 ? null : reasonOf(dry);
   const refs = parseDryRun(dry.stdout);
   const defaults = new Map<string, DefaultBranch>();
   for (const url of new Set(refs.map((r) => r.url))) {

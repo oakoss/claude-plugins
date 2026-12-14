@@ -13,9 +13,8 @@ export async function coverageOf(
   from: string,
   to: string,
   reviews: readonly Review[],
-): Promise<Coverage | null> {
+): Promise<Coverage> {
   const changed = await reviewablePaths(git, root, from, to);
-  if (changed === null) return null;
   return coverageAt(git, root, changed, to, reviews);
 }
 

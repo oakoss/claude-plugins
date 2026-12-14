@@ -54,7 +54,7 @@ import { publishState } from './publish/state';
 import { branchReviewOf, type BranchReview } from './review/branch-review';
 import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
-import { coverageOf } from './review/coverage-git';
+import { coverageOf, type Coverage } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { hintTail, withTail } from './review/hint';
@@ -391,12 +391,18 @@ async function onStatus(
     // A review shows the branch from where it left the default branch, and
     // coverage is read from there, so committed work counts too.
     // A base git cannot read leaves coverage unknown; the rest still holds.
-    let c: Awaited<ReturnType<typeof coverageOf>> = null;
+    let c: Coverage | null = null;
+    let diffError = '';
     try {
       const { base, fallback } = await reviewBaseRead(gitOf($), root.top);
-      c = await coverageOf(gitOf($), root.top, base, tree, reviewState.reviews);
       status.reviewBase = base;
       if (fallback !== null) status.reviewBaseNote = fallback;
+      c = await coverageOf(gitOf($), root.top, base, tree, reviewState.reviews).catch(
+        (error: unknown) => {
+          diffError = ` (${messageOf(error)})`;
+          return null;
+        },
+      );
     } catch (error) {
       status.reviewBase = null;
       status.reviewBaseError = messageOf(error);
@@ -459,7 +465,7 @@ async function onStatus(
         void keep($);
       }
     }
-    if (c === null) status.error = 'could not diff the working tree';
+    if (c === null) status.error = `could not diff the working tree${diffError}`;
   } catch (error) {
     status.error = error instanceof Error ? error.message : String(error);
   }

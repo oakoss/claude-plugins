@@ -160,10 +160,10 @@ export function editsSkipped(why: string): string {
 
 // Runs the command between two snapshots and names what changed. Never
 // rejects for a failed measurement: the command runs, and a failure becomes
-// the note. `diff` returns null when it cannot compare.
+// the note.
 export async function measureEdits<R>(
   snapshot: () => Promise<string>,
-  diff: (before: string, after: string) => Promise<string[] | null>,
+  diff: (before: string, after: string) => Promise<string[]>,
   run: () => Promise<R>,
 ): Promise<{ result: R; note: string | null }> {
   let before: string;
@@ -177,7 +177,6 @@ export async function measureEdits<R>(
     const after = await snapshot();
     if (after === before) return { result, note: null };
     const changed = await diff(before, after);
-    if (changed === null) return { result, note: editsSkipped('git could not compare the trees') };
     return { result, note: changed.length === 0 ? null : editNote(changed) };
   } catch (error) {
     return { result, note: editsSkipped(messageOf(error)) };

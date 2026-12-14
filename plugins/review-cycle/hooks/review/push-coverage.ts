@@ -2,7 +2,15 @@
 // when the branch changed it since it left the default branch, and is covered
 // when a review saw that content or the destination already holds it.
 
-import { basesWith, defaultBases, failure, reviewablePaths, sha, type Git } from '../base/git';
+import {
+  basesWith,
+  defaultBases,
+  failure,
+  messageOf,
+  reviewablePaths,
+  sha,
+  type Git,
+} from '../base/git';
 import { NO_DEFAULT_BRANCH, pushTargets } from '../base/push-targets';
 import { EMPTY_TREE } from '../base/repo-config';
 import { runTimeWords, type PushSpec } from '../base/shell/git-args';
@@ -264,24 +272,20 @@ async function branchPaths(
   tip: string,
   defaultBranch: string | null,
   copies: readonly (string | null)[] | undefined,
-): Promise<{ paths: string[] } | { failed: string }> {
+): Promise<string[]> {
   let paths: string[] | null = null;
   if (defaultBranch !== null) {
-    const found =
+    const bases =
       copies === undefined
         ? await defaultBases(git, root, tip, defaultBranch)
         : await basesWith(git, root, tip, copies);
-    if ('failed' in found) return found;
-    for (const base of new Set(found.bases)) {
+    for (const base of new Set(bases)) {
       const listed = await reviewablePaths(git, root, base, tip);
-      if (listed === null) return { failed: 'git could not list what the branch changes' };
       const both = new Set(listed);
       paths = paths === null ? listed : paths.filter((p) => both.has(p));
     }
   }
-  if (paths !== null) return { paths };
-  const all = await reviewablePaths(git, root, EMPTY_TREE, tip);
-  return all === null ? { failed: 'git could not list what the branch holds' } : { paths: all };
+  return paths ?? reviewablePaths(git, root, EMPTY_TREE, tip);
 }
 
 // Each ref's paths no review saw, and each ref git could not answer for.
@@ -310,16 +314,17 @@ export async function unreviewedPublished(
       f.fixups.push(`${name}: ${folds.length} (${folds[0]})`);
       continue;
     }
-    const listed = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
-    if ('failed' in listed) {
-      f.failed.push(`${name}: ${listed.failed}`);
+    let paths: string[];
+    try {
+      paths = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
+    } catch (error) {
+      f.failed.push(`${name}: ${messageOf(error)}`);
       continue;
     }
-    let { paths } = listed;
     // Skipped when the old tip is not here: that only leaves more to check.
     const old = p.old === null ? null : await commitOf(git, root, p.old);
     if (old !== null) {
-      const moved = await reviewablePaths(git, root, old, tip);
+      const moved = await reviewablePaths(git, root, old, tip).catch(() => null);
       if (moved !== null) {
         const differs = new Set(moved);
         paths = paths.filter((path) => differs.has(path));
