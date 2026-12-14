@@ -7,7 +7,7 @@ import {
   within,
   type $,
 } from '../base/engine';
-import { firstLine, messageOf, type Repo } from '../base/git';
+import { messageOf, reasonOf, type Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
 import { baseState } from '../base/state';
@@ -215,7 +215,7 @@ export function leaseIoOf($: $, root: Repo): LeaseIo {
         env: { GIT_TERMINAL_PROMPT: '0' },
         timeoutMs,
       });
-      return { code: r.exitCode, out: r.stdout, why: firstLine(r.stderr) || `exit ${r.exitCode}` };
+      return { code: r.exitCode, out: r.stdout, why: reasonOf(r) };
     } catch (error) {
       return { code: -1, out: '', why: messageOf(error) };
     }

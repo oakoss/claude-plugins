@@ -313,6 +313,11 @@ describe('where a review shows the branch from', () => {
     expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe('could not diff the working tree');
   });
+  test('a git step that fails without a word is named by its exit code', async ($, on) => {
+    branch(on, { extra: (a) => (a === 'git symbolic-ref -q HEAD' ? { exitCode: 128 } : null) });
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBaseError).toBe('git symbolic-ref failed: exit 128');
+  });
   test('a coverage git cannot diff from a readable base is an error, not clean', async ($, on) => {
     branch(on, {
       extra: (a) =>

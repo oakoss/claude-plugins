@@ -3,6 +3,7 @@
 // review was given, which the gate keeps across a reload.
 
 import { ensureRoot, gitOf, type $ } from '../base/engine';
+import { failure } from '../base/git';
 import { citedOf, ownWorkOf, parseRanges, type OwnWork } from './own-work';
 import { reviewState } from './state';
 
@@ -53,12 +54,8 @@ export async function ownWorkFor(
     ],
     { cwd: root.top },
   );
-  const failed = [listed, r].find((x) => x.exitCode !== 0);
-  if (failed) {
-    return {
-      error: `git could not read the reviewed trees: ${failed.stderr.trim() || `exit ${failed.exitCode}`}`,
-    };
-  }
+  if (listed.exitCode !== 0) return { error: failure('git ls-tree', listed) };
+  if (r.exitCode !== 0) return { error: failure('git diff', r) };
   const top = `${root.top}/`;
   const relative = cited.map((c) => ({
     ...c,

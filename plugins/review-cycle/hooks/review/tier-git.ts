@@ -1,6 +1,6 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
-import { nulList, reviewablePaths, type Git } from '../base/git';
+import { failure, nulList, reasonOf, reviewablePaths, type Git } from '../base/git';
 import { legsFor, type LegPick } from './reviewers';
 import { pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
 
@@ -46,14 +46,9 @@ export async function readTier(
   return { ...v, reason, legs: legsFor(changes, facts) };
 }
 
-const whyOf = (r: { exitCode: number; stderr: string }): string => {
-  const first = r.stderr.split('\n')[0] ?? '';
-  return first === '' ? `exit ${r.exitCode}` : first;
-};
-
 async function run(git: Git, root: string, name: string, argv: string[]): Promise<string> {
   const r = await git(argv, { cwd: root });
-  if (r.exitCode !== 0) throw new Error(`${name} failed: ${whyOf(r)}`);
+  if (r.exitCode !== 0) throw new Error(failure(name, r));
   return r.stdout;
 }
 
@@ -166,10 +161,10 @@ async function generatedOf(
   const argv = ['git', 'check-attr', '-z', '--source', tree, 'linguist-generated', '--'];
   const r = await git([...argv, ...paths], { cwd: root });
   if (r.exitCode === 0) return { ...parseAttrs(r.stdout), unread: null };
-  if (!/unknown option/i.test(r.stderr)) throw new Error(`git check-attr failed: ${whyOf(r)}`);
+  if (!/unknown option/i.test(r.stderr)) throw new Error(failure('git check-attr', r));
   return {
     generated: new Set(),
     kept: new Set(paths),
-    unread: `.gitattributes not read (${whyOf(r)}), so every file counts`,
+    unread: `.gitattributes not read (${reasonOf(r)}), so every file counts`,
   };
 }

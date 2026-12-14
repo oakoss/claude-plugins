@@ -249,7 +249,10 @@ describe("a round's findings from the cycle's own fixes", () => {
     });
   });
 
-  for (const which of ['diff -U0', 'ls-tree']) {
+  for (const [which, step] of [
+    ['diff -U0', 'git diff'],
+    ['ls-tree', 'git ls-tree'],
+  ] as const) {
     test(`${which} failing is named, not counted as none`, async ($, on) => {
       const base = world(on);
       const answer = base.git;
@@ -260,7 +263,7 @@ describe("a round's findings from the cycle's own fixes", () => {
       base.work = { ...ROUND_2 };
       await review($);
       expect(await counted($, since, [{ path: 'a.ts', line: 2 }])).toEqual({
-        error: 'git could not read the reviewed trees: fatal: bad object',
+        error: `${step} failed: fatal: bad object`,
       });
     });
   }

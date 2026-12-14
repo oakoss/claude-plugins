@@ -1,6 +1,6 @@
 // Where a review cycle's fixes landed, from the trees its rounds were given.
 
-import { nulList, type Git } from '../base/git';
+import { failure, nulList, type Git } from '../base/git';
 
 export type Growth = Readonly<{ files: number; added: number; deleted: number }>;
 
@@ -55,11 +55,6 @@ export function churnLines(c: Churn): { churn: string; growth: string } {
   };
 }
 
-const whyOf = (r: { exitCode: number; stderr: string }): string => {
-  const first = r.stderr.split('\n')[0] ?? '';
-  return first === '' ? `exit ${r.exitCode}` : first;
-};
-
 // Reads the fix set of each round from `trees` (each round's spawn tree, in
 // order) to `now`. Throws naming the git step that failed.
 export async function readChurn(
@@ -75,11 +70,11 @@ export async function readChurn(
   for (const [i, from] of trees.entries()) {
     const to = ends[i] ?? now;
     const r = await git(['git', 'diff-tree', '-r', '-z', '--name-only', from, to], { cwd: root });
-    if (r.exitCode !== 0) throw new Error(`git diff-tree failed: ${whyOf(r)}`);
+    if (r.exitCode !== 0) throw new Error(failure('git diff-tree', r));
     sets.push(nulList(r.stdout));
   }
   const s = await git(['git', 'diff', '--shortstat', first, now], { cwd: root });
-  if (s.exitCode !== 0) throw new Error(`git diff --shortstat failed: ${whyOf(s)}`);
+  if (s.exitCode !== 0) throw new Error(failure('git diff --shortstat', s));
   // Two tree ids differ only when their contents do, so shortstat names files.
   const growth = parseShortstat(s.stdout);
   if (growth === null && first !== now) {

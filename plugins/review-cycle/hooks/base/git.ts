@@ -38,7 +38,7 @@ export async function repoAt(git: Git, dir: string | null, cwd?: string): Promis
     if (top && common) return { top, common };
   }
   if (/not a git repository/i.test(r.stderr)) return 'none';
-  throw new Error(`git rev-parse failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  throw new Error(failure('git rev-parse', r));
 }
 
 // The branch checked out, or null on a detached HEAD; a throw when git failed.
@@ -46,7 +46,7 @@ export async function currentBranchOf(git: Git, root: string): Promise<string | 
   const r = await git(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root });
   if (r.exitCode === 0) return r.stdout.trim() || null;
   if (r.exitCode === 1) return null;
-  throw new Error(`git symbolic-ref HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  throw new Error(failure('git symbolic-ref HEAD', r));
 }
 
 // HEAD's commit, or EMPTY_TREE on an unborn branch or when HEAD names a
@@ -58,7 +58,7 @@ export async function headOf(git: Git, root: string): Promise<string> {
     if (head) return head;
   }
   if (r.exitCode === 1 && r.stdout.trim() === '') return EMPTY_TREE;
-  throw new Error(`git rev-parse HEAD failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  throw new Error(failure('git rev-parse HEAD', r));
 }
 
 // The tree `commit` holds, or null when git has no such commit; a throw when git failed.
@@ -67,7 +67,7 @@ export async function treeOf(git: Git, root: string, commit: string): Promise<st
   const r = await git(['git', 'rev-parse', '--verify', '-q', rev], { cwd: root });
   if (r.exitCode === 0) return sha(r.stdout) ?? null;
   if (r.exitCode === 1 && r.stdout.trim() === '') return null;
-  throw new Error(`git rev-parse ${rev} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  throw new Error(failure(`git rev-parse ${rev}`, r));
 }
 
 // The trees git holds among `ids`, and git's warning, if it printed one. One
@@ -85,9 +85,7 @@ export async function heldTrees(
     env: { GIT_NO_LAZY_FETCH: '1' },
     stdin: `${ids.join('\n')}\n`,
   });
-  if (r.exitCode !== 0) {
-    throw new Error(`git cat-file failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
-  }
+  if (r.exitCode !== 0) throw new Error(failure('git cat-file', r));
   const held = new Set<string>();
   for (const line of r.stdout.split('\n')) {
     const [id, type] = line.split(' ');
@@ -96,8 +94,12 @@ export async function heldTrees(
   return { held, warning: firstLine(r.stderr) || null };
 }
 
-export const failure = (step: string, r: Run): string =>
-  `${step} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`;
+// Why a git run failed: its first error line, or its exit code when it printed none.
+export const reasonOf = (r: Pick<Run, 'exitCode' | 'stderr'>): string =>
+  firstLine(r.stderr) || `exit ${r.exitCode}`;
+
+export const failure = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): string =>
+  `${step} failed: ${reasonOf(r)}`;
 
 // The merge base of `tip` with each remote's copy of branch `name`, one per
 // copy that shares its history. A push and a review both read the branch's
@@ -314,9 +316,7 @@ export async function remoteRefs(git: Git, root: string): Promise<Refs> {
     ['git', 'for-each-ref', '--format=%(objectname)%09%(symref)%09%(refname)', 'refs/remotes'],
     { cwd: root },
   );
-  if (r.exitCode !== 0) {
-    throw new Error(`git for-each-ref failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
-  }
+  if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   const refs: Refs = new Map();
   for (const line of r.stdout.split('\n')) {
     const [id, symref, name] = line.split('\t');
@@ -339,9 +339,7 @@ async function reflogSince(
   const r = await git(['git', 'log', '-g', '-n', '50', '--format=%H %gs', ref, '--'], {
     cwd: root,
   });
-  if (r.exitCode !== 0) {
-    throw new Error(`git log -g ${ref} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
-  }
+  if (r.exitCode !== 0) throw new Error(failure(`git log -g ${ref}`, r));
   const entries: { id: string; message: string }[] = [];
   for (const line of r.stdout.split('\n')) {
     const space = line.indexOf(' ');
