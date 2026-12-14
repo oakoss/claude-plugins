@@ -177,6 +177,43 @@ function textTouchesGate(text: string): boolean {
   return WRITES.test(text) && namesSettings(text);
 }
 
+const WORDS = /[\s;&|()`'"<>]+/;
+const mentionsGate = (t: string): boolean =>
+  POINTS_AT.test(t) || CLAUDE_DIR.test(t) || /review-cycle/i.test(t);
+
+// Aliases whose body names claude or the gate's files, or another such alias.
+// Judged over the table, so nothing is expanded.
+function riskyAliases(aliases: ShellAliases): Set<string> {
+  const risky = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, body] of aliases) {
+      if (risky.has(name)) continue;
+      if (
+        /\bclaude\b/.test(body) ||
+        mentionsGate(body) ||
+        body.split(WORDS).some((w) => risky.has(w))
+      ) {
+        risky.add(name);
+        grew = true;
+      }
+    }
+  }
+  return risky;
+}
+
+// For a command the Bash hook failed on: regexes only, so it cannot fail as
+// the settings check did, and any mention counts, since nothing read it.
+export function mayTouchGate(text: string, aliases: ShellAliases = new Map()): boolean {
+  try {
+    if (textTouchesGate(text) || mentionsGate(text)) return true;
+    const risky = riskyAliases(aliases);
+    return text.split(WORDS).some((w) => risky.has(w));
+  } catch {
+    return true;
+  }
+}
+
 // review-cycle's file in the plugins' store under the Claude Code configuration
 // directory: the reviews the gate keeps there admit commits, so only the gate
 // writes them. A path reached through `cd` names the directory and the file apart.
