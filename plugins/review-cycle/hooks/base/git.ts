@@ -228,25 +228,26 @@ export async function reviewablePaths(
 ): Promise<string[]> {
   const step = `listing what changed since ${from}`;
   const base = ['git', 'diff-tree', '-r', '-z', '--no-renames', '--name-only', from, to, '--'];
-  const specs = await pathspecs(git, root, to).catch((error: unknown) => {
-    throw new Error(`${step} failed: ${messageOf(error)}`, { cause: error });
-  });
+  const specs = await named(step, pathspecs(git, root, to));
   const main = await must(step, git([...base, ...specs], { cwd: root }));
   const cfg = await must(step, git([...base, CONFIG_PATH], { cwd: root }));
   return [...new Set([...nulList(main.stdout), ...nulList(cfg.stdout)])];
 }
 
-// Runs one step and names it in any failure: git's own first error line, or
-// the runner's reason when it could not run the step at all (a timeout).
-async function must(name: string, run: Promise<Run>): Promise<Run> {
-  let r: Run;
+// Names a step in its rejection, such as the runner's reason when it could
+// not run the step at all (a timeout).
+async function named<T>(name: string, step: Promise<T>): Promise<T> {
   try {
-    r = await run;
+    return await step;
   } catch (error) {
-    throw new Error(`${name} failed: ${error instanceof Error ? error.message : String(error)}`, {
-      cause: error,
-    });
+    throw new Error(`${name} failed: ${messageOf(error)}`, { cause: error });
   }
+}
+
+// Runs one step and names it in any failure: git's own first error line, or
+// the runner's reason.
+async function must(name: string, run: Promise<Run>): Promise<Run> {
+  const r = await named(name, run);
   if (r.exitCode !== 0)
     throw new Error(`${name} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
   return r;
