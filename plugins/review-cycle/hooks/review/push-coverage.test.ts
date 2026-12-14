@@ -278,7 +278,18 @@ describe('where a review shows the branch from', () => {
     expect(s.uncovered).toBeNull();
     expect(s.changed).toBeNull();
     expect(s.unreadReviews).toBeNull();
-    expect(s.error).toBe('could not diff the working tree');
+    expect(s.error).toBe(
+      'could not diff the working tree (git could not read which paths a reviewer saw)',
+    );
+  });
+  test('a coverage diff the runner gave up on is a diff error, not a base error', async ($, on) => {
+    const w = branch(on);
+    w.reject = (a) => a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `);
+    const s = (await baseOf($)) as unknown as Record<string, unknown>;
+    expect(s.reviewBase).toBe(BASE);
+    expect(s.reviewBaseError).toBeUndefined();
+    expect(s.uncovered).toBeNull();
+    expect(s.error).toMatch(/^could not diff the working tree \(.*timed out.*\)$/);
   });
   test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
     branch(on, { extra: answers({}) });
