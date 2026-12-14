@@ -296,7 +296,9 @@ describe('where a review shows the branch from', () => {
     await review($, { during: () => (broken = false) });
     const s = (await baseOf($)) as unknown as { reviews: number; droppedReviews: string[] };
     expect(s.reviews).toBe(0);
-    expect(s.droppedReviews.some((d) => d.includes('git symbolic-ref: fatal: bad'))).toBe(true);
+    expect(s.droppedReviews.some((d) => d.includes('git symbolic-ref failed: fatal: bad'))).toBe(
+      true,
+    );
   });
   test('a base git cannot read is named, and the rest of the status still answers', async ($, on) => {
     branch(on, {
@@ -304,7 +306,7 @@ describe('where a review shows the branch from', () => {
         a === 'git symbolic-ref -q HEAD' ? { exitCode: 128, stderr: 'fatal: bad' } : null,
     });
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
-    expect(s.reviewBaseError).toBe('git symbolic-ref: fatal: bad');
+    expect(s.reviewBaseError).toBe('git symbolic-ref failed: fatal: bad');
     expect(typeof s.worktreeTree).toBe('string');
     expect(s.uncovered).toBeNull();
     expect(s.changed).toBeNull();
@@ -400,7 +402,7 @@ describe('what a push carries besides content', () => {
     await review($);
     commit(w);
     await asked($, ASK.push);
-    expect(denied(await bash($, 'git push origin fix/x'), 'git log: fatal: bad')).toBe(true);
+    expect(denied(await bash($, 'git push origin fix/x'), 'git log failed: fatal: bad')).toBe(true);
   });
   test(`a push of exactly ${LARGE_PUSH} files has no split note`, async ($, on) => {
     const w = branch(on, { base: {} });
@@ -471,7 +473,7 @@ describe('what a push publishes when the default branch gives no base', () => {
     commit(w);
     await asked($, ASK.push);
     const r = await bash($, 'git push origin fix/x');
-    expect(denied(r, 'git failed (fix/x: git merge-base: fatal: bad object x)')).toBe(true);
+    expect(denied(r, 'git failed (fix/x: git merge-base failed: fatal: bad object x)')).toBe(true);
     expect(denied(r, 'Push again once git answers')).toBe(true);
     expect(denied(r, '/review-cycle:review')).toBe(false);
   });
@@ -505,7 +507,7 @@ describe('what a push publishes when the default branch gives no base', () => {
     await asked($, ASK.push);
     broken = true;
     const r = await bash($, 'git push origin fix/x');
-    expect(denied(r, 'git failed (fix/x: git for-each-ref: fatal: bad ref)')).toBe(true);
+    expect(denied(r, 'git failed (fix/x: git for-each-ref failed: fatal: bad ref)')).toBe(true);
   });
   test('a reviewed tree git cannot compare is a git failure, not unreviewed content', async ($, on) => {
     const w = branch(on);

@@ -97,7 +97,7 @@ export async function heldTrees(
 }
 
 export const failure = (step: string, r: Run): string =>
-  `${step}: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`;
+  `${step} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`;
 
 // The merge base of `tip` with each remote's copy of branch `name`, one per
 // copy that shares its history. A push and a review both read the branch's
@@ -249,8 +249,7 @@ async function named<T>(name: string, step: Promise<T>): Promise<T> {
 // the runner's reason.
 async function must(name: string, run: Promise<Run>): Promise<Run> {
   const r = await named(name, run);
-  if (r.exitCode !== 0)
-    throw new Error(`${name} failed: ${firstLine(r.stderr) || `exit ${r.exitCode}`}`);
+  if (r.exitCode !== 0) throw new Error(failure(name, r));
   return r;
 }
 

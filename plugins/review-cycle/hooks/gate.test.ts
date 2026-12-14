@@ -521,7 +521,7 @@ describe('after the command', () => {
     expect(
       has(
         context,
-        'could not check whether this command published content no reviewer saw (git remote: fatal: broken)',
+        'could not check whether this command published content no reviewer saw (git remote failed: fatal: broken)',
       ),
     ).toBe(true);
   });
