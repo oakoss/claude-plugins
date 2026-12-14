@@ -262,6 +262,16 @@ describe('the review nudge', () => {
     w.fail = () => false;
     expect(await nudges($, w)).toEqual([expect.stringContaining('a.ts')]);
   });
+  test('a coverage git cannot diff from the review base says so', async ($, on) => {
+    const w = fakeWorld(on);
+    await say($, 'fix it');
+    w.work = { 'a.ts': 'two' };
+    await endTurn($);
+    // The review base is HEAD; the turn's own diff starts from its tree.
+    w.fail = (a) => a.includes(`diff-tree -r -z --no-renames --name-only ${w.head} `);
+    await say($, 'thanks');
+    expect(w.contexts).toEqual([expect.stringContaining('could not check whether your last turn')]);
+  });
   test('a turn git still cannot check at the next prompt says so', async ($, on) => {
     const w = fakeWorld(on);
     await say($, 'fix it');
