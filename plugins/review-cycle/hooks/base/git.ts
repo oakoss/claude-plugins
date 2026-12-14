@@ -166,11 +166,11 @@ export async function basesWith(
 // Default branch names to try, most likely first: the HEAD of the remote this
 // branch pushes to, origin's, any other remote's, then main and master.
 async function defaultNames(git: Git, root: string): Promise<string[]> {
-  const branch = await named(
+  const branch = await must(
     'git symbolic-ref',
     git(['git', 'symbolic-ref', '-q', 'HEAD'], { cwd: root }),
+    noneIsAnswer,
   );
-  if (branch.exitCode > 1) throw new Error(failure('git symbolic-ref', branch));
   let pushRemote = '';
   if (branch.exitCode === 0) {
     const r = await must(
@@ -304,11 +304,18 @@ export function namedGit(git: Git): Git {
 
 // Runs one step and names it in any failure: git's own first error line, or
 // the runner's reason.
-export async function must(name: string, run: Promise<Run>): Promise<Run> {
+export async function must(
+  name: string,
+  run: Promise<Run>,
+  ok: (r: Run) => boolean = (r) => r.exitCode === 0,
+): Promise<Run> {
   const r = await named(name, run);
-  if (r.exitCode !== 0) throw new Error(failure(name, r));
+  if (!ok(r)) throw new Error(failure(name, r));
   return r;
 }
+
+// For the reads whose exit 1 means none: only an exit above it failed.
+export const noneIsAnswer = (r: Run): boolean => r.exitCode <= 1;
 
 // A tree built in a scratch copy of the index, so the real index is never
 // touched. `prepare` stages into it; its commands see GIT_INDEX_FILE.

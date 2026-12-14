@@ -1,6 +1,6 @@
 // A diff's review tier, read through a `Git` the hook supplies.
 
-import { failure, nulList, reasonOf, reviewablePaths, type Git } from '../base/git';
+import { failure, must, nulList, reasonOf, reviewablePaths, type Git } from '../base/git';
 import { legsFor, type LegPick } from './reviewers';
 import { pathsOf, tierOf, type Change, type Facts, type Verdict } from './tier';
 
@@ -47,8 +47,7 @@ export async function readTier(
 }
 
 async function run(git: Git, root: string, name: string, argv: string[]): Promise<string> {
-  const r = await git(argv, { cwd: root });
-  if (r.exitCode !== 0) throw new Error(failure(name, r));
+  const r = await must(name, git(argv, { cwd: root }));
   return r.stdout;
 }
 

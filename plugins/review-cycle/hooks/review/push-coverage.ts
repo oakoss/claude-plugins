@@ -5,10 +5,10 @@
 import {
   basesWith,
   defaultBases,
-  failure,
   messageOf,
   must,
   named,
+  noneIsAnswer,
   reviewablePaths,
   sha,
   type Git,
@@ -170,11 +170,11 @@ export async function gitPushUnreviewed(
 // A remote's default branch as this repository last read it: the branch its
 // HEAD names, else main or master, whichever it has a copy of.
 async function localDefault(git: Git, root: string, remote: string): Promise<string | null> {
-  const head = await named(
+  const head = await must(
     'git symbolic-ref',
     git(['git', 'symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`], { cwd: root }),
+    noneIsAnswer,
   );
-  if (head.exitCode > 1) throw new Error(failure('git symbolic-ref', head));
   const headName =
     head.exitCode === 0 ? head.stdout.trim().replace(`refs/remotes/${remote}/`, '') : '';
   for (const name of [headName, 'main', 'master']) {
