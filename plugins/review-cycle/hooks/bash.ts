@@ -1,15 +1,7 @@
 import type { Caught, CatchHandler, MatchedHook } from 'claude-code';
 
 import { SWITCHED_BY_USER, withNote, type BashHook } from './base/edits/hooks';
-import {
-  ensureRoot,
-  gitOf,
-  run,
-  type $,
-  type Input,
-  type NextOf,
-  type Output,
-} from './base/engine';
+import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from './base/engine';
 import {
   messageOf,
   must,
@@ -332,7 +324,7 @@ async function judgeBash(
     if (reading.aliasCalls.length > 0) {
       const configured = await must(
         'git config',
-        run($, ['git', 'config', '--get-regexp', String.raw`^alias\.`]),
+        gitOf($)(['git', 'config', '--get-regexp', String.raw`^alias\.`]),
         noneIsAnswer,
       );
       const sub = committingAlias(configured.stdout, reading.aliasCalls);

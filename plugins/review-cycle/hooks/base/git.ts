@@ -116,9 +116,6 @@ export const reasonOf = (r: Pick<Run, 'exitCode' | 'stderr'>): string =>
 export const stepFailed = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): StepFailed =>
   new StepFailed(step, reasonOf(r));
 
-export const failure = (step: string, r: Pick<Run, 'exitCode' | 'stderr'>): string =>
-  stepFailed(step, r).message;
-
 // A step git ran cleanly whose output the gate cannot read.
 const unreadable = (step: string, stdout: string): string =>
   `${step} printed ${JSON.stringify(firstLine(stdout))}, which the gate cannot read`;
