@@ -137,7 +137,8 @@ describe('the paths a review must cover', () => {
   });
 
   test('a config read the runner gives up on names the listing', async () => {
-    await expect(reviewablePaths(stalled, repo, EMPTY_TREE, 'f'.repeat(40))).rejects.toThrow(
+    const tree = g('rev-parse', `${commit('a.ts', 'a')}^{tree}`);
+    await expect(reviewablePaths(stalled, repo, EMPTY_TREE, tree)).rejects.toThrow(
       `listing what changed since ${EMPTY_TREE} failed: timed out`,
     );
   });

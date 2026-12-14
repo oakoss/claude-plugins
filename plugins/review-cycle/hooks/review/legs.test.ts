@@ -52,6 +52,17 @@ describe('reviews that do not count, and say so', () => {
       true,
     );
   });
+  test('a leg whose reviewed paths git cannot list is dropped, naming why', async ($, on) => {
+    const w = fakeWorld(on);
+    const agentId = await legUnderWay($);
+    w.fail = (a) => a.includes(`diff-tree -r -z --no-renames --name-only ${w.head} `);
+    await finishLeg($, agentId, false);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.reviews).toBe(0);
+    expect(status.droppedReviews).toEqual([
+      expect.stringContaining(`listing what changed since ${w.head} failed: fatal: injected`),
+    ]);
+  });
   test('shell aliases that could not be read are reported once', async ($, on) => {
     fakeWorld(on);
     const first = (await bash($, 'ls')) as { context?: string[] };

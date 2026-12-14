@@ -223,8 +223,8 @@ export async function reviewablePaths(
   root: string,
   from: string,
   to: string,
+  step = `listing what changed since ${from}`,
 ): Promise<string[]> {
-  const step = `listing what changed since ${from}`;
   const base = ['git', 'diff-tree', '-r', '-z', '--no-renames', '--name-only', from, to, '--'];
   const specs = await named(step, pathspecs(git, root, to));
   const main = await must(step, git([...base, ...specs], { cwd: root }));
