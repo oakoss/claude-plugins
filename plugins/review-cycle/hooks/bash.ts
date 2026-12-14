@@ -103,10 +103,10 @@ async function grantRemotes($: $, root: Repo | null): Promise<RemoteUrls> {
   return remotes;
 }
 
-// Why a standing grant could not be judged, for a refusal to name.
-function unreadRemotes(remotes: RemoteUrls | undefined): string | null {
-  const why = [...(remotes ?? [])].flatMap(([, u]) => ('asks' in u ? [u.asks] : []));
-  return why.length === 0 ? null : `A standing grant was not applied: ${why.join('; ')}.`;
+// A refusal, naming why a standing grant could not be judged.
+function withUnread(deny: string, use: Use | null): string {
+  const why = [...(use?.remotes ?? [])].flatMap(([, u]) => ('asks' in u ? [u.asks] : []));
+  return why.length === 0 ? deny : `${deny} A standing grant was not applied: ${why.join('; ')}.`;
 }
 
 // What a GitHub step does, with this repository read only when a standing
@@ -218,9 +218,7 @@ async function judgedGh(
     (grant) => judgeGh(shown, actions, ghConsent(grant), lookups),
     granted,
   );
-  const unread = 'gh' in use ? unreadRemotes(use.remotes) : null;
-  if (!('deny' in gh) || unread === null) return { gh, by, use };
-  return { gh: { ...gh, deny: `${gh.deny} ${unread}` }, by, use };
+  return { gh: 'deny' in gh ? { ...gh, deny: withUnread(gh.deny, use) } : gh, by, use };
 }
 
 // The publish gate's gh reads, with the review gate's checks of gh-stack's pushes.
@@ -429,10 +427,7 @@ async function judgeBash(
     }
     const { verdict, by } = await firstFit(grants, use ?? { git: [] }, judged, granted);
     standing = use === null ? null : { by, use };
-    if ('deny' in verdict) {
-      const unread = use !== null && 'git' in use ? unreadRemotes(use.remotes) : null;
-      return deny(unread === null ? verdict.deny : `${verdict.deny} ${unread}`);
-    }
+    if ('deny' in verdict) return deny(withUnread(verdict.deny, use));
     // Only a push that would run is steered, so its own refusals come first.
     const layer = publish
       ? await stackLayerPushed(gitOf($), root.top, cls.push, leaseIoOf($, root))
