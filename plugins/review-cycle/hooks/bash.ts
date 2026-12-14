@@ -50,7 +50,7 @@ import {
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
 import { firstFit, type RemoteUrls, type StandingGrant, type Use } from './publish/standing';
 import { publishState } from './publish/state';
-import { coverageLookups, recordPushRounds, reviewerCapture } from './review/push-check';
+import { coverageLookups, recordPushRounds, reviewerCapture } from './review/coverage-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
 import { reviewState } from './review/state';
 
