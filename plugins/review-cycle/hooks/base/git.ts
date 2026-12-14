@@ -266,8 +266,40 @@ export async function named<T>(name: string, step: Promise<T>): Promise<T> {
   try {
     return await step;
   } catch (error) {
-    throw new Error(`${name} failed: ${messageOf(error)}`, { cause: error });
+    // A step the runner already named is renamed, not named twice.
+    const reason = error instanceof StepFailed ? error.reason : messageOf(error);
+    throw new StepFailed(name, reason, { cause: error });
   }
+}
+
+export class StepFailed extends Error {
+  constructor(
+    readonly step: string,
+    readonly reason: string,
+    options?: ErrorOptions,
+  ) {
+    super(`${step} failed: ${reason}`, options);
+  }
+}
+
+// git's options that take the next word as their value, before the subcommand.
+const VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+
+// The step a run is, by its command: `git <subcommand>` for git.
+export function stepOf(argv: readonly string[]): string {
+  const [command, ...rest] = argv;
+  if (command !== 'git') return command ?? 'a command';
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i] ?? '';
+    if (VALUED.has(word)) i++;
+    else if (!word.startsWith('-')) return `git ${word}`;
+  }
+  return 'git';
+}
+
+// A Git whose runner rejections name the step they interrupted.
+export function namedGit(git: Git): Git {
+  return (argv, opts) => named(stepOf(argv), git(argv, opts));
 }
 
 // Runs one step and names it in any failure: git's own first error line, or

@@ -1,6 +1,6 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import { firstLine, messageOf, repoAt, type Git, type Repo, type Run } from './git';
+import { firstLine, messageOf, namedGit, repoAt, type Git, type Repo, type Run } from './git';
 import { baseState } from './state';
 import type { Store } from './store';
 
@@ -46,7 +46,7 @@ export async function run(
 }
 
 export function gitOf($: $): Git {
-  return (argv, opts) => run($, argv, opts);
+  return namedGit((argv, opts) => run($, argv, opts));
 }
 
 export async function ensureRoot($: $): Promise<Repo | null> {
