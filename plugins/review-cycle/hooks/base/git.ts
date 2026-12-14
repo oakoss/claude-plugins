@@ -107,11 +107,11 @@ export async function defaultBases(
   root: string,
   tip: string,
   name: string,
-): Promise<{ bases: string[] } | { failed: string }> {
+): Promise<string[]> {
   const r = await git(['git', 'for-each-ref', '--format=%(objectname)', `refs/remotes/*/${name}`], {
     cwd: root,
   });
-  if (r.exitCode !== 0) return { failed: failure('git for-each-ref', r) };
+  if (r.exitCode !== 0) throw new Error(failure('git for-each-ref', r));
   return basesWith(
     git,
     root,
@@ -126,7 +126,7 @@ export async function basesWith(
   root: string,
   tip: string,
   copies: readonly (string | null)[],
-): Promise<{ bases: string[] } | { failed: string }> {
+): Promise<string[]> {
   const bases: string[] = [];
   for (const copy of new Set(copies)) {
     if (copy === null) continue;
@@ -134,10 +134,10 @@ export async function basesWith(
     // Exit 1 with nothing printed: the two share no history.
     if (mb.exitCode === 1 && mb.stdout.trim() === '' && mb.stderr.trim() === '') continue;
     const base = mb.exitCode === 0 ? sha(mb.stdout) : null;
-    if (base === null) return { failed: failure('git merge-base', mb) };
+    if (base === null) throw new Error(failure('git merge-base', mb));
     bases.push(base);
   }
-  return { bases };
+  return bases;
 }
 
 // Default branch names to try, most likely first: the HEAD of the remote this
@@ -186,10 +186,8 @@ export async function reviewBaseRead(
   const head = await headOf(git, root);
   if (head === EMPTY_TREE) return { base: EMPTY_TREE, fallback: null };
   for (const name of await defaultNames(git, root)) {
-    const found = await defaultBases(git, root, head, name);
-    if ('failed' in found) throw new Error(found.failed);
     let newest: { base: string; ahead: number } | null = null;
-    for (const base of new Set(found.bases)) {
+    for (const base of new Set(await defaultBases(git, root, head, name))) {
       const count = await git(['git', 'rev-list', '--count', `${base}..${head}`], { cwd: root });
       const ahead = Number(count.stdout.trim());
       if (count.exitCode !== 0 || !Number.isInteger(ahead)) {

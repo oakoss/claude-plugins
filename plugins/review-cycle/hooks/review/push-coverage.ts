@@ -272,29 +272,20 @@ async function branchPaths(
   tip: string,
   defaultBranch: string | null,
   copies: readonly (string | null)[] | undefined,
-): Promise<{ paths: string[] } | { failed: string }> {
+): Promise<string[]> {
   let paths: string[] | null = null;
   if (defaultBranch !== null) {
-    const found =
+    const bases =
       copies === undefined
         ? await defaultBases(git, root, tip, defaultBranch)
         : await basesWith(git, root, tip, copies);
-    if ('failed' in found) return found;
-    try {
-      for (const base of new Set(found.bases)) {
-        const listed = await reviewablePaths(git, root, base, tip);
-        const both = new Set(listed);
-        paths = paths === null ? listed : paths.filter((p) => both.has(p));
-      }
-    } catch (error) {
-      return { failed: messageOf(error) };
+    for (const base of new Set(bases)) {
+      const listed = await reviewablePaths(git, root, base, tip);
+      const both = new Set(listed);
+      paths = paths === null ? listed : paths.filter((p) => both.has(p));
     }
   }
-  if (paths !== null) return { paths };
-  return reviewablePaths(git, root, EMPTY_TREE, tip).then(
-    (all) => ({ paths: all }),
-    (error: unknown) => ({ failed: messageOf(error) }),
-  );
+  return paths ?? reviewablePaths(git, root, EMPTY_TREE, tip);
 }
 
 // Each ref's paths no review saw, and each ref git could not answer for.
@@ -323,12 +314,13 @@ export async function unreviewedPublished(
       f.fixups.push(`${name}: ${folds.length} (${folds[0]})`);
       continue;
     }
-    const listed = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
-    if ('failed' in listed) {
-      f.failed.push(`${name}: ${listed.failed}`);
+    let paths: string[];
+    try {
+      paths = await branchPaths(git, root, tip, p.defaultBranch, p.copies);
+    } catch (error) {
+      f.failed.push(`${name}: ${messageOf(error)}`);
       continue;
     }
-    let { paths } = listed;
     // Skipped when the old tip is not here: that only leaves more to check.
     const old = p.old === null ? null : await commitOf(git, root, p.old);
     if (old !== null) {
