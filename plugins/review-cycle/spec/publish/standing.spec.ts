@@ -388,9 +388,10 @@ describe('firstFit', () => {
   });
 
   test('refused by every grant and the setting, it reports what the newest lacks', async () => {
-    const { judge } = judgeOf([], false);
+    const { asked, judge } = judgeOf([], false);
     const r = await firstFit([older, newer, newest], use, judge, setting);
     expect(r).toEqual({ verdict: { deny: 'newest lacks' }, by: null });
+    expect(asked).toEqual(['newest', 'newer', 'older', 'setting']);
   });
 
   test('a grant that does not fit is never asked', async () => {
