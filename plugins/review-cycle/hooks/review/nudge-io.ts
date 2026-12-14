@@ -52,7 +52,6 @@ async function unreviewedSince(
   tree: string,
 ): Promise<Coverage | null> {
   const paths = await reviewablePaths(gitOf($), top, since, tree);
-  if (paths === null) throw new Error('git could not list what changed');
   const c = await coverageOf(
     gitOf($),
     top,

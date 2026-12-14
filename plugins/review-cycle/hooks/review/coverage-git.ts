@@ -15,7 +15,6 @@ export async function coverageOf(
   reviews: readonly Review[],
 ): Promise<Coverage> {
   const changed = await reviewablePaths(git, root, from, to);
-  if (changed === null) throw new Error(`git could not list what changed since ${from}`);
   return coverageAt(git, root, changed, to, reviews);
 }
 

@@ -17,7 +17,6 @@ export async function readTier(
   paths?: readonly string[],
 ): Promise<TierRead | null> {
   const scope = paths ?? (await reviewablePaths(git, root, from, to));
-  if (scope === null) throw new Error('listing the changed paths failed');
   if (scope.length === 0) return null;
   const changes = await changesOf(git, root, from, to, scope);
   if (changes.length === 0) {

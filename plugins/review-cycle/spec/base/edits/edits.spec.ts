@@ -135,7 +135,7 @@ function snaps(...trees: (string | Error)[]) {
 const run = () => Promise.resolve('ran');
 const boom = () => Promise.reject(new Error('boom'));
 const rejects = () => Promise.reject(new Error('timed out'));
-function diffOf(paths: string[] | null) {
+function diffOf(paths: string[]) {
   return () => Promise.resolve(paths);
 }
 
@@ -171,10 +171,6 @@ describe('measureEdits', () => {
   test('says so when the second snapshot fails', async () => {
     const m = await measureEdits(snaps('a', new Error('timed out')), diffOf([]), run);
     expect(m).toEqual({ result: 'ran', note: editsSkipped('timed out') });
-  });
-  test('says so when the trees cannot be compared', async () => {
-    const m = await measureEdits(snaps('a', 'b'), diffOf(null), run);
-    expect(m.note).toBe(editsSkipped('git could not compare the trees'));
   });
   test('says so when the comparison rejects', async () => {
     const m = await measureEdits(snaps('a', 'b'), rejects, run);

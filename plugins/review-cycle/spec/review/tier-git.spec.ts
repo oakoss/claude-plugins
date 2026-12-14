@@ -205,7 +205,7 @@ describe('tierAt', () => {
       [/--no-renames --name-only/, { exitCode: 128, stderr: 'fatal: bad tree\n' }],
     ]);
     await expect(tierAt(git, '/r', 'origin/main', [])).rejects.toThrow(
-      `git could not list what changed since ${'b'.repeat(40)}`,
+      `listing what changed since ${'b'.repeat(40)} failed: fatal: bad tree`,
     );
   });
 });

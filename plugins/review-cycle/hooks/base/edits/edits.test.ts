@@ -189,7 +189,7 @@ describe('a Bash command that changes files', () => {
   test('says so when git cannot compare the trees', async ($, on) => {
     fakeWorld(on, { shell: edits, fail: (a) => a.startsWith('git diff-tree') });
     const r = await bash($, "sed -i '' 's/one/two/' a.ts");
-    expect(has(contextOf(r), 'git could not compare the trees')).toBe(true);
+    expect(has(contextOf(r), 'failed: fatal: injected')).toBe(true);
   });
   test('outside a repository it runs unmeasured, and the gate keeps its notes', async ($, on) => {
     const w = fakeWorld(on, {

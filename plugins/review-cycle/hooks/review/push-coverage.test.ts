@@ -85,6 +85,21 @@ describe('a push publishes only what a reviewer saw', () => {
     );
     expect(denied(r, 'Run `/review-cycle:review` on the branch')).toBe(true);
   });
+  test("a push whose changes git cannot list refuses, naming git's error", async ($, on) => {
+    let broken = false;
+    const w = branch(on, {
+      extra: (a) =>
+        broken && a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : null,
+    });
+    await review($);
+    commit(w);
+    await asked($, ASK.push);
+    broken = true;
+    const r = await bash($, 'git push origin fix/x');
+    expect(denied(r, `fix/x: listing what changed since ${BASE} failed: fatal: bad`)).toBe(true);
+  });
   test('reviewed content pushes', async ($, on) => {
     const w = branch(on);
     await review($);
@@ -280,7 +295,7 @@ describe('where a review shows the branch from', () => {
     expect(s.changed).toBeNull();
     expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe(
-      `could not diff the working tree (git could not list what changed since ${BASE})`,
+      `could not diff the working tree (listing what changed since ${BASE} failed: fatal: bad)`,
     );
   });
   test('a coverage diff the runner gave up on is a diff error, not a base error', async ($, on) => {

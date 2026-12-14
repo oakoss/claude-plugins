@@ -159,7 +159,6 @@ export async function onTurnComplete(
     const tree = await worktreeTree(gitOf($), root.top);
     const base = leg.spawnBase ?? (await reviewBase(gitOf($), root.top));
     const reviewedPaths = await reviewablePaths(gitOf($), root.top, base, tree);
-    if (reviewedPaths === null) throw new Error('the paths it reviewed could not be listed');
     const review = {
       type: leg.type,
       trees: [leg.spawnTree, tree] as const,

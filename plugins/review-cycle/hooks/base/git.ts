@@ -225,11 +225,11 @@ export async function reviewablePaths(
   root: string,
   from: string,
   to: string,
-): Promise<string[] | null> {
+): Promise<string[]> {
+  const step = `listing what changed since ${from}`;
   const base = ['git', 'diff-tree', '-r', '-z', '--no-renames', '--name-only', from, to, '--'];
-  const main = await git([...base, ...(await pathspecs(git, root, to))], { cwd: root });
-  const cfg = await git([...base, CONFIG_PATH], { cwd: root });
-  if (main.exitCode !== 0 || cfg.exitCode !== 0) return null;
+  const main = await must(step, git([...base, ...(await pathspecs(git, root, to))], { cwd: root }));
+  const cfg = await must(step, git([...base, CONFIG_PATH], { cwd: root }));
   return [...new Set([...nulList(main.stdout), ...nulList(cfg.stdout)])];
 }
 

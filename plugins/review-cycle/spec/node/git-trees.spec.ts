@@ -130,12 +130,14 @@ describe('the paths a review must cover', () => {
     write(CONFIG_PATH, JSON.stringify({ ignore: ['gen/**'] }));
     expect(await reviewablePaths(git, repo, base, ignoring)).toEqual([CONFIG_PATH]);
     const paths = await reviewablePaths(git, repo, base, plain);
-    expect(paths?.toSorted()).toEqual([CONFIG_PATH, 'gen/out.js'].toSorted());
+    expect(paths.toSorted()).toEqual([CONFIG_PATH, 'gen/out.js'].toSorted());
   });
 
-  test('a tree git cannot read gives no answer', async () => {
+  test("a tree git cannot read throws, naming the base and git's error", async () => {
     commit('a.ts', 'a');
-    expect(await reviewablePaths(git, repo, EMPTY_TREE, 'f'.repeat(40))).toBeNull();
+    await expect(reviewablePaths(git, repo, EMPTY_TREE, 'f'.repeat(40))).rejects.toThrow(
+      new RegExp(`^listing what changed since ${EMPTY_TREE} failed: fatal: `),
+    );
   });
 });
 
