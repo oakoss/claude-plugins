@@ -5,6 +5,7 @@
 import type { Lookup } from '../base/engine';
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
+import type { CoverageVerdict } from '../base/refusal';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep } from './consent';
 import { asks, isCore, type Ladder, type Step } from './ladder';
@@ -41,9 +42,6 @@ export function parsePullRequest(out: string, what: string): PullRequest | { ask
   return { cross: cross === 'true', repo, branch };
 }
 
-// What the review gate says of a push: refuse it, or let it run with a note.
-export type Coverage = { deny: string } | { note: string | null };
-
 // The review gate's checks of gh-stack's pushes, which the root supplies.
 export type CoverageLookups = Pick<
   GhLookups,
@@ -75,14 +73,14 @@ export type GhLookups = {
   ) => Promise<{ ok: true } | { asks: string; remedy?: string }>;
   // Why gh-stack's push of the current stack to `remote` may not run for
   // content no reviewer saw, or a note for one that may.
-  stackUnreviewed: (remote: string | null) => Promise<Coverage>;
+  stackUnreviewed: (remote: string | null) => Promise<CoverageVerdict>;
   // The same for the branches `gh stack link` pushes, measured from
   // `defaultBranch`, or from nothing when it could not be read.
   branchesUnreviewed: (
     remote: string | null,
     branches: readonly string[],
     defaultBranch: string | null,
-  ) => Promise<Coverage>;
+  ) => Promise<CoverageVerdict>;
   // The Review gate is on: a write no review could cover is refused.
   reviewOn: boolean;
 };

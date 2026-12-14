@@ -54,7 +54,7 @@ import { publishState } from './publish/state';
 import { branchReviewOf, type BranchReview } from './review/branch-review';
 import { churnLines, readChurn } from './review/churn';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
-import { coverageOf, type Coverage } from './review/coverage-git';
+import { coverageOf, type CoverageRows } from './review/coverage-git';
 import { cyclesIn, readCycles, rollupOf } from './review/cycles';
 import { onEditContained, onNotebookEdit, onWriteContained } from './review/edit-containment';
 import { hintTail, withTail } from './review/hint';
@@ -391,7 +391,7 @@ async function onStatus(
     // A review shows the branch from where it left the default branch, and
     // coverage is read from there, so committed work counts too.
     // A base git cannot read leaves coverage unknown; the rest still holds.
-    let c: Coverage | null = null;
+    let c: CoverageRows | null = null;
     let diffError = '';
     try {
       const { base, fallback } = await reviewBaseRead(gitOf($), root.top);
