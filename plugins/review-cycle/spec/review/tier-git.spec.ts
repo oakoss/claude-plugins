@@ -203,8 +203,6 @@ describe('tierAt', () => {
       [/^mktemp/, { stdout: '/tmp/index\n' }],
       [/merge-base/, { stdout: `${'b'.repeat(40)}\n` }],
       [/--no-renames --name-only/, { exitCode: 128, stderr: 'fatal: bad tree\n' }],
-      [/--numstat/, { stdout: z('3\t0\tsmall.ts') }],
-      NO_ATTRS,
     ]);
     await expect(tierAt(git, '/r', 'origin/main', [])).rejects.toThrow(
       'reading which paths a reviewer saw failed',

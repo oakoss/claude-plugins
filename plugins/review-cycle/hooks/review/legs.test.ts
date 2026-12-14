@@ -270,7 +270,9 @@ describe('the review nudge', () => {
     // The review base is HEAD; the turn's own diff starts from its tree.
     w.fail = (a) => a.includes(`diff-tree -r -z --no-renames --name-only ${w.head} `);
     await say($, 'thanks');
-    expect(w.contexts).toEqual([expect.stringContaining('could not check whether your last turn')]);
+    expect(w.contexts).toEqual([
+      expect.stringContaining('compare the tree with the reviewed ones'),
+    ]);
   });
   test('a turn git still cannot check at the next prompt says so', async ($, on) => {
     const w = fakeWorld(on);

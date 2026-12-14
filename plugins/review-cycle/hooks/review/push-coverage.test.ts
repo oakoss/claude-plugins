@@ -262,6 +262,8 @@ describe('where a review shows the branch from', () => {
     expect(s.reviewBaseError).toBe('git symbolic-ref: fatal: bad');
     expect(typeof s.worktreeTree).toBe('string');
     expect(s.uncovered).toBeNull();
+    expect(s.changed).toBeNull();
+    expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe('could not diff the working tree');
   });
   test('a coverage git cannot diff from a readable base is an error, not clean', async ($, on) => {
@@ -274,6 +276,8 @@ describe('where a review shows the branch from', () => {
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
     expect(s.reviewBase).toBe(BASE);
     expect(s.uncovered).toBeNull();
+    expect(s.changed).toBeNull();
+    expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe('could not diff the working tree');
   });
   test('with no copy of a default branch, everything shows, and the status says why', async ($, on) => {
