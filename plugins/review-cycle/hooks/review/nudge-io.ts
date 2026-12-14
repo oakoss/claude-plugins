@@ -60,7 +60,6 @@ async function unreviewedSince(
     tree,
     reviewState.reviews,
   );
-  if (c === null) throw new Error('git could not compare the tree with the reviewed ones');
   const touched = new Set(paths);
   const rows = c.rows.filter((row) => touched.has(row.path));
   return uncoveredOf(rows).length === 0 ? null : { ...c, rows };

@@ -205,7 +205,7 @@ describe('tierAt', () => {
       [/--no-renames --name-only/, { exitCode: 128, stderr: 'fatal: bad tree\n' }],
     ]);
     await expect(tierAt(git, '/r', 'origin/main', [])).rejects.toThrow(
-      'reading which paths a reviewer saw failed',
+      'git could not read which paths a reviewer saw',
     );
   });
 });

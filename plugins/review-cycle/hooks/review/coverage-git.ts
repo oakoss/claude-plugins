@@ -5,6 +5,12 @@ import { coverage, type Review, type Row } from './witness';
 
 export type Coverage = { rows: Row[]; unread: number };
 
+export class CoverageUnread extends Error {
+  constructor() {
+    super('git could not read which paths a reviewer saw');
+  }
+}
+
 // Coverage of the paths `to` changes against `from`. `unread` counts reviewed
 // trees git could not compare, which then cover nothing.
 export async function coverageOf(
@@ -13,9 +19,9 @@ export async function coverageOf(
   from: string,
   to: string,
   reviews: readonly Review[],
-): Promise<Coverage | null> {
+): Promise<Coverage> {
   const changed = await reviewablePaths(git, root, from, to);
-  if (changed === null) return null;
+  if (changed === null) throw new CoverageUnread();
   return coverageAt(git, root, changed, to, reviews);
 }
 
