@@ -271,7 +271,7 @@ describe('the review nudge', () => {
     w.fail = (a) => a.includes(`diff-tree -r -z --no-renames --name-only ${w.head} `);
     await say($, 'thanks');
     expect(w.contexts).toEqual([
-      expect.stringContaining('git could not read which paths a reviewer saw'),
+      expect.stringContaining(`git could not list what changed since ${w.head}`),
     ]);
   });
   test('a turn git still cannot check at the next prompt says so', async ($, on) => {

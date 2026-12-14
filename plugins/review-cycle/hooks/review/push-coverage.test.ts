@@ -279,7 +279,7 @@ describe('where a review shows the branch from', () => {
     expect(s.changed).toBeNull();
     expect(s.unreadReviews).toBeNull();
     expect(s.error).toBe(
-      'could not diff the working tree (git could not read which paths a reviewer saw)',
+      `could not diff the working tree (git could not list what changed since ${BASE})`,
     );
   });
   test('a coverage diff the runner gave up on is a diff error, not a base error', async ($, on) => {
