@@ -275,6 +275,7 @@ describe('where a review shows the branch from', () => {
     });
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
     expect(s.reviewBase).toBe(BASE);
+    expect(s.reviewBaseError).toBeUndefined();
     expect(s.uncovered).toBeNull();
     expect(s.changed).toBeNull();
     expect(s.unreadReviews).toBeNull();
@@ -296,6 +297,19 @@ describe('where a review shows the branch from', () => {
     const s = await baseOf($);
     expect(s.reviewBase).toBe(EMPTY_TREE);
     expect(s.reviewBaseNote).toContain('git remote set-head origin --auto');
+  });
+  test('a base read with a note keeps it when the diff from it fails', async ($, on) => {
+    branch(on, {
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${EMPTY_TREE} `)
+          ? { exitCode: 128, stderr: 'fatal: bad' }
+          : answers({})(a),
+    });
+    const s = await baseOf($);
+    expect(s.reviewBaseNote).toContain('git remote set-head origin --auto');
+    expect((s as unknown as Record<string, unknown>).error).toMatch(
+      /^could not diff the working tree \(/,
+    );
   });
 });
 
