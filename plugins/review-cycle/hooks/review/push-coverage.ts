@@ -264,7 +264,8 @@ export type Published = Readonly<{
 }>;
 
 async function commitOf(git: Git, root: string, rev: string): Promise<string | null> {
-  const r = await git(['git', 'rev-parse', '--verify', '-q', `${rev}^{commit}`], { cwd: root });
+  const argv = ['git', 'rev-parse', '--verify', '-q', `${rev}^{commit}`];
+  const r = await named(`git rev-parse ${rev}`, git(argv, { cwd: root }));
   return r.exitCode === 0 ? sha(r.stdout) : null;
 }
 
@@ -304,14 +305,15 @@ export async function unreviewedPublished(
   const f: Findings = { unseen: [], failed: [], fixups: [], published: 0 };
   for (const p of pushes) {
     const name = p.to.replace(/^refs\/(heads|tags)\//, '');
-    const tip = await commitOf(git, root, p.from);
-    if (tip === null) {
-      f.failed.push(`${name}: git could not resolve \`${p.from}\``);
-      continue;
-    }
-    // Commits no remote holds yet are the ones this push sends.
+    let tip: string | null;
     let subjects: string;
     try {
+      tip = await commitOf(git, root, p.from);
+      if (tip === null) {
+        f.failed.push(`${name}: git could not resolve \`${p.from}\``);
+        continue;
+      }
+      // Commits no remote holds yet are the ones this push sends.
       const argv = ['git', 'log', '--format=%s', tip, '--not', '--remotes'];
       const log = await must('git log', git(argv, { cwd: root }));
       subjects = log.stdout;
@@ -332,7 +334,7 @@ export async function unreviewedPublished(
       continue;
     }
     // Skipped when the old tip is not here: that only leaves more to check.
-    const old = p.old === null ? null : await commitOf(git, root, p.old);
+    const old = p.old === null ? null : await commitOf(git, root, p.old).catch(() => null);
     if (old !== null) {
       const moved = await reviewablePaths(git, root, old, tip).catch(() => null);
       if (moved !== null) {

@@ -398,7 +398,7 @@ export async function pushedRefs(
     if (push) moved.push({ name: ref.slice('refs/remotes/'.length), id: push.id });
   }
   if (moved.length === 0) return [];
-  const r = await git(['git', 'remote'], { cwd: root });
+  const r = await named('git remote', git(['git', 'remote'], { cwd: root }));
   const remotes = r.exitCode === 0 ? r.stdout.split('\n').filter(Boolean) : [];
   return moved.map((p) => ({ ...p, branch: branchOfTracking(p.name, remotes) }));
 }

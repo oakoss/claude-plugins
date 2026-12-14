@@ -83,6 +83,34 @@ describe('a git step the runner gives up on is named', () => {
       'git log -g refs/remotes/o/x',
     ],
     [
+      "pushedRefs' remotes",
+      () =>
+        pushedRefs(
+          gitOf([[/log -g/, { stdout: `${SHA} update by push\n` }]], /^git remote$/),
+          '/r',
+          new Map(),
+          new Map([['refs/remotes/o/x', SHA]]),
+        ),
+      'git remote',
+    ],
+    [
+      "pushedUnreviewed's copy of the default branch",
+      () =>
+        pushedUnreviewed(
+          gitOf(
+            [
+              [/^git remote$/, { stdout: 'o\n' }],
+              [/symbolic-ref/, { stdout: 'refs/remotes/o/main\n' }],
+            ],
+            /refs\/remotes\/o\/main\^\{commit\}/,
+          ),
+          '/r',
+          [{ name: 'o/x', id: SHA, old: null }],
+          [],
+        ),
+      'git rev-parse refs/remotes/o/main',
+    ],
+    [
       "pushedUnreviewed's remotes",
       () => pushedUnreviewed(gitOf([], /^git remote$/), '/r', [], []),
       'git remote',
@@ -132,6 +160,16 @@ describe('a git step the runner gives up on is named', () => {
       [],
     );
     expect(f.failed).toEqual(['x: git log failed: timed out']);
+  });
+
+  test('a push whose tip the runner gives up on resolving is refused, naming it', async () => {
+    const f = await unreviewedPublished(
+      gitOf([], /\^\{commit\}/),
+      '/r',
+      [{ from: 'HEAD', to: 'refs/heads/x', old: null, defaultBranch: null }],
+      [],
+    );
+    expect(f.failed).toEqual(['x: git rev-parse HEAD failed: timed out']);
   });
 });
 
