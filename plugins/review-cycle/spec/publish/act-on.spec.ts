@@ -8,10 +8,11 @@ import {
   quoteRefusal,
   refsFor,
   stopWordIn,
+  targetsFor,
   type Branches,
 } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import { inputOf, offerOf, type Offer } from '../../hooks/publish/offers';
+import { inputOf, offerOf, phraseOffer, type Offer } from '../../hooks/publish/offers';
 
 const offer = (input: object): Offer => {
   const c = offerOf(input);
@@ -82,6 +83,10 @@ const STEPS: [object, Partial<Grant>][] = [
   [{ step: 'pr' }, { pr: true }],
   [{ step: 'stack-push' }, { push: 'lease' }],
   [{ step: 'stack-submit' }, { push: 'lease', pr: true }],
+  [
+    { step: 'stack-submit', branches: ['three', 'four'] },
+    { push: 'lease', pr: true },
+  ],
 ];
 
 describe('grantFor', () => {
@@ -94,6 +99,36 @@ describe('inputOf, which refusals hand the agent for act_on', () => {
   test.each(STEPS.map(([input]) => [input]))('%o is read back as the same step', (input) => {
     const o = offer(input);
     expect(offerOf(inputOf(o))).toEqual({ offer: o });
+  });
+});
+
+describe('a stack submit naming its new layers', () => {
+  const layers = { step: 'stack-submit', branches: ['three', 'four'] };
+  test('names them as its targets, and none for a push to check', () => {
+    expect(targetsFor(offer(layers))).toEqual(['three', 'four']);
+    expect(refsFor(offer(layers))).toEqual([]);
+  });
+  test('says which pull requests it opens', () => {
+    expect(phraseOffer(offer(layers))).toBe(
+      'force-push the stack with a lease and open pull requests for `three` and `four`',
+    );
+  });
+  test.each([
+    [{ step: 'stack-submit', branches: ['three', 'three'] }, 'distinct'],
+    [{ step: 'stack-submit', branches: ['-x'] }, 'distinct branch names'],
+    [{ step: 'pr', branches: ['three'] }, 'branches is for stack-submit'],
+  ])('%o is refused', (input, error) => {
+    expect(offerOf(input)).toEqual({ error: expect.stringContaining(error) });
+  });
+  test('a yes grants it only when the question it answers names every layer', () => {
+    expect(refusal(layers, 'yes', 'yes', 'Ship `three` and `four` too?')).toBeNull();
+    expect(refusal(layers, 'yes', 'yes', 'Ship `three` too?')).toContain('four');
+    expect(refusal(layers, 'yes', 'yes', 'Ship those too?')).toContain('three');
+  });
+  test('a layer is named only by its exact name, case included', () => {
+    const api = { step: 'stack-submit', branches: ['feat/api'] };
+    expect(refusal(api, 'yes', 'yes', 'Ship `feat/API` too?')).toContain('feat/api');
+    expect(refusal(api, 'yes', 'yes', 'Ship `feat/api` too?')).toBeNull();
   });
 });
 

@@ -168,6 +168,47 @@ describe("a GitHub write fits a grant only in its remote's repository", () => {
   });
 });
 
+const create = (head?: string): GhAction =>
+  head === undefined ? { kind: 'pr' } : { kind: 'pr', head };
+const stack = (step: 'push' | 'sync' | 'submit' | 'link'): GhAction => ({
+  kind: 'stack',
+  step,
+  where: { remote: null },
+});
+
+describe('a stack submit grant naming its new layers', () => {
+  const layered = standing({ step: 'stack-submit', branches: ['three', 'four'] });
+  test.each([
+    ['a named layer', create('three'), true, 'kept'],
+    ['the other named layer', create('four'), true, 'kept'],
+    ['a layer it did not name', create('five'), false, 'kept'],
+    ['a pull request naming no head', create(), false, 'kept'],
+    ['the submit', stack('submit'), true, 'spent'],
+  ] as const)('%s: fits %s, and the grant is %s after it', (_, action, fit, after) => {
+    expect(fits(layered, { gh: [action] })).toBe(fit);
+    const left = spent(layered, { gh: [action] });
+    expect(isSpent(left.grant)).toBe(after === 'spent');
+    if (after === 'kept') expect(left).toEqual(layered);
+  });
+  test('the stack push fits once, and leaves the submit covered', () => {
+    const pushed = spent(layered, { gh: [stack('push')] });
+    expect(fits(layered, { gh: [stack('push')] })).toBe(true);
+    expect(pushed).toEqual({ ...layered, pushed: true });
+    expect(fits(pushed, { gh: [stack('push')] })).toBe(false);
+    expect(fits(pushed, { gh: [stack('submit')] })).toBe(true);
+  });
+  test('neither gh stack link nor sync fits it', () => {
+    expect(fits(layered, { gh: [stack('link')] })).toBe(false);
+    expect(fits(layered, { gh: [stack('sync')] })).toBe(false);
+  });
+  test('without layers, a stack submit grant fits any pull request and spends on it', () => {
+    const plain = standing({ step: 'stack-submit' });
+    expect(fits(plain, { gh: [create()] })).toBe(true);
+    expect(spent(plain, { gh: [create()] }).grant.pr).toBe(false);
+    expect(spent(plain, { gh: [stack('push')] }).grant.push).toBe('none');
+  });
+});
+
 describe('fits', () => {
   test('a push only to the refs it names', () => {
     const s = standing({ step: 'push', branch: 'fix/x' });
@@ -418,6 +459,12 @@ describe('releases', () => {
   test('not a grant of another step, or of other targets', () => {
     expect(releases(standing({ step: 'approve', pulls: ['446'] }), held)).toBe(false);
     expect(releases(standing({ step: 'merge', pulls: ['447'] }), held)).toBe(false);
+  });
+  test("not a ship's grant releasing a stack submit that covers any pull request", () => {
+    const broad = { ...standing({ step: 'stack-submit' }), held: true };
+    const ship = standing({ step: 'stack-submit', branches: ['three', 'four'] });
+    expect(releases(ship, broad)).toBe(false);
+    expect(releases(standing({ step: 'stack-submit' }), broad)).toBe(true);
   });
 });
 

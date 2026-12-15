@@ -106,6 +106,8 @@ export type KeptStanding = Readonly<{
   held: boolean;
   // Its top-level comment posted: it covers replies on review threads alone.
   commented?: true;
+  // A ship's stack push ran: it covers the rest of the ship alone.
+  pushed?: true;
   // The remote a push, delete or tag grant's question named.
   remote?: string;
 }>;

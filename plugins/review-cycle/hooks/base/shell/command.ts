@@ -1259,6 +1259,23 @@ function flagSet(words: Word[], long: string, short: string | null, valueLetters
   });
 }
 
+// The branch one literal `--head` or `-H` of `gh pr create` names in this
+// repository; null for none, several, a word built at run time, `owner:branch`
+// or `--repo`, so a grant that names its head never fits a guess.
+const REPO_FLAG = /^(-R|--repo)(=|$)|^-R./;
+
+function headOf(rest: Word[], before: Word[]): string | null {
+  if ([...before, ...rest].some((w) => w.dynamic || REPO_FLAG.test(w.text))) return null;
+  const heads = rest.flatMap(({ text: t }, i) => {
+    if (t === '--head' || t === '-H') return [rest[i + 1]?.text ?? ''];
+    if (t.startsWith('--head=')) return [t.slice('--head='.length)];
+    if (/^-H./.test(t)) return [t.slice(2).replace(/^=/, '')];
+    return [];
+  });
+  const [head, ...more] = heads;
+  return head !== undefined && more.length === 0 && /^(?!-)[\w./-]+$/.test(head) ? head : null;
+}
+
 // Whether a word built at run time may be a flag or a selector rather than
 // the value of an option that takes one (`-b "$BODY"`, `--subject="$S"`,
 // `-b"$BODY"`). Unquoted, a value may split into words that are flags.
@@ -1640,7 +1657,12 @@ function ghAt(
     remedy: WRITE_ARGS,
   } as const;
   if (group === 'pr') {
-    if (verb === 'create' || verb === 'new' || verb === 'revert') return { kind: 'pr' };
+    if (verb === 'revert') return { kind: 'pr' };
+    if (verb === 'create' || verb === 'new') {
+      const fixed = context === 'fixed' && seen.repo === null && !fed;
+      const head = fixed ? headOf(rest, before) : null;
+      return head === null ? { kind: 'pr' } : { kind: 'pr', head };
+    }
     if (verb === 'merge') {
       if (fed || builtArgs(rest, new Set([...MERGE_VALUE, '-R', '--repo']))) return unreadArgs;
       const hidden = hiddenTarget(rest);
