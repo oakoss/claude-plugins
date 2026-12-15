@@ -94,6 +94,12 @@ export async function registerActOn($: $): Promise<void> {
             type: 'string',
             description: 'For push, force-push, force-push-bare, delete and push-pr.',
           },
+          branches: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              "For stack-submit: the new layers whose pull requests you open with gh pr create --head <layer> before gh stack submit links them, as the user's question named them. The grant covers those pull requests and the stack's push until the submit runs.",
+          },
           remote: { type: 'string', description: 'For a push or delete; origin when left out.' },
           version: {
             type: 'string',

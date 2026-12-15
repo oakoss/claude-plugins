@@ -1681,6 +1681,33 @@ describe('push arguments', () => {
   });
 });
 
+describe('the head a pull request names', () => {
+  test.each([
+    ['gh pr create --base two --head three --title t --body-file b', 'three'],
+    ['gh pr create --head=feat/three', 'feat/three'],
+    ['gh pr create -H three', 'three'],
+    ['gh pr create -Hthree', 'three'],
+    ['gh pr new --head three', 'three'],
+  ])('%s names %s', (command, head) => {
+    expect(ghActions(command)).toEqual([{ kind: 'pr', head }]);
+  });
+  test.each([
+    'gh pr create --fill',
+    'gh pr create --head owner:three',
+    'gh pr create --head "$H"',
+    'gh pr create --head three --head four',
+    'gh pr create --head three -R o/r',
+    'gh pr -R o/r create --head three',
+    'gh -R o/r pr create --head three',
+    'gh pr create --head -x',
+    'gh pr revert 4 --head three',
+    'cd ../other && gh pr create --head three',
+    'echo -R o/r | xargs gh pr create --head three',
+  ])('%s names none', (command) => {
+    expect(ghActions(command)).toEqual([{ kind: 'pr' }]);
+  });
+});
+
 describe('opening a pull request', () => {
   test.each([
     'gh pr create --fill',

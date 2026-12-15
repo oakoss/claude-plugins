@@ -41,7 +41,8 @@ export type PushRef =
 export type Unlookable = { cannot: Exclude<GhContext, 'fixed'> | 'unnamed'; selector?: string };
 
 export type GhAction =
-  | { kind: 'pr' }
+  // `head`: the literal `--head` branch of a `gh pr create` in this repository.
+  | { kind: 'pr'; head?: string }
   // `auto` waits for what GitHub requires to merge: `gh pr merge --auto`.
   | { kind: 'merge'; admin: boolean; auto: boolean; lookup: readonly string[] | Unlookable }
   // `lookup`, on an approve or a comment: the pull request it names, as a

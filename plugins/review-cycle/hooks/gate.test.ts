@@ -329,6 +329,21 @@ describe('a stack push after a cd', () => {
   }
 });
 
+const createFor = (head: string) =>
+  `gh pr create --base two --head ${head} --title t --body-file b`;
+
+// One yes to ship `three` and `four`, as act_on grants it.
+async function shipLayers($: any): Promise<void> {
+  await endTurn($, 'answer', 'Ship `three` and `four` too?');
+  await say($, 'yes');
+  await $.tool.call({
+    tool: 'mcp__review-cycle__act_on',
+    step: 'stack-submit',
+    branches: ['three', 'four'],
+    quote: 'yes',
+  });
+}
+
 // A second remote, `upstream`, in another repository, whose dry run deletes `old`.
 const toUpstream = (a: string) => {
   if (a === 'git remote get-url --push --all upstream') return { stdout: '/upstream.git\n' };
@@ -2557,6 +2572,43 @@ describe('the stop-before setting', () => {
     w.bashFails = false;
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(false);
     expect(ran(await bash($, 'gh stack push'))).toBe(false);
+  });
+  test("one yes to ship a stack's new layers runs its push, their pull requests and the submit", async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await endTurn(
+      $,
+      'answer',
+      'This also opens pull requests for `three` and `four`.\nShip `three` and `four` too?',
+    );
+    await say($, 'yes');
+    const granted = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'stack-submit',
+      branches: ['three', 'four'],
+      quote: 'yes',
+    });
+    expect((granted as { result?: string }).result).toContain('granted by');
+    expect(ran(await bash($, 'gh stack push'))).toBe(true);
+    expect(ran(await bash($, createFor('three')))).toBe(true);
+    expect(ran(await bash($, createFor('four')))).toBe(true);
+    expect(denied(await bash($, createFor('five')), 'has not asked for a pull request')).toBe(true);
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+    expect(denied(await bash($, createFor('three')), 'has not asked for a pull request')).toBe(
+      true,
+    );
+  });
+  test("a ship's grant pushes the stack once, and still runs its submit", async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await shipLayers($);
+    expect(ran(await bash($, 'gh stack push'))).toBe(true);
+    expect(ran(await bash($, 'gh stack push'))).toBe(false);
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+  });
+  test("gh stack link does not fit a ship's grant", async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await shipLayers($);
+    expect(ran(await bash($, 'gh stack link three four'))).toBe(false);
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
   test('a stack push grant still has gh stack submit ask for its pull requests', async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });

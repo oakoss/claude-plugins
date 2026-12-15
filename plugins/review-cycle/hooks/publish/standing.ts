@@ -11,7 +11,8 @@ import { OFFER_STEPS, type OfferStep } from './offers';
 // `record`: its entry's name in the consent record; `message`: the message
 // count it was granted at; `held`: a stop word since, until a grant covering
 // it releases it; `commented`: its top-level comment posted, so it covers
-// replies on review threads alone.
+// replies on review threads alone; `pushed`: a ship's stack push ran, so it
+// covers the rest of the ship alone.
 export type StandingGrant = Readonly<{
   id: string;
   record: string;
@@ -24,6 +25,7 @@ export type StandingGrant = Readonly<{
   message: number;
   held: boolean;
   commented?: true;
+  pushed?: true;
   // The remote a push, delete or tag grant's question named.
   remote?: string;
 }>;
@@ -128,10 +130,15 @@ const onTarget = (
   return pull !== null && s.targets.some((t) => pullKey(t, here) === pull);
 };
 
+// A stack submit that names its new layers: ship pushes the stack, opens each
+// layer's pull request, then submits, all on the one grant, spent by the submit.
+const layered = (s: StandingGrant): boolean => s.step === 'stack-submit' && s.targets.length > 0;
+
 function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
   const g = s.grant;
   switch (a.kind) {
     case 'pr': {
+      if (layered(s)) return a.head !== undefined && s.targets.includes(a.head);
       return g.pr;
     }
     // Merging the version pull request is a release, so a release grant is judged for it.
@@ -158,8 +165,10 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     case 'unreviewed': {
       return pushFits(s, a.ref, where);
     }
-    // `gh stack link` opens pull requests too, so a grant of one is judged for it.
+    // `gh stack link` opens pull requests too, so a grant of one is judged for
+    // it; a ship's grant covers its one push and its submit alone.
     case 'stack': {
+      if (layered(s)) return a.step === 'submit' || (a.step === 'push' && s.pushed !== true);
       return STACK_PUSHES.has(s.step) || (a.step === 'link' && g.pr);
     }
     case 'unread': {
@@ -310,7 +319,7 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
     const g = left.grant;
     switch (a.kind) {
       case 'pr': {
-        left = { ...left, grant: without(g, { pr: false }) };
+        if (!layered(s)) left = { ...left, grant: without(g, { pr: false }) };
         break;
       }
       case 'merge': {
@@ -339,6 +348,10 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
         break;
       }
       case 'stack': {
+        if (layered(s) && a.step === 'push') {
+          left = { ...left, pushed: true };
+          break;
+        }
         left = {
           ...left,
           grant: without(g, { ...NO_PUSH, ...(a.step === 'push' ? {} : { pr: false }) }),
@@ -368,9 +381,11 @@ export const isSpent = (g: Grant): boolean =>
   });
 
 // Whether a new grant releases a held one: the same step, naming every
-// target the held one names.
+// target the held one names; a ship's grant releases only another ship's.
 export const releases = (fresh: StandingGrant, held: StandingGrant): boolean =>
-  fresh.step === held.step && held.targets.every((t) => fresh.targets.includes(t));
+  fresh.step === held.step &&
+  layered(fresh) === layered(held) &&
+  held.targets.every((t) => fresh.targets.includes(t));
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -389,6 +404,7 @@ export function isStandingGrant(x: unknown): x is StandingGrant {
     Number.isFinite(x.message) &&
     typeof x.held === 'boolean' &&
     (x.commented === undefined || x.commented === true) &&
+    (x.pushed === undefined || x.pushed === true) &&
     (x.remote === undefined || typeof x.remote === 'string')
   );
 }

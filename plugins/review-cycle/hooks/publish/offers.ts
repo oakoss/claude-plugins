@@ -37,7 +37,10 @@ const refs = (pulls: readonly string[]): string => listed(pulls.map((p) => ref(p
 
 type Pushed = { branch: string; remote?: string };
 export type Offer =
-  | { step: 'pr' | 'stack-push' | 'stack-submit' }
+  | { step: 'pr' | 'stack-push' }
+  // `branches`: the new layers whose pull requests ship opens itself, before
+  // `gh stack submit` links them; a grant naming them covers those alone.
+  | { step: 'stack-submit'; branches?: readonly [string, ...string[]] }
   | { step: 'merge'; pulls: readonly [string, ...string[]]; method?: Method }
   | { step: 'merge-release' | 'approve' | 'comment'; pull: string }
   | { step: 'release'; pull: string; versions?: never }
@@ -97,7 +100,11 @@ export function phraseOffer(o: Offer): string {
       return 'force-push the stack with a lease';
     }
     case 'stack-submit': {
-      return 'force-push the stack with a lease and open its pull requests';
+      const which =
+        o.branches === undefined
+          ? 'its pull requests'
+          : `pull requests for ${listed(o.branches.map((b) => `\`${b}\``))}`;
+      return `force-push the stack with a lease and open ${which}`;
     }
   }
 }
@@ -133,9 +140,11 @@ export function inputOf(o: Offer): Record<string, unknown> {
       return { step: o.step, branch: o.branch, ...(o.remote && { remote: o.remote }) };
     }
     case 'pr':
-    case 'stack-push':
-    case 'stack-submit': {
+    case 'stack-push': {
       return { step: o.step };
+    }
+    case 'stack-submit': {
+      return o.branches === undefined ? { step: o.step } : { step: o.step, branches: o.branches };
     }
   }
 }
@@ -166,7 +175,7 @@ type Checked = { offer: Offer } | { error: string };
 // A caller may not have the tool's schema loaded, so a refusal is where it
 // learns the keys: each one for a missing or misplaced pull request names
 // `pulls` and its shape.
-const KEYS = ['step', 'pulls', 'branch', 'remote', 'method', 'version', 'versions'];
+const KEYS = ['step', 'pulls', 'branch', 'branches', 'remote', 'method', 'version', 'versions'];
 const PULLS = 'pass pulls, a list such as ["316"] or ["owner/name#53"]';
 // What a caller guesses for `pulls`. Not every unknown key: the engine sends
 // its own beside the caller's.
@@ -213,6 +222,17 @@ export function offerOf(input: unknown): Checked {
   const branch = o.branch;
   if (branch !== undefined && (typeof branch !== 'string' || !BRANCH.test(branch))) {
     return { error: 'branch must be a branch name' };
+  }
+  const branches: unknown = o.branches ?? [];
+  if (
+    !Array.isArray(branches) ||
+    !branches.every((b): b is string => typeof b === 'string' && BRANCH.test(b)) ||
+    new Set(branches).size !== branches.length
+  ) {
+    return { error: 'branches must be a list of distinct branch names' };
+  }
+  if (branches.length > 0 && step !== 'stack-submit') {
+    return { error: 'branches is for stack-submit: the new layers whose pull requests it opens' };
   }
   const remote = o.remote ?? 'origin';
   if (typeof remote !== 'string' || !REMOTE.test(remote)) {
@@ -281,9 +301,14 @@ export function offerOf(input: unknown): Checked {
       return typeof branch === 'string' ? { offer: { step: s, branch, remote } } : noBranch;
     }
     case 'pr':
-    case 'stack-push':
-    case 'stack-submit': {
+    case 'stack-push': {
       return { offer: { step: s } };
+    }
+    case 'stack-submit': {
+      const [first, ...more] = branches;
+      return first === undefined
+        ? { offer: { step: s } }
+        : { offer: { step: s, branches: [first, ...more] } };
     }
   }
 }

@@ -257,10 +257,10 @@ function otherMentions(t: Target, quote: string, question: string, here: string 
   return [...mentioned].map((r) => (r === HERE ? `#${t.number}` : `${r}#${t.number}`)).toSorted();
 }
 
-const name = (s: string): Target => ({
+const name = (s: string, flags = 'i'): Target => ({
   text: s,
   key: s,
-  pattern: new RegExp(String.raw`(?<![\w./@-])${escaped(s)}(?![\w/@-]|\.\w)`, 'i'),
+  pattern: new RegExp(String.raw`(?<![\w./@-])${escaped(s)}(?![\w/@-]|\.\w)`, flags),
 });
 
 // What the step names that the user must have named too.
@@ -291,9 +291,12 @@ function targetsOf(o: Offer): Target[] {
     case 'delete': {
       return [name(o.branch)];
     }
-    case 'pr':
-    case 'stack-push':
     case 'stack-submit': {
+      // A layer's grant fits its literal --head, so it is named as git spells it.
+      return (o.branches ?? []).map((b) => name(b, ''));
+    }
+    case 'pr':
+    case 'stack-push': {
       return [];
     }
   }
