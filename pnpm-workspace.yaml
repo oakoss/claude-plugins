@@ -17,6 +17,12 @@ minimumReleaseAge: 1440
 # markdownlint-cli2 bumps its own pin, or it will hold smol-toml back.
 overrides:
   smol-toml: '1.9.1'
+  # Security floors from `pnpm audit --fix`, each past its parent's range:
+  # katex for micromark-extension-math, minimatch for @stryker-mutator/core, qs
+  # for typed-rest-client. Remove one once its parent's own range reaches it.
+  katex@>=0.11.0 <0.18.2: ^0.18.2
+  minimatch@>=7.0.0 <11.0.8: ^11.0.8
+  qs@>=2.2.5 <6.16.1: ^6.16.1
 
 # Our own scope, exempted deliberately and permanently. The gate buys time for
 # someone to notice a bad third-party publish; for packages we publish we have
