@@ -251,16 +251,27 @@ function askedIn(t: Target, question: string, here: string | null): boolean {
   return mentionsOf(question, t.number, here).has(HERE);
 }
 
+// A layer is named as git spells it (targetsOf), so another case misses it.
+function otherCase(missed: readonly Target[], text: string, who: string): string {
+  const cased = missed
+    .filter((t) => t.number === undefined && !t.pattern.ignoreCase)
+    .filter((t) => new RegExp(t.pattern, 'i').test(text))
+    .map((t) => t.text);
+  return cased.length === 0
+    ? ''
+    : `, and ${who} spells ${cased.join(', ')} in another case, while a layer is named exactly as git spells it`;
+}
+
 function otherMentions(t: Target, quote: string, question: string, here: string | null) {
   const mentioned = mentionedFor(t, quote, question, here);
   if (mentioned === null || mentioned.size < 2 || !mentioned.has(identityOf(t, here))) return [];
   return [...mentioned].map((r) => (r === HERE ? `#${t.number}` : `${r}#${t.number}`)).toSorted();
 }
 
-const name = (s: string, flags = 'i'): Target => ({
+const name = (s: string, exact = false): Target => ({
   text: s,
   key: s,
-  pattern: new RegExp(String.raw`(?<![\w./@-])${escaped(s)}(?![\w/@-]|\.\w)`, flags),
+  pattern: new RegExp(String.raw`(?<![\w./@-])${escaped(s)}(?![\w/@-]|\.\w)`, exact ? '' : 'i'),
 });
 
 // What the step names that the user must have named too.
@@ -293,7 +304,7 @@ function targetsOf(o: Offer): Target[] {
     }
     case 'stack-submit': {
       // A layer's grant fits its literal --head, so it is named as git spells it.
-      return (o.branches ?? []).map((b) => name(b, ''));
+      return (o.branches ?? []).map((b) => name(b, true));
     }
     case 'pr':
     case 'stack-push': {
@@ -481,13 +492,14 @@ export function actOnRefusal(
         alone.length > 0
           ? `, and this session's repository could not be read to tell whether ${alone.map((t) => `${t.number} alone means ${t.text}`).join(', or ')}; for a pull request of this repository, pass the number alone`
           : '';
-      return `the quote does not name ${missing.join(', ')}${unread}; act on what it names, quoting the words that name each`;
+      return `the quote does not name ${missing.join(', ')}${unread}${otherCase(missed, q, 'it')}; act on what it names, quoting the words that name each`;
     }
     return null;
   }
   if (targets.length > 0 && !targets.every((t) => askedIn(t, question, here))) {
     if (!IMPLICIT.has(o.step) || !('branch' in o)) {
-      return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one${ending}`;
+      const unasked = targets.filter((t) => !askedIn(t, question, here));
+      return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}${otherCase(unasked, question, 'the question')}; ask the user which one${ending}`;
     }
     const { current, defaults } = branches;
     if (current === null || current !== o.branch || defaults.includes(current)) {

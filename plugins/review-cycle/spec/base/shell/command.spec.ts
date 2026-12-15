@@ -1703,6 +1703,9 @@ describe('the head a pull request names', () => {
     'gh pr revert 4 --head three',
     'cd ../other && gh pr create --head three',
     'echo -R o/r | xargs gh pr create --head three',
+    'env -C ../other gh pr create --head three',
+    'GH_REPO=o/r gh pr create --head three',
+    'git status && gh pr create --head three',
   ])('%s names none', (command) => {
     expect(ghActions(command)).toEqual([{ kind: 'pr' }]);
   });

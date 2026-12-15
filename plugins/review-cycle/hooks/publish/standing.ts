@@ -134,6 +134,15 @@ const onTarget = (
 // layer's pull request, then submits, all on the one grant, spent by the submit.
 const layered = (s: StandingGrant): boolean => s.step === 'stack-submit' && s.targets.length > 0;
 
+export const shipHasPushed = (grants: readonly StandingGrant[]): boolean =>
+  grants.some((s) => layered(s) && s.pushed === true && !s.held);
+
+// The layers the standing ships' grants cover, or null for none.
+export function shipLayers(grants: readonly StandingGrant[]): readonly string[] | null {
+  const layers = grants.filter((s) => layered(s) && !s.held).flatMap((s) => s.targets);
+  return layers.length > 0 ? layers : null;
+}
+
 function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
   const g = s.grant;
   switch (a.kind) {

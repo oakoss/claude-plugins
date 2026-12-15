@@ -48,7 +48,14 @@ import {
   SUBAGENT,
 } from './publish/lookups';
 import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge';
-import { firstFit, type RemoteUrls, type StandingGrant, type Use } from './publish/standing';
+import {
+  firstFit,
+  shipHasPushed,
+  shipLayers,
+  type RemoteUrls,
+  type StandingGrant,
+  type Use,
+} from './publish/standing';
 import { publishState } from './publish/state';
 import { coverageLookups, recordPushRounds, reviewerCapture } from './review/coverage-check';
 import { gitPushUnreviewed, pushedUnreviewed } from './review/push-coverage';
@@ -212,10 +219,12 @@ async function judgedGh(
       await lookups.mergeTarget(lookup as readonly string[]);
     }
   }
+  const layers = shipLayers(publishState.grants) ?? undefined;
+  const shipPushed = shipHasPushed(publishState.grants);
   const { verdict: gh, by } = await firstFit(
     publishState.grants,
     use,
-    (grant) => judgeGh(shown, actions, ghConsent(grant), lookups),
+    (grant) => judgeGh(shown, actions, { ...ghConsent(grant), layers, shipPushed }, lookups),
     granted,
   );
   return { gh: 'deny' in gh ? { ...gh, deny: withUnread(gh.deny, use) } : gh, by, use };
