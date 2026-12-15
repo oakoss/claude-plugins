@@ -31,3 +31,13 @@ overrides:
 # @oakoss and install here with no delay.
 minimumReleaseAgeExclude:
   - '@oakoss/*'
+
+permissions:
+  '@oakoss/oakum':
+    skills: true
+  '@tanstack/oracles':
+    skills: true
+
+skills:
+  dirs:
+    - .claude/skills

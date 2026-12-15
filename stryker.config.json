@@ -5,5 +5,6 @@
   "vitest": { "configFile": "vitest.mutation.config.ts", "related": false },
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "progress", "html", "json"],
-  "tempDirName": ".stryker-tmp"
+  "tempDirName": ".stryker-tmp",
+  "ignorePatterns": [".claude/skills"]
 }
