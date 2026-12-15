@@ -1,6 +1,8 @@
 // The steps act_on grants, the inputs it takes for each, and how a refusal
 // tells the agent to ask the user and grant the step from their answer.
 
+import type { PrAction } from '../base/github';
+
 export const OFFER_STEPS = [
   'merge',
   'release',
@@ -35,9 +37,18 @@ const listed = (named: readonly string[]): string =>
   named.length === 1 ? (named[0] ?? '') : `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`;
 const refs = (pulls: readonly string[]): string => listed(pulls.map((p) => ref(p)));
 
+const PR_DOES: Record<PrAction | 'open', string> = {
+  open: 'open a pull request',
+  ready: 'mark the pull request ready for review',
+  revert: 'open a pull request that reverts a merged one',
+};
+export type PrDoes = readonly [keyof typeof PR_DOES, ...(keyof typeof PR_DOES)[]];
+
 type Pushed = { branch: string; remote?: string };
 export type Offer =
-  | { step: 'pr' | 'stack-push' }
+  | { step: 'stack-push' }
+  // `does`: the actions the question names; act_on's input stays the pr step.
+  | { step: 'pr'; does?: PrDoes }
   // `branches`: the new layers whose pull requests ship opens itself, before
   // `gh stack submit` links them; a grant naming them covers those alone.
   | { step: 'stack-submit'; branches?: readonly [string, ...string[]] }
@@ -94,7 +105,7 @@ export function phraseOffer(o: Offer): string {
       return `delete \`${o.branch}\` from \`${remote}\``;
     }
     case 'pr': {
-      return 'open a pull request';
+      return listed((o.does ?? ['open']).map((d) => PR_DOES[d]));
     }
     case 'stack-push': {
       return 'force-push the stack with a lease';

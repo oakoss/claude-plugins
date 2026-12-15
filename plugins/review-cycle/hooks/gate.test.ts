@@ -2621,10 +2621,10 @@ describe('the stop-before setting', () => {
     const beside = await bash($, `git status && ${createFor('three')}`);
     expect(denied(beside, 'If it opens the pull request of `three`, `four`')).toBe(true);
     expect(denied(beside, 'as its own command')).toBe(true);
-    // Not every pull request action is a layer's: the usual ask stays.
     const ready = await bash($, 'gh pr ready 5');
-    expect(denied(ready, 'Otherwise, the user has not asked for a pull request')).toBe(true);
+    expect(denied(ready, 'whether to mark the pull request ready for review')).toBe(true);
     expect(denied(ready, '"step":"pr"')).toBe(true);
+    expect(denied(ready, 'If it opens the pull request of')).toBe(false);
     expect(ran(await bash($, createFor('three')))).toBe(true);
   });
   test("gh stack link does not fit a ship's grant", async ($, on) => {

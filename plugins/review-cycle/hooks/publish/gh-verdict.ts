@@ -9,7 +9,7 @@ import type { CoverageLookups } from '../base/refusal';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep } from './consent';
 import { asks, isCore, type Ladder, type Step } from './ladder';
-import { askUser, type Offer } from './offers';
+import { askUser, type Offer, type PrDoes } from './offers';
 import {
   askingReason,
   coveredRefusal,
@@ -116,12 +116,22 @@ export function notAsked(step: Step | 'comment', ladder: InForce): string {
     : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
 }
 
-function prRefusal(shown: string, ladder: InForce): string {
-  return `${notAsked('pr', ladder)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
+function prRefusal(shown: string, ladder: InForce, does?: PrDoes): string {
+  const offer: Offer = does === undefined ? { step: 'pr' } : { step: 'pr', does };
+  const to = does === undefined ? 'open one' : 'run it';
+  return `${notAsked('pr', ladder)}, so nothing ran. To ${to}, ${askFor(offer, shown)}`;
 }
 
-// The pr action may be no layer's at all (`gh pr ready`, an MCP tool), so the
-// layer rule is a condition and the usual ask stays.
+// One pr grant covers every pr action in a command, so the question names each.
+function prDoes(actions: readonly GhAction[]): PrDoes | undefined {
+  const [first = 'open', ...rest] = new Set(
+    actions.flatMap((a): PrDoes[number][] => (a.kind === 'pr' ? [a.does ?? 'open'] : [])),
+  );
+  return first === 'open' && rest.length === 0 ? undefined : [first, ...rest];
+}
+
+// An unnamed pr action may be no layer's at all (an MCP tool, an API call),
+// so the layer rule is a condition and the usual ask stays.
 function layerRefusal(shown: string, layers: readonly string[], ladder: InForce): string {
   const named = layers.map((l) => `\`${l}\``).join(', ');
   return `no grant fits this pull request as written. If it opens the pull request of ${named}, which the user's yes to ship covers, run it as \`gh pr create --head <layer>\`, the bare layer name, as its own command in this repository, with nothing before it, not even a \`cd\`, and no word built at run time. Otherwise, ${prRefusal(shown, ladder)}`;
@@ -522,10 +532,11 @@ export async function judgeGh(
     switch (action.kind) {
       case 'pr': {
         if (!may.pr) {
-          if (action.head === undefined && consent.layers !== undefined) {
+          const does = prDoes(actions);
+          if (action.head === undefined && does === undefined && consent.layers !== undefined) {
             return { deny: layerRefusal(shown, consent.layers, ladder) };
           }
-          return { deny: prRefusal(shown, ladder) };
+          return { deny: prRefusal(shown, ladder, does) };
         }
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;

@@ -347,6 +347,15 @@ describe('gh api graphql', () => {
   ])('%s', (query, expected) => {
     expect(q(query)).toEqual(expected);
   });
+  test.each([
+    ['markPullRequestReadyForReview', { kind: 'pr', does: 'ready' }],
+    ['revertPullRequest', { kind: 'pr', does: 'revert' }],
+    ['createPullRequest', { kind: 'pr' }],
+  ])('%s says what it does to the pull request', (mutation, action) => {
+    expect(one(`gh api graphql -f query='mutation { ${mutation}(input:{}) { x } }'`)).toEqual(
+      action,
+    );
+  });
   test('a GitHub Enterprise GraphQL URL is read as GraphQL', () => {
     const merge = 'mutation { mergePullRequest(input:{}) { x } }';
     expect(kinds(`gh api https://ghe.example.com/api/graphql -f query='${merge}'`)).toEqual([
@@ -556,9 +565,9 @@ describe('GitHub MCP tools', () => {
       { kind: 'push', ref: { head: ['7', '--repo', 'o/r'] } },
     ],
     ['mcp__github__list_pull_requests', {}, null],
-    ['mcp__github__update_pull_request', { draft: false }, { kind: 'pr' }],
+    ['mcp__github__update_pull_request', { draft: false }, { kind: 'pr', does: 'ready' }],
     ['mcp__github__update_pull_request', { draft: true }, null],
-    ['mcp__github__update_pull_request', { draft: 'false' }, { kind: 'pr' }],
+    ['mcp__github__update_pull_request', { draft: 'false' }, { kind: 'pr', does: 'ready' }],
     ['mcp__github__update_pull_request', { title: 'x' }, null],
   ])('%s %j', (tool, input, expected) => {
     expect(mcpAction(tool, input)).toEqual(withRef(expected));
