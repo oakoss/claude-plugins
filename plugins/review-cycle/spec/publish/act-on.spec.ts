@@ -291,12 +291,13 @@ describe('actOnRefusal refuses', () => {
       },
     );
 
-    test.each(['ready', 'revert'])(
-      'a yes to the question for a pr that does %s grants pr',
+    test.each([[['ready']], [['revert']], [['ready', 'open']]] as const)(
+      'a yes to the question for a pr that does %j grants pr',
       (does) => {
-        const o: Offer = { step: 'pr', does: does as 'ready' | 'revert' };
-        expect(actOnRefusal(o, 'yes', said('yes', questionFor(o)), ON_FIX)).toBeNull();
-        expect(inputOf(o)).toEqual({ step: 'pr' });
+        const asked: Offer = { step: 'pr', does };
+        const input = inputOf(asked);
+        expect(input).toEqual({ step: 'pr' });
+        expect(refusal(input, 'yes', 'yes', questionFor(asked))).toBeNull();
       },
     );
 

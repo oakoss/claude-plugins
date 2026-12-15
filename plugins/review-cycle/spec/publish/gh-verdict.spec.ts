@@ -98,6 +98,7 @@ const pull = (n: number, mergeState: string, repo = 'o/r', state = 'OPEN') => ({
 });
 const push = (ref: Extract<GhAction, { kind: 'push' }>['ref']): GhAction => ({ kind: 'push', ref });
 const merge = (auto: boolean): GhAction => ({ kind: 'merge', admin: false, auto, lookup: ['1'] });
+const READY: GhAction = { kind: 'pr', does: 'ready' };
 const there = (n: number, repo: string): GhAction => ({
   kind: 'merge',
   admin: false,
@@ -146,6 +147,26 @@ describe('GitHub writes on the ladder', () => {
       expect(deny).not.toContain('--head <layer>');
     }
   });
+
+  test.each([
+    [[READY, { kind: 'pr' }], 'mark the pull request ready for review and open a pull request'],
+    [[{ kind: 'pr' }, READY], 'open a pull request and mark the pull request ready for review'],
+    [[READY, READY], 'mark the pull request ready for review'],
+  ] satisfies [GhAction[], string][])(
+    'a refusal of %j names every pull request action one grant runs',
+    async (actions, what) => {
+      for (const layers of [undefined, ['three']]) {
+        const r = await judgeGh(
+          'the call',
+          actions,
+          { grant: grant(), ...(layers && { layers }) },
+          world('open PR').lookups,
+        );
+        expect('deny' in r ? r.deny : '').toContain(`whether to ${what}, and end`);
+      }
+      expect(await judge(actions, world('open PR'), grant({ pr: true }))).toEqual({ ran: [] });
+    },
+  );
 
   test('an unread write is refused with its remedy, or the default one', async () => {
     const own = await judge(

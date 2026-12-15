@@ -3,13 +3,13 @@
 // comes through `GhLookups`, which lookups.ts builds.
 
 import type { Lookup } from '../base/engine';
-import type { GhAction, PrAction, PushRef, Unlookable } from '../base/github';
+import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import type { CoverageLookups } from '../base/refusal';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
 import { covers, type Grant, type NamedStep } from './consent';
 import { asks, isCore, type Ladder, type Step } from './ladder';
-import { askUser, type Offer } from './offers';
+import { askUser, type Offer, type PrDoes } from './offers';
 import {
   askingReason,
   coveredRefusal,
@@ -116,10 +116,18 @@ export function notAsked(step: Step | 'comment', ladder: InForce): string {
     : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
 }
 
-function prRefusal(shown: string, ladder: InForce, does?: PrAction): string {
+function prRefusal(shown: string, ladder: InForce, does?: PrDoes): string {
   const offer: Offer = does === undefined ? { step: 'pr' } : { step: 'pr', does };
   const to = does === undefined ? 'open one' : 'run it';
   return `${notAsked('pr', ladder)}, so nothing ran. To ${to}, ${askFor(offer, shown)}`;
+}
+
+// One pr grant covers every pr action in a command, so the question names each.
+function prDoes(actions: readonly GhAction[]): PrDoes | undefined {
+  const [first = 'open', ...rest] = new Set(
+    actions.flatMap((a): PrDoes[number][] => (a.kind === 'pr' ? [a.does ?? 'open'] : [])),
+  );
+  return first === 'open' && rest.length === 0 ? undefined : [first, ...rest];
 }
 
 // An unnamed pr action may be no layer's at all (an MCP tool, an API call),
@@ -524,14 +532,11 @@ export async function judgeGh(
     switch (action.kind) {
       case 'pr': {
         if (!may.pr) {
-          if (
-            action.head === undefined &&
-            action.does === undefined &&
-            consent.layers !== undefined
-          ) {
+          const does = prDoes(actions);
+          if (action.head === undefined && does === undefined && consent.layers !== undefined) {
             return { deny: layerRefusal(shown, consent.layers, ladder) };
           }
-          return { deny: prRefusal(shown, ladder, action.does) };
+          return { deny: prRefusal(shown, ladder, does) };
         }
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
