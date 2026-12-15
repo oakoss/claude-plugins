@@ -347,6 +347,15 @@ describe('gh api graphql', () => {
   ])('%s', (query, expected) => {
     expect(q(query)).toEqual(expected);
   });
+  test.each([
+    ['markPullRequestReadyForReview', { kind: 'pr', does: 'ready' }],
+    ['revertPullRequest', { kind: 'pr', does: 'revert' }],
+    ['createPullRequest', { kind: 'pr' }],
+  ])('%s says what it does to the pull request', (mutation, action) => {
+    expect(one(`gh api graphql -f query='mutation { ${mutation}(input:{}) { x } }'`)).toEqual(
+      action,
+    );
+  });
   test('a GitHub Enterprise GraphQL URL is read as GraphQL', () => {
     const merge = 'mutation { mergePullRequest(input:{}) { x } }';
     expect(kinds(`gh api https://ghe.example.com/api/graphql -f query='${merge}'`)).toEqual([

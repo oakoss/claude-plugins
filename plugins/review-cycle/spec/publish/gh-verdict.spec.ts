@@ -124,6 +124,10 @@ describe('GitHub writes on the ladder', () => {
     });
     const at = await judge([{ kind: 'pr' }], world('open PR'));
     expect(at).toMatchObject({ deny: expect.stringContaining('has not asked for a pull request') });
+    expect(at).toMatchObject({ deny: expect.stringContaining('To open one,') });
+    expect(at).toMatchObject({
+      deny: expect.stringContaining('whether to open a pull request, and end'),
+    });
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
       ran: [],
     });
@@ -146,6 +150,13 @@ describe('GitHub writes on the ladder', () => {
       expect(deny).toContain('{"step":"pr"}');
       expect(deny).not.toContain('--head <layer>');
     }
+  });
+
+  test('a refused pull request action names no other step of its command', async () => {
+    const r = await judge([READY, merge(false)], world('open PR'));
+    expect('deny' in r ? r.deny : '').toContain(
+      'whether to mark the pull request ready for review, and end',
+    );
   });
 
   test.each([
