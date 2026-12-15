@@ -13,6 +13,7 @@ import {
   releases,
   spent,
   type StandingGrant,
+  unreadLayers,
 } from '../../hooks/publish/standing';
 
 const standing = (input: object): StandingGrant => {
@@ -200,6 +201,12 @@ describe('a stack submit grant naming its new layers', () => {
   test('neither gh stack link nor sync fits it', () => {
     expect(fits(layered, { gh: [stack('link')] })).toBe(false);
     expect(fits(layered, { gh: [stack('sync')] })).toBe(false);
+  });
+  test('a pull request whose head was not read names the layers it may be', () => {
+    expect(unreadLayers([layered], [create()])).toEqual(['three', 'four']);
+    expect(unreadLayers([layered], [create('five')])).toBeNull();
+    expect(unreadLayers([{ ...layered, held: true }], [create()])).toBeNull();
+    expect(unreadLayers([standing({ step: 'stack-submit' })], [create()])).toBeNull();
   });
   test('without layers, a stack submit grant fits any pull request and spends on it', () => {
     const plain = standing({ step: 'stack-submit' });

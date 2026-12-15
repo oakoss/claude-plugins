@@ -120,6 +120,13 @@ function prRefusal(shown: string, ladder: InForce): string {
   return `${notAsked('pr', ladder)}, so nothing ran. To open one, ${askFor({ step: 'pr' }, shown)}`;
 }
 
+// The pr action may be no layer's at all (`gh pr ready`, an MCP tool), so the
+// layer rule is a condition and the usual ask stays.
+function layerRefusal(shown: string, layers: readonly string[], ladder: InForce): string {
+  const named = layers.map((l) => `\`${l}\``).join(', ');
+  return `no grant fits this pull request as written, so nothing ran. If it opens the pull request of ${named}, which the user's yes to ship covers, run it as \`gh pr create --head <layer>\`, the bare layer name, as its own command in this repository, with nothing before it, not even a \`cd\`, and no word built at run time. Otherwise, ${prRefusal(shown, ladder)}`;
+}
+
 function submitRefusal(shown: string, ladder: InForce): string {
   return `${notAsked('pr', ladder)}, and \`gh stack submit\` also pushes every active branch of the stack with --force-with-lease, so nothing ran. To run it, ${askFor({ step: 'stack-submit' }, shown)}`;
 }
@@ -514,7 +521,12 @@ export async function judgeGh(
     const may = permitted(granted, ladder);
     switch (action.kind) {
       case 'pr': {
-        if (!may.pr) return { deny: prRefusal(shown, ladder) };
+        if (!may.pr) {
+          if (action.head === undefined && consent.layers !== undefined) {
+            return { deny: layerRefusal(shown, consent.layers, ladder) };
+          }
+          return { deny: prRefusal(shown, ladder) };
+        }
         if (!granted.pr && may.pr) ran.push({ step: 'pr', ladder });
         break;
       }
@@ -888,8 +900,12 @@ export async function judgeGh(
         if (covers(granted, 'lease')) break;
         const ask = askFor({ step: 'stack-push' }, shown);
         if (!may.push) {
+          const asked =
+            consent.shipPushed === true && action.step === 'push'
+              ? "the stack push the user's yes to ship covered has run, and it covers one"
+              : 'the user has not asked for a forced push';
           return {
-            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease, and the user has not asked for a forced push, so nothing ran. If they want it, ${ask}`,
+            deny: `\`gh stack ${action.step}\` pushes every active branch of the stack with --force-with-lease, and ${asked}, so nothing ran. If they want it, ${ask}`,
           };
         }
         // A push request covers gh-stack's own leased push while it can only
@@ -971,4 +987,10 @@ export async function judgeGh(
 }
 
 // What judgeGh weighs besides the call.
-export type GhConsent = Readonly<{ grant: Grant }>;
+// `layers`: a ship's grant's layers, when a pull request's --head went unread
+// (standing.ts unreadLayers); `shipPushed`: a ship's grant whose push has run.
+export type GhConsent = Readonly<{
+  grant: Grant;
+  layers?: readonly string[];
+  shipPushed?: boolean;
+}>;

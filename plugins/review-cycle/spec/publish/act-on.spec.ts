@@ -136,7 +136,21 @@ describe('a stack submit naming its new layers', () => {
   });
   test('a layer is named only by its exact name, case included', () => {
     const api = { step: 'stack-submit', branches: ['feat/api'] };
-    expect(refusal(api, 'yes', 'yes', 'Ship `feat/API` too?')).toContain('feat/api');
+    expect(refusal(api, 'yes', 'yes', 'Ship `feat/API` too?')).toContain(
+      'spells feat/api in another case',
+    );
+    expect(refusal(api, 'yes', 'yes', 'Ship `feat/new` too?')).not.toContain('another case');
+    const own = actOnRefusal(
+      offer({ step: 'merge', pulls: ['42'] }),
+      'merge #42',
+      said('merge #42', 'Merge org/other#42?'),
+      ON_FIX,
+      'o/r',
+    );
+    expect(own).not.toContain('another case');
+    expect(refusal(api, 'ship feat/API', 'ship feat/API', '')).toContain(
+      'does not name feat/api, and it spells feat/api in another case',
+    );
     expect(refusal(api, 'yes', 'yes', 'Ship `feat/api` too?')).toBeNull();
   });
 });

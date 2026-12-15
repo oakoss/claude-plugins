@@ -2601,8 +2601,31 @@ describe('the stop-before setting', () => {
     fakeWorld(on, { git: github('fix/x') });
     await shipLayers($);
     expect(ran(await bash($, 'gh stack push'))).toBe(true);
-    expect(ran(await bash($, 'gh stack push'))).toBe(false);
+    const again = await bash($, 'gh stack push');
+    expect(denied(again, "the stack push the user's yes to ship covered has run")).toBe(true);
+    const r = await $.tool.call({ tool: 'mcp__review-cycle__status' });
+    const status = JSON.parse((r as { result: string }).result);
+    expect(status.consent.standing).toEqual([expect.objectContaining({ pushed: true })]);
+    const twice = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'stack-submit',
+      branches: ['three', 'four'],
+      quote: 'yes',
+    });
+    expect((twice as { result: string }).result).toContain('its stack push has run');
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+  });
+  test("a layer's pull request run beside another command is told to run alone", async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await shipLayers($);
+    const beside = await bash($, `git status && ${createFor('three')}`);
+    expect(denied(beside, 'If it opens the pull request of `three`, `four`')).toBe(true);
+    expect(denied(beside, 'as its own command')).toBe(true);
+    // Not every pull request action is a layer's: the usual ask stays.
+    const ready = await bash($, 'gh pr ready 5');
+    expect(denied(ready, 'Otherwise, the user has not asked for a pull request')).toBe(true);
+    expect(denied(ready, '"step":"pr"')).toBe(true);
+    expect(ran(await bash($, createFor('three')))).toBe(true);
   });
   test("gh stack link does not fit a ship's grant", async ($, on) => {
     fakeWorld(on, { git: github('fix/x') });
