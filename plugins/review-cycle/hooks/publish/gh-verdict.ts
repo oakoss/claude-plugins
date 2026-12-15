@@ -330,9 +330,9 @@ function pullRequestOnce(lookups: GhLookups): GhLookups {
 async function mergeStep(
   lookups: GhLookups,
   lookup: readonly string[],
-): Promise<{ step: 'merge' | 'release' } | { asks: string }> {
+): Promise<{ step: 'merge' | 'release' } | { asks: string; slow?: true }> {
   const pr = await lookups.pullRequest(lookup, MERGED);
-  if ('asks' in pr) return { asks: pr.asks };
+  if ('asks' in pr) return pr.slow ? { asks: pr.asks, slow: true } : { asks: pr.asks };
   return { step: !pr.cross && pr.branch === VERSION_BRANCH ? 'release' : 'merge' };
 }
 
@@ -764,8 +764,23 @@ export async function judgeGh(
         const refused = 'asks' in which || !mayHere[which.step];
         if (refused && lost !== null) return { deny: lost };
         if ('asks' in which && mayHere.merge) {
+          if ('slow' in which && asked.merge) {
+            return {
+              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${SLOW} The command: ${shown}`,
+            };
+          }
+          const pull =
+            target === null
+              ? null
+              : target.home
+                ? target.number
+                : `${target.repo}#${target.number}`;
+          const ask =
+            pull === null
+              ? askThem({ step: 'merge-release', pull: '62' }, shown)
+              : askFor({ step: 'merge-release', pull }, shown);
           return {
-            deny: `the merge may be a release, which the user has not allowed: ${which.asks}. Nothing ran. To merge it, ${askThem({ step: 'merge-release', pull: '62' }, shown)}`,
+            deny: `the merge may be a release, which the user has not allowed: ${which.asks}. Nothing ran. To merge it, ${ask}`,
           };
         }
         if ('asks' in which) return refuse('merge', which.asks);

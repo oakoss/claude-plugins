@@ -631,6 +631,20 @@ describe('a merge', () => {
       });
     });
 
+    test('a named merge GitHub was slow to look up is run again, not asked as a release', async () => {
+      const named = grant({ merge: true, mergeNamed: ['1'] });
+      const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
+      const retried = await judge([merge(false)], slow, named);
+      expect(retried).toMatchObject({
+        deny: expect.stringContaining('ask the user only if it fails the same way again'),
+      });
+      expect(retried).not.toMatchObject({ deny: expect.stringContaining('merge-release') });
+      const lost = world('merge', { pullRequest: { asks: 'looking it up failed (x)' } });
+      expect(await judge([merge(false)], lost, named)).toMatchObject({
+        deny: expect.stringContaining('{"step":"merge-release","pulls":["1"]}'),
+      });
+    });
+
     test('reads an Enterprise host served over http', async () => {
       const w = world('merge', {
         pullRequest: { out: 'false http://ghe.example.com/o/r/pull/1 fix/x' },

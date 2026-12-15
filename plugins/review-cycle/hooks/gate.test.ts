@@ -2382,6 +2382,19 @@ describe('the stop-before setting', () => {
     // setting alone needs.
     expect(views.map((c) => c.init?.timeoutMs)).toEqual([5000, 10_000, 5000]);
   });
+  test('a granted merge GitHub never answers for is run again, not asked as a release', async ($, on) => {
+    fakeWorld(on, {
+      settings: { local: stops('merge') },
+      git: github('fix/x'),
+      // Only the lookup that tells a merge from a release; the merge's target is read.
+      reject: (a) => a.startsWith('gh pr view') && a.includes('isCrossRepository'),
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await asked($, 'Merge #62?');
+    const r = await bash($, 'gh pr merge 62');
+    expect(denied(r, 'Run the same command again')).toBe(true);
+    expect(denied(r, 'merge-release')).toBe(false);
+  });
   test('a lookup that answers on its second try lets the merge run', async ($, on) => {
     let tries = 0;
     fakeWorld(on, {
