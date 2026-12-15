@@ -74,3 +74,16 @@ test('the marketplace lists every plugin from its own directory, described as it
   ]);
   expect(listed.toSorted(byName)).toEqual(own.toSorted(byName));
 });
+
+test("the README's plugin table lists every plugin, described as it describes itself", () => {
+  // Every table line past the header row and its separator, so a row of any shape is compared.
+  const rows = readFileSync(path.join(ROOT, 'README.md'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .slice(2);
+  const own = plugins.map(
+    (n) =>
+      `| [\`${n}\`](./plugins/${n}) | ${json(`plugins/${n}/.claude-plugin/plugin.json`).description} |`,
+  );
+  expect(rows.toSorted()).toEqual(own.toSorted());
+});
