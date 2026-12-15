@@ -556,8 +556,8 @@ describe('ship: what it may do unasked', () => {
         'titles quoted',
       ],
       [
-        'goes in a file of its own in the scratchpad, read back with `--title "$(cat <title file>)"`',
-        'quoted title from its own file',
+        "A single quote in a title is written as `'\\''`, as in `--title 'fix(x): don'\\''t ask twice'`, never read back from a file",
+        'a single quote escaped in place',
       ],
       ['`<layer below>` is the trunk for the bottom layer', 'bottom base'],
       ["open each new layer's pull request, bottom up,", 'bottom up'],
@@ -570,11 +570,11 @@ describe('ship: what it may do unasked', () => {
         'every new layer asked',
       ],
       [
-        'then end the reply with a question naming each, on a line of its own ("Ship `three` and `four`?"), since a bare yes is read against that last line alone. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words and step `stack-submit`',
-        'new layers asked by name',
+        'then end the reply with a question naming each, on a line of its own ("Ship `three` and `four`?"), since a bare yes is read against that last line alone. With review-cycle, when they answer, call `mcp__review-cycle__act_on` with their words, step `stack-submit`, and the new layers the question named as `branches`',
+        'new layers asked by name, and granted by name',
       ],
       [
-        'run `gh stack push` and `gh stack submit` each as its own Bash call with nothing before it, not even a `cd`',
+        "run `gh stack push`, each new layer's `gh pr create` and `gh stack submit` each as its own Bash call with nothing before it, not even a `cd`",
         'stack pushes run alone',
       ],
       [
