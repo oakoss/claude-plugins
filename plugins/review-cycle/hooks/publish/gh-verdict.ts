@@ -907,7 +907,7 @@ export async function judgeGh(
             const defaults = new Map(r.asks === undefined ? [['', { branch: r.out }]] : []);
             const refs = branches.map((b) => ({ flag: ' ', to: `refs/heads/${b}`, url: '' }));
             // The grants that fit a link name no branch, so none covers the default one.
-            const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push');
+            const u = unnamedTarget(refs, defaults, granted.pushNamed, 'push', false, false);
             if (u !== null) {
               return {
                 deny: `\`gh stack link\` pushes the branches it names, and ${u.why}, so nothing ran. ${handOver(shown)}`,

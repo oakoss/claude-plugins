@@ -53,6 +53,9 @@ describe('what a grant covers', () => {
 const URL = '/tmp/remote.git';
 const dry = (...lines: string[]) => [`To ${URL}`, ...lines, 'Done'].join('\n');
 const MAIN = new Map<string, DefaultBranch>([[URL, { branch: 'main' }]]);
+const BY_NAME =
+  'which needs the user to agree to it by name: a yes to a question that asks to push it by name does';
+const TO_MAIN_WHY = `it pushes to \`main\`, the default branch, ${BY_NAME}`;
 
 const core = (line: string) => askingReason(parseDryRun(dry(line)), MAIN, true);
 
@@ -78,13 +81,9 @@ describe("what git's dry run says a push updates", () => {
     [
       'an up-to-date default branch',
       '=\trefs/heads/main:refs/heads/main\t[up to date]',
-      'it pushes to `main`, the default branch',
+      TO_MAIN_WHY,
     ],
-    [
-      'the default branch',
-      ' \trefs/heads/fix/x:refs/heads/main\tb65222b..9f4a349',
-      'it pushes to `main`, the default branch',
-    ],
+    ['the default branch', ' \trefs/heads/fix/x:refs/heads/main\tb65222b..9f4a349', TO_MAIN_WHY],
     ['a tag', '*\trefs/tags/v1:refs/tags/v1\t[new tag]', 'it pushes the tag `v1`'],
     ['a delete', '-\t:refs/heads/old\t[deleted]', 'it deletes `old`'],
     [
@@ -137,14 +136,14 @@ const plainTarget = (
 const refTo = (to: string) => [{ flag: ' ', to, url: URL }];
 const gone = (to: string) => [{ flag: '-', to, url: URL }];
 
-const MAIN_WHY = 'it pushes to `main`, the default branch, which the request did not name';
-const TAG_WHY = 'it pushes the tag `v1.2.0`, which the request did not name';
+const MAIN_WHY = `it pushes to \`main\`, the default branch, ${BY_NAME}`;
+const TAG_WHY = `it pushes the tag \`v1.2.0\`, ${BY_NAME}`;
 const ALONG =
   ' (git may be sending it along with the one named: --no-follow-tags pushes only what the command names)';
 
 describe('what a push the user asked for must name', () => {
   test.each([
-    ['refs/heads/main', [], MAIN_WHY],
+    ['refs/heads/main', [], TO_MAIN_WHY],
     ['refs/heads/main', ['main'], null],
     ['refs/heads/fix/x', [], null],
     ['refs/tags/v1.2.0', [], TAG_WHY],
@@ -166,6 +165,12 @@ describe('what a push the user asked for must name', () => {
     // A branch that is not the default is covered as under any push grant.
     expect(plainTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
     expect(plainTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
+  });
+  test('an opt-in it could not read is named beside the default branch', () => {
+    const unread = new Map<string, DefaultBranch>([[URL, { branch: 'main', optIn: 'X' }]]);
+    expect(plainTarget(refTo('refs/heads/main'), unread, [])?.why).toBe(
+      `it pushes to \`main\`, the default branch (X), ${BY_NAME}`,
+    );
   });
   test('the step it suggests names the target', () => {
     expect(plainTarget(refTo('refs/heads/main'), MAIN, [])?.offers).toEqual([

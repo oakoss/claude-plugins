@@ -390,7 +390,9 @@ describe('a push through GitHub', () => {
   test('a requested push to the default branch asks unless the request named it', async () => {
     const main = push({ branch: 'main', repo: 'o/r' });
     expect(await judge([main], world('release'), grant({ push: 'push' }))).toMatchObject({
-      deny: expect.stringContaining('`main`, the default branch, which the request did not name'),
+      deny: expect.stringContaining(
+        '`main`, the default branch, which needs the user to agree to it by name',
+      ),
     });
     expect(
       await judge([main], world('push'), grant({ push: 'push', pushNamed: ['main'] })),
@@ -1153,6 +1155,7 @@ describe('gh stack', () => {
       deny: expect.stringContaining('The gate never does that for the user.'),
     });
     expect(r).not.toMatchObject({ deny: expect.stringContaining('act_on') });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('a yes to a question') });
     const ladder = await judge([link({ remote: null }, 'main')], world('release'));
     expect(ladder).toMatchObject({ deny: expect.stringContaining('the default branch') });
     const named = grant({ push: 'push', pr: true, pushNamed: ['main'] });
