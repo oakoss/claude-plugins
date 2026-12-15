@@ -37,12 +37,15 @@ export type PushRef =
   | { head: readonly string[]; force?: never }
   | Asking;
 
+export type PrAction = 'ready' | 'revert';
+
 // `selector` is the number, branch or URL the merge names, when it names one.
 export type Unlookable = { cannot: Exclude<GhContext, 'fixed'> | 'unnamed'; selector?: string };
 
 export type GhAction =
   // `head`: the literal `--head` branch of a `gh pr create` in this repository.
-  | { kind: 'pr'; head?: string }
+  // `does`: what the action does, when it is not opening a pull request from a branch.
+  | { kind: 'pr'; head?: string; does?: PrAction }
   // `auto` waits for what GitHub requires to merge: `gh pr merge --auto`.
   | { kind: 'merge'; admin: boolean; auto: boolean; lookup: readonly string[] | Unlookable }
   // `lookup`, on an approve or a comment: the pull request it names, as a
@@ -392,8 +395,8 @@ const BY_ID = {
 } as const satisfies GhAction;
 const MUTATIONS: Record<string, GhAction | 'review' | 'ref' | 'update'> = {
   createPullRequest: { kind: 'pr' },
-  markPullRequestReadyForReview: { kind: 'pr' },
-  revertPullRequest: { kind: 'pr' },
+  markPullRequestReadyForReview: { kind: 'pr', does: 'ready' },
+  revertPullRequest: { kind: 'pr', does: 'revert' },
   mergePullRequest: BY_ID,
   enablePullRequestAutoMerge: { ...BY_ID, auto: true },
   enqueuePullRequest: BY_ID,
@@ -665,7 +668,7 @@ export function mcpAction(tool: string, input: Record<string, unknown>): GhActio
   }
   // Marking a draft ready for review is the pull request step; other edits are not.
   if (name === 'update_pull_request') {
-    return input.draft === false || input.draft === 'false' ? { kind: 'pr' } : null;
+    return input.draft === false || input.draft === 'false' ? { kind: 'pr', does: 'ready' } : null;
   }
   if (name === 'add_reply_to_pull_request_comment') return { kind: 'comment', thread: 'reply' };
   if (MCP_COMMENT.has(name)) {

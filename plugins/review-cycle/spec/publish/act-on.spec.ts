@@ -284,6 +284,15 @@ describe('actOnRefusal refuses', () => {
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();
     });
 
+    test.each(['ready', 'revert'])(
+      'a yes to the question for a pr that does %s grants pr',
+      (does) => {
+        const o: Offer = { step: 'pr', does: does as 'ready' | 'revert' };
+        expect(actOnRefusal(o, 'yes', said('yes', questionFor(o)), ON_FIX)).toBeNull();
+        expect(inputOf(o)).toEqual({ step: 'pr' });
+      },
+    );
+
     test('after a question it asked but did not end on', () => {
       const release = { step: 'release', pulls: ['130'] };
       const ask = offered(refusal(release, 'yes', 'yes', 'Release it?\nCI is green.'));

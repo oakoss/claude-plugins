@@ -1657,7 +1657,7 @@ function ghAt(
     remedy: WRITE_ARGS,
   } as const;
   if (group === 'pr') {
-    if (verb === 'revert') return { kind: 'pr' };
+    if (verb === 'revert') return { kind: 'pr', does: 'revert' };
     if (verb === 'create' || verb === 'new') {
       const fixed = context === 'fixed' && seen.repo === null && !fed;
       const head = fixed ? headOf(rest, before) : null;
@@ -1700,7 +1700,7 @@ function ghAt(
     if (verb === 'ready') {
       // A value built at run time may be `false`, which marks it ready.
       const built = rest.some((w) => w.dynamic && w.text.startsWith('--undo='));
-      return flagSet(rest, 'undo', null, '') && !built ? null : { kind: 'pr' };
+      return flagSet(rest, 'undo', null, '') && !built ? null : { kind: 'pr', does: 'ready' };
     }
     // Merges or rebases the base into the pull request's own branch.
     if (verb === 'update-branch') {

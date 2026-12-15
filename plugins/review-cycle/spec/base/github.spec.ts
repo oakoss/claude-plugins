@@ -556,9 +556,9 @@ describe('GitHub MCP tools', () => {
       { kind: 'push', ref: { head: ['7', '--repo', 'o/r'] } },
     ],
     ['mcp__github__list_pull_requests', {}, null],
-    ['mcp__github__update_pull_request', { draft: false }, { kind: 'pr' }],
+    ['mcp__github__update_pull_request', { draft: false }, { kind: 'pr', does: 'ready' }],
     ['mcp__github__update_pull_request', { draft: true }, null],
-    ['mcp__github__update_pull_request', { draft: 'false' }, { kind: 'pr' }],
+    ['mcp__github__update_pull_request', { draft: 'false' }, { kind: 'pr', does: 'ready' }],
     ['mcp__github__update_pull_request', { title: 'x' }, null],
   ])('%s %j', (tool, input, expected) => {
     expect(mcpAction(tool, input)).toEqual(withRef(expected));

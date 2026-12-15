@@ -128,6 +128,25 @@ describe('GitHub writes on the ladder', () => {
     });
   });
 
+  test.each([
+    ['ready', 'mark the pull request ready for review'],
+    ['revert', 'open a pull request that reverts a merged one'],
+  ] as const)('a refused %s asks to %s, under a ship grant too', async (does, what) => {
+    for (const layers of [undefined, ['three']]) {
+      const r = await judgeGh(
+        'the call',
+        [{ kind: 'pr', does }],
+        { grant: grant(), ...(layers && { layers }) },
+        world('open PR').lookups,
+      );
+      const deny = 'deny' in r ? r.deny : '';
+      expect(deny).toContain(`whether to ${what}`);
+      expect(deny).toContain('To run it,');
+      expect(deny).toContain('{"step":"pr"}');
+      expect(deny).not.toContain('--head <layer>');
+    }
+  });
+
   test('an unread write is refused with its remedy, or the default one', async () => {
     const own = await judge(
       [{ kind: 'unread', why: 'it is built at run time', remedy: 'Write it out.' }],

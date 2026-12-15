@@ -1700,7 +1700,6 @@ describe('the head a pull request names', () => {
     'gh pr -R o/r create --head three',
     'gh -R o/r pr create --head three',
     'gh pr create --head -x',
-    'gh pr revert 4 --head three',
     'cd ../other && gh pr create --head three',
     'echo -R o/r | xargs gh pr create --head three',
     'env -C ../other gh pr create --head three',
@@ -1708,6 +1707,16 @@ describe('the head a pull request names', () => {
     'git status && gh pr create --head three',
   ])('%s names none', (command) => {
     expect(ghActions(command)).toEqual([{ kind: 'pr' }]);
+  });
+});
+
+describe('a pull request action that opens none', () => {
+  test.each([
+    ['gh pr revert 4 --head three', { kind: 'pr', does: 'revert' }],
+    ['gh pr ready 119', { kind: 'pr', does: 'ready' }],
+    ['gh pr ready 119 --undo="$UNDO"', { kind: 'pr', does: 'ready' }],
+  ])('%s', (command, action) => {
+    expect(ghActions(command)).toEqual([action]);
   });
 });
 

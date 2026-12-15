@@ -1,6 +1,8 @@
 // The steps act_on grants, the inputs it takes for each, and how a refusal
 // tells the agent to ask the user and grant the step from their answer.
 
+import type { PrAction } from '../base/github';
+
 export const OFFER_STEPS = [
   'merge',
   'release',
@@ -37,7 +39,9 @@ const refs = (pulls: readonly string[]): string => listed(pulls.map((p) => ref(p
 
 type Pushed = { branch: string; remote?: string };
 export type Offer =
-  | { step: 'pr' | 'stack-push' }
+  | { step: 'stack-push' }
+  // `does`: the question names this action; act_on's input stays the pr step.
+  | { step: 'pr'; does?: PrAction }
   // `branches`: the new layers whose pull requests ship opens itself, before
   // `gh stack submit` links them; a grant naming them covers those alone.
   | { step: 'stack-submit'; branches?: readonly [string, ...string[]] }
@@ -94,6 +98,8 @@ export function phraseOffer(o: Offer): string {
       return `delete \`${o.branch}\` from \`${remote}\``;
     }
     case 'pr': {
+      if (o.does === 'ready') return 'mark the pull request ready for review';
+      if (o.does === 'revert') return 'open a pull request that reverts a merged one';
       return 'open a pull request';
     }
     case 'stack-push': {
