@@ -329,6 +329,10 @@ export async function onConsentMisread(
   }
   const standing = publishState.grants.find((g) => g.id === id);
   let s: StandingGrant | null = standing ?? (latest?.id === id ? latest : null);
+  // Taken back before the record is read, so a read that fails leaves nothing
+  // standing, and saved on every misread, so a save that failed is tried again.
+  publishState.grants = publishState.grants.filter((g) => g.id !== id);
+  void keepPublish($);
   let ran = false;
   try {
     const root = await ensureRoot($);
@@ -351,13 +355,12 @@ export async function onConsentMisread(
       };
     }
   } catch (error) {
+    const back = standing === undefined ? '' : `${id} is taken back, but `;
     return {
-      result: `review-cycle: could not read the grants it recorded (${messageOf(error)}).`,
+      result: `review-cycle: ${back}could not read the grants it recorded (${messageOf(error)}).`,
     };
   }
   if (s === null) return { result: `review-cycle: no grant ${id} is recorded.` };
-  publishState.grants = publishState.grants.filter((g) => g.id !== id);
-  void keepPublish($);
   const misread = ran ? 'hard' : 'easy';
   const unrecorded = await record($, s, { ran, misread });
   const kept = unrecorded === null ? '' : ` The misread was not recorded (${unrecorded}).`;
