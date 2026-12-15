@@ -310,6 +310,13 @@ describe('actOnRefusal refuses', () => {
       expect(offered(r)).toBeUndefined();
     });
 
+    test('a yes to a question naming the default branch grants the push to it', () => {
+      const push = { step: 'push', branch: 'main' };
+      const onMain: Branches = { current: 'main', defaults: ['main', 'master'] };
+      expect(refusal(push, 'yes', 'yes', 'Should I push main to origin?', onMain)).toBeNull();
+      expect(refusal(push, 'yes', 'yes', 'Should I push to origin?', onMain)).not.toBeNull();
+    });
+
     test('after a question it asked but did not end on', () => {
       const release = { step: 'release', pulls: ['130'] };
       const ask = offered(refusal(release, 'yes', 'yes', 'Release it?\nCI is green.'));

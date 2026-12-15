@@ -16,6 +16,18 @@ export function neededFor(spec: PushSpec): Needed {
 const optInNote = (head: { optIn?: string }) =>
   head.optIn === undefined ? '' : ` (${head.optIn})`;
 
+// A ref the user must agree to by name; a yes to a question that names it does.
+// Left out where the command is handed over, since no answer runs it there.
+const byName = (answerable: boolean) =>
+  answerable
+    ? ', which needs the user to agree to it by name: a yes to a question naming it does'
+    : '';
+
+function defaultWhy(branch: string, head: DefaultBranch | undefined, answerable = true): string {
+  const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
+  return `it pushes to \`${branch}\`, the default branch${byName(answerable)}${note}`;
+}
+
 // Why a push asks whatever the setting, from the refs git says it updates and
 // each remote's default branch. An up-to-date ref still counts: a commit in
 // the same command lands before the push but after the dry run.
@@ -38,7 +50,7 @@ export function askingReason(
       return `the default branch of ${url} could not be read (${head.unreadable})`;
     }
     if (to === `refs/heads/${head.branch}` && head.opened !== true) {
-      return `it pushes to \`${head.branch}\`, the default branch${optInNote(head)}`;
+      return defaultWhy(head.branch, head);
     }
   }
   return null;
@@ -79,6 +91,7 @@ export function unnamedTarget(
   named: readonly string[],
   level: Needed,
   every = false,
+  answerable = true,
 ): Unnamed | null {
   const landing: Offer[] = [];
   const asking: Offer[] = [];
@@ -97,7 +110,7 @@ export function unnamedTarget(
       const along = named.some((n) => n.startsWith('tag:'))
         ? ' (git may be sending it along with the one named: --no-follow-tags pushes only what the command names)'
         : '';
-      whys.push(`it pushes the tag \`${name}\`, which the request did not name${along}`);
+      whys.push(`it pushes the tag \`${name}\`${byName(answerable)}${along}`);
       tag ??= name;
       continue;
     }
@@ -116,12 +129,7 @@ export function unnamedTarget(
     const opened = head !== undefined && 'branch' in head && head.opened === true;
     if (opened && level === 'push' && flag !== '+') continue;
     asking.push(offerFor({ branch }, level));
-    if (!named.includes(branch.toLowerCase())) {
-      const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
-      whys.push(
-        `it pushes to \`${branch}\`, the default branch, which the request did not name${note}`,
-      );
-    }
+    if (!named.includes(branch.toLowerCase())) whys.push(defaultWhy(branch, head, answerable));
   }
   if (whys.length === 0) return null;
   return {
