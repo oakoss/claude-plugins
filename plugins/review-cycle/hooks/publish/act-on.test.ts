@@ -550,6 +550,42 @@ describe('the consent record', () => {
     expect(await misread($)).toContain('nothing it granted ran');
     expect(await mergeRan($)).toBe(false);
   });
+  test('a misread takes the grant back even when the record cannot be read', async ($, on) => {
+    fakeWorld(on, merging());
+    const opts: { readFails?: string } = {};
+    fakeStore(on, opts);
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await settle();
+    opts.readFails = 'disk gone';
+    const r = await misread($);
+    expect(r).toContain('is taken back, but');
+    expect(r).toContain('disk gone');
+    expect(await mergeRan($)).toBe(false);
+  });
+  test('a misread saves the take-back again after a save that failed', async ($, on) => {
+    fakeWorld(on, merging());
+    let refusing = false;
+    const saved: unknown[] = [];
+    on('state.set', (_$: unknown, e: { key: string; value: unknown }, next: any) => {
+      if (e.key !== 'publish') return next(e);
+      if (refusing) return { deny: 'disk full' };
+      saved.push(e.value);
+      return next(e);
+    });
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await settle();
+    type Kept = { value: { grants: { id: string }[] } };
+    const id = (saved.at(-1) as Kept).value.grants[0]?.id;
+    refusing = true;
+    await misread($);
+    await settle();
+    refusing = false;
+    await misread($, { id });
+    await settle();
+    expect((saved.at(-1) as Kept).value.grants).toEqual([]);
+  });
   test('the status tool lists the standing grants', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 446');
