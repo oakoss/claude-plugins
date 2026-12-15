@@ -625,9 +625,7 @@ describe('a merge', () => {
       });
       const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
       expect(await judge([merge(false)], slow, grant({ merge: true }))).toMatchObject({
-        deny: expect.stringContaining(
-          'ask the user only if it fails the same way again. The command:',
-        ),
+        deny: expect.stringContaining('written out whole, to run themselves. The command:'),
       });
     });
 
@@ -636,12 +634,34 @@ describe('a merge', () => {
       const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
       const retried = await judge([merge(false)], slow, named);
       expect(retried).toMatchObject({
-        deny: expect.stringContaining('ask the user only if it fails the same way again'),
+        deny: expect.stringContaining('Run the same command again'),
+      });
+      expect(retried).toMatchObject({
+        deny: expect.stringContaining(
+          'if it fails the same way again, give the user the gh command that does the same',
+        ),
       });
       expect(retried).not.toMatchObject({ deny: expect.stringContaining('merge-release') });
       const lost = world('merge', { pullRequest: { asks: 'looking it up failed (x)' } });
-      expect(await judge([merge(false)], lost, named)).toMatchObject({
+      const asked = await judge([merge(false)], lost, named);
+      expect(asked).toMatchObject({
         deny: expect.stringContaining('{"step":"merge-release","pulls":["1"]}'),
+      });
+      expect(asked).not.toMatchObject({ deny: expect.stringContaining('Run the same command') });
+    });
+
+    test("a merge named in another repository is asked about by that repository's pull request", async () => {
+      const other = world('merge', {
+        mergeTarget: { out: 'https://github.com/x/y/pull/5 OPEN BLOCKED' },
+        pullRequest: { asks: 'looking it up failed (x)' },
+      });
+      const r = await judge(
+        [there(5, 'x/y')],
+        other,
+        grant({ merge: true, mergeNamed: ['x/y#5'] }),
+      );
+      expect(r).toMatchObject({
+        deny: expect.stringContaining('{"step":"merge-release","pulls":["x/y#5"]}'),
       });
     });
 
@@ -1339,7 +1359,7 @@ describe('gh stack merge', () => {
     });
     const slow = world('release', {}, undefined, () => ({ asks: 'timed out', slow: true }));
     expect(await judge([m(4)], slow, grant({ merge: true }))).toMatchObject({
-      deny: expect.stringContaining('GitHub did not answer in time'),
+      deny: expect.stringContaining('written out whole, to run themselves. The command:'),
     });
   });
 });

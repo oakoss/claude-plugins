@@ -2377,6 +2377,7 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'looking up the pull request it merges failed')).toBe(true);
     expect(denied(r, 'GitHub did not answer in time')).toBe(true);
     expect(denied(r, 'Run the same command again')).toBe(true);
+    expect(denied(r, 'written out whole, to run themselves. The command:')).toBe(true);
     const views = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     // The merge lookup for the grant, retried; then the release lookup the
     // setting alone needs.
@@ -2393,7 +2394,23 @@ describe('the stop-before setting', () => {
     await asked($, 'Merge #62?');
     const r = await bash($, 'gh pr merge 62');
     expect(denied(r, 'Run the same command again')).toBe(true);
+    expect(denied(r, 'give the user the gh command that does the same')).toBe(true);
     expect(denied(r, 'merge-release')).toBe(false);
+  });
+  test('run again after a slow lookup, the version pull request still needs a release', async ($, on) => {
+    let tries = 0;
+    fakeWorld(on, {
+      settings: { local: stops('merge') },
+      git: github('oakum/version-packages'),
+      reject: (a) => a.startsWith('gh pr view') && a.includes('isCrossRepository') && tries++ === 0,
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await asked($, 'Merge #62?');
+    const first = await bash($, 'gh pr merge 62');
+    expect(denied(first, 'Run the same command again')).toBe(true);
+    const again = await bash($, 'gh pr merge 62');
+    expect(denied(again, 'has not asked for a release')).toBe(true);
+    expect(ran(first) || ran(again)).toBe(false);
   });
   test('a lookup that answers on its second try lets the merge run', async ($, on) => {
     let tries = 0;
@@ -2412,7 +2429,7 @@ describe('the stop-before setting', () => {
     const r = await bash($, 'gh pr merge 62 --squash | grep -v warning');
     expect(denied(r, 'other steps in the same command')).toBe(true);
   });
-  test('a slow lookup on a merge the user did not ask for still asks them', async ($, on) => {
+  test('a slow lookup on a merge the user did not ask for is run again, not asked as a release', async ($, on) => {
     const w = fakeWorld(on, {
       settings: { local: stops('release') },
       git: github('fix/x'),
@@ -2421,7 +2438,9 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 62');
     expect(denied(r, 'looking up the pull request it merges failed')).toBe(true);
-    expect(denied(r, 'GitHub did not answer in time')).toBe(false);
+    expect(denied(r, 'GitHub did not answer in time')).toBe(true);
+    expect(denied(r, "it may merge oakum's version pull request, which releases")).toBe(true);
+    expect(denied(r, 'merge-release')).toBe(false);
     const views = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     expect(views.map((c) => c.init?.timeoutMs)).toEqual([5000]);
   });
@@ -3273,7 +3292,21 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old');
     expect(denied(r, 'could not read which repository this is')).toBe(true);
+    expect(denied(r, 'gh auth status')).toBe(true);
     expect(denied(r, 'names only on `origin`')).toBe(false);
+  });
+  test('a branch delete whose repository GitHub is slow to name says to run it again', async ($, on) => {
+    fakeWorld(on, {
+      settings: { local: stops('never stop') },
+      git: github('fix/x'),
+      reject: (a) => a.startsWith('gh repo view') && a.includes('.url'),
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old');
+    expect(denied(r, 'could not read which repository this is')).toBe(true);
+    expect(denied(r, 'Run the same command again')).toBe(true);
+    expect(denied(r, 'gh auth status')).toBe(false);
   });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });
