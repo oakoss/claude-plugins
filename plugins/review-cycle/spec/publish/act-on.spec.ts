@@ -284,6 +284,13 @@ describe('actOnRefusal refuses', () => {
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();
     });
 
+    test.each(STEPS.map(([input]) => [input]))(
+      'a yes to the question for %o grants it',
+      (input) => {
+        expect(refusal(input, 'yes', 'yes', questionFor(offer(input)))).toBeNull();
+      },
+    );
+
     test.each(['ready', 'revert'])(
       'a yes to the question for a pr that does %s grants pr',
       (does) => {
@@ -292,6 +299,15 @@ describe('actOnRefusal refuses', () => {
         expect(inputOf(o)).toEqual({ step: 'pr' });
       },
     );
+
+    test.each([
+      [{ step: 'merge', pulls: ['130'] }, 'merge it'],
+      [{ step: 'push', branch: 'feat/y' }, 'push it'],
+    ])('a step that can be undone, %o after %j, offers no question', (input, quote) => {
+      const r = refusal(input, quote, quote);
+      expect(r).not.toBeNull();
+      expect(offered(r)).toBeUndefined();
+    });
 
     test('after a question it asked but did not end on', () => {
       const release = { step: 'release', pulls: ['130'] };
