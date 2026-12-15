@@ -6,10 +6,10 @@ Curated [Claude Code](https://code.claude.com) plugins published by [Oak OSS](ht
 
 | Plugin | Description |
 | --- | --- |
-| [`review-cycle`](./plugins/review-cycle) | Automated multi-agent code review cycle with hook-driven gates. Spawns its own reviewer subagents in parallel (plus Codex when available), applies fixes per CLAUDE.md policy, prevents commits on unreviewed changes. |
-| [`pr-kit`](./plugins/pr-kit) | Pull-request workflow toolkit: summarize review feedback, resolve merge conflicts, make diffs reviewable, and drive CI to green. |
-| [`pr-watch`](./plugins/pr-watch) | A line above the prompt for each pull request Claude opens, merges by number, or is asked to watch: its GitHub workflows with a progress bar, then ready to merge, the failing job, or what blocks it. A branch Claude pushes gets a line too, until its checks pass. Claude is told of the same news, and of comments and reviews from others, without being asked. |
-| [`session`](./plugins/session) | Titles each session after the git branch it works on, so its terminal tab and the `/resume` list name the work, and keeps a name you gave it. |
+| [`review-cycle`](./plugins/review-cycle) | Automated multi-agent code review cycle that spawns reviewers in parallel (plus Codex when available), applies fixes per CLAUDE.md policy, lets a push publish only content a reviewer saw, and asks before a push, pull request, merge or release your stop-before setting does not allow, granting it from your own words. |
+| [`pr-kit`](./plugins/pr-kit) | Pull-request workflow toolkit: ship a branch as a pull request, merge it, run an epic to pull requests, check a release before merging it, summarize review feedback, resolve merge conflicts, make diffs reviewable, and drive CI to green, reviewing each change before it is pushed. |
+| [`pr-watch`](./plugins/pr-watch) | A line above the prompt for each pull request Claude opens, merges by number, or is asked to watch, showing its GitHub workflows with a progress bar, then ready to merge, the failing job, or what blocks it, and telling Claude the same without being asked. |
+| [`session`](./plugins/session) | Titles each Claude Code session after the git branch it works on, so its terminal tab and the /resume list name the work, and keeps a name you gave it. |
 | [`comment-check`](./plugins/comment-check) | Flags comment slop in each file the agent writes, right after the Edit or Write, and tells it to fix the comments before it carries on. |
 
 `prose` was retired on 2026-10-31: Claude Code's Concise output style and review-cycle's `de-slopify` cover what it did. If you installed it, remove it with `claude plugin uninstall prose@oakoss`.
