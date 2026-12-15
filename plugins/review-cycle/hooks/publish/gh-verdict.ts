@@ -124,7 +124,7 @@ function prRefusal(shown: string, ladder: InForce): string {
 // layer rule is a condition and the usual ask stays.
 function layerRefusal(shown: string, layers: readonly string[], ladder: InForce): string {
   const named = layers.map((l) => `\`${l}\``).join(', ');
-  return `no grant fits this pull request as written, so nothing ran. If it opens the pull request of ${named}, which the user's yes to ship covers, run it as \`gh pr create --head <layer>\`, the bare layer name, as its own command in this repository, with nothing before it, not even a \`cd\`, and no word built at run time. Otherwise, ${prRefusal(shown, ladder)}`;
+  return `no grant fits this pull request as written. If it opens the pull request of ${named}, which the user's yes to ship covers, run it as \`gh pr create --head <layer>\`, the bare layer name, as its own command in this repository, with nothing before it, not even a \`cd\`, and no word built at run time. Otherwise, ${prRefusal(shown, ladder)}`;
 }
 
 function submitRefusal(shown: string, ladder: InForce): string {
@@ -987,8 +987,8 @@ export async function judgeGh(
 }
 
 // What judgeGh weighs besides the call.
-// `layers`: a ship's grant's layers, when a pull request's --head went unread
-// (standing.ts unreadLayers); `shipPushed`: a ship's grant whose push has run.
+// `layers`: the standing ships' layers (standing.ts shipLayers);
+// `shipPushed`: a ship's grant whose push has run.
 export type GhConsent = Readonly<{
   grant: Grant;
   layers?: readonly string[];

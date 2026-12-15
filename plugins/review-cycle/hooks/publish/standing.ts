@@ -137,13 +137,8 @@ const layered = (s: StandingGrant): boolean => s.step === 'stack-submit' && s.ta
 export const shipHasPushed = (grants: readonly StandingGrant[]): boolean =>
   grants.some((s) => layered(s) && s.pushed === true && !s.held);
 
-// The layers a pull request may open whose --head the gate could not read,
-// which a ship's grant would have covered had it read one of them.
-export function unreadLayers(
-  grants: readonly StandingGrant[],
-  actions: readonly GhAction[],
-): readonly string[] | null {
-  if (!actions.some((a) => a.kind === 'pr' && a.head === undefined)) return null;
+// The layers the standing ships' grants cover, or null for none.
+export function shipLayers(grants: readonly StandingGrant[]): readonly string[] | null {
   const layers = grants.filter((s) => layered(s) && !s.held).flatMap((s) => s.targets);
   return layers.length > 0 ? layers : null;
 }

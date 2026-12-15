@@ -51,7 +51,7 @@ import { judgePush, stackLayerPushed, type Unasked } from './publish/push-judge'
 import {
   firstFit,
   shipHasPushed,
-  unreadLayers,
+  shipLayers,
   type RemoteUrls,
   type StandingGrant,
   type Use,
@@ -219,7 +219,7 @@ async function judgedGh(
       await lookups.mergeTarget(lookup as readonly string[]);
     }
   }
-  const layers = unreadLayers(publishState.grants, actions) ?? undefined;
+  const layers = shipLayers(publishState.grants) ?? undefined;
   const shipPushed = shipHasPushed(publishState.grants);
   const { verdict: gh, by } = await firstFit(
     publishState.grants,

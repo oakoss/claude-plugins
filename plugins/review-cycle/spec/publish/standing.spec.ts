@@ -12,8 +12,9 @@ import {
   mergedPull,
   releases,
   spent,
+  shipHasPushed,
+  shipLayers,
   type StandingGrant,
-  unreadLayers,
 } from '../../hooks/publish/standing';
 
 const standing = (input: object): StandingGrant => {
@@ -202,11 +203,15 @@ describe('a stack submit grant naming its new layers', () => {
     expect(fits(layered, { gh: [stack('link')] })).toBe(false);
     expect(fits(layered, { gh: [stack('sync')] })).toBe(false);
   });
-  test('a pull request whose head was not read names the layers it may be', () => {
-    expect(unreadLayers([layered], [create()])).toEqual(['three', 'four']);
-    expect(unreadLayers([layered], [create('five')])).toBeNull();
-    expect(unreadLayers([{ ...layered, held: true }], [create()])).toBeNull();
-    expect(unreadLayers([standing({ step: 'stack-submit' })], [create()])).toBeNull();
+  test('a standing ship names its layers, and whether its push has run', () => {
+    const pushed = { ...layered, pushed: true } as const;
+    expect(shipLayers([layered])).toEqual(['three', 'four']);
+    expect(shipLayers([{ ...layered, held: true }])).toBeNull();
+    expect(shipLayers([standing({ step: 'stack-submit' })])).toBeNull();
+    expect(shipHasPushed([layered])).toBe(false);
+    expect(shipHasPushed([pushed])).toBe(true);
+    expect(shipHasPushed([{ ...pushed, held: true }])).toBe(false);
+    expect(shipHasPushed([{ ...standing({ step: 'stack-submit' }), pushed: true }])).toBe(false);
   });
   test('without layers, a stack submit grant fits any pull request and spends on it', () => {
     const plain = standing({ step: 'stack-submit' });
