@@ -3,7 +3,7 @@
 // answered. Pure; act-on-io.ts reads the message and the branch.
 
 import { combine, NO_GRANT, type Grant } from './consent';
-import type { Offer, OfferStep } from './offers';
+import { phraseOffer, type Offer, type OfferStep } from './offers';
 import { HERE, mentionsOf } from './pull-mentions';
 import { pullKey } from './standing';
 
@@ -448,6 +448,10 @@ export function actOnRefusal(
   if (unsaid.length > 0) {
     const where =
       ownStep || question === '' ? 'the quote' : 'the quote or the question it answered';
+    if (hard === true) {
+      const ask = phraseOffer(o);
+      return `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"; ask them, ending your reply on "${ask.charAt(0).toUpperCase()}${ask.slice(1)}?"`;
+    }
     const buried = ownStep ? null : buriedQuestion(said.before);
     // Only a question that, asked last, would supply every word the quote lacks
     // is worth asking again.
@@ -455,9 +459,7 @@ export function actOnRefusal(
     const hint = !supplies
       ? ''
       : `. Your reply asked "${buried}" but did not end on it, and a line after a question can change what the answer agrees to: ask again, ending your reply on the question`;
-    return hard
-      ? `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"${hint}`
-      : `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
+    return `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
   if (ownTarget) {
     const missed = targets.filter((t) => !namedIn(t, q, question, here));

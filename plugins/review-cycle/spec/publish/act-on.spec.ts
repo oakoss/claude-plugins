@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   actOnRefusal,
   grantFor,
+  isHard,
   namesPull,
   buriedQuestion,
   quoteRefusal,
@@ -12,7 +13,14 @@ import {
   type Branches,
 } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import { inputOf, offerOf, phraseOffer, type Offer } from '../../hooks/publish/offers';
+import {
+  inputOf,
+  OFFER_STEPS,
+  offerOf,
+  phraseOffer,
+  type Offer,
+  type OfferStep,
+} from '../../hooks/publish/offers';
 
 const offer = (input: object): Offer => {
   const c = offerOf(input);
@@ -24,6 +32,7 @@ const ON_FIX: Branches = { current: 'fix/x', defaults: ['main', 'master'] };
 const said = (text: string, before = '') => ({ text, before });
 const refusal = (input: object, quote: string, text: string, before = '', b = ON_FIX) =>
   actOnRefusal(offer(input), quote, said(text, before), b);
+const offered = (r: string | null) => /ending your reply on "([^"]+)"/.exec(r ?? '')?.[1];
 
 const STEPS: [object, Partial<Grant>][] = [
   [
@@ -227,6 +236,42 @@ describe('actOnRefusal refuses', () => {
     ['an unnamed other branch', { step: 'push', branch: 'fix/y' }, 'push it', 'fix/y'],
   ])('%s', (_, input, quote, why) => {
     expect(refusal(input, quote, quote)).toContain(why);
+  });
+
+  describe('a hard step missing its word offers a question whose yes grants it', () => {
+    const HARD: Partial<Record<OfferStep, [object, string][]>> = {
+      release: [
+        [{ step: 'release', pulls: ['130'] }, 'merge 130'],
+        [{ step: 'release', pulls: ['other/x#179'] }, 'merge 179'],
+        [{ step: 'release', versions: ['v1.2.0', 'pkg@2.0.0'] }, 'ship v1.2.0 and pkg@2.0.0'],
+      ],
+      'merge-release': [[{ step: 'merge-release', pulls: ['130'] }, 'merge 130']],
+      'stack-push': [[{ step: 'stack-push' }, 'go ahead']],
+      'stack-submit': [
+        [{ step: 'stack-submit' }, 'go ahead'],
+        [{ step: 'stack-submit', branches: ['three', 'four'] }, 'go ahead'],
+      ],
+      'force-push': [[{ step: 'force-push', branch: 'feat/y' }, 'push feat/y']],
+      'force-push-bare': [[{ step: 'force-push-bare', branch: 'feat/y' }, 'force push feat/y']],
+      'force-push-tag': [[{ step: 'force-push-tag', version: 'v1' }, 'force push v1']],
+      delete: [[{ step: 'delete', branch: 'old' }, 'drop old']],
+    };
+
+    test('every hard step has a case', () => {
+      expect(OFFER_STEPS.filter((s) => isHard(s) !== s in HARD)).toEqual([]);
+    });
+
+    test.each(Object.values(HARD).flat())('%o', (input, quote) => {
+      const ask = offered(refusal(input, quote, quote));
+      expect(ask).toBeDefined();
+      expect(refusal(input, 'yes', 'yes', ask)).toBeNull();
+    });
+
+    test('after a question it asked but did not end on', () => {
+      const release = { step: 'release', pulls: ['130'] };
+      const ask = offered(refusal(release, 'yes', 'yes', 'Release it?\nCI is green.'));
+      expect(ask).toBe('Release #130?');
+    });
   });
 
   const MERGE = { step: 'merge', pulls: ['446'] };
