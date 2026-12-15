@@ -4,14 +4,12 @@ A pull-request workflow toolkit for Claude Code.
 
 ## What it does
 
-`pr-kit` covers the work that happens _around_ a pull request: reading reviewer feedback, resolving merge conflicts, making a diff easy to review, and driving CI to green. It is the post-push companion to [`review-cycle`](../review-cycle):
+`pr-kit` covers a pull request's life: shipping a branch as one, merging it, running an epic to pull requests, checking a release before you merge it, reading reviewer feedback, resolving merge conflicts, making a diff easy to review, and driving CI to green. It works beside [`review-cycle`](../review-cycle):
 
-- **`review-cycle`** — local, pre-commit quality gate on your uncommitted changes.
-- **`pr-kit`** — PR-stage helpers, after the branch is pushed.
+- **`review-cycle`** — reviews the branch's work and lets a push publish only what a reviewer saw.
+- **`pr-kit`** — the steps from that push to a merged pull request.
 
-Every skill that would touch the remote or rewrite history is **gate-aware**: nothing commits, pushes, or force-pushes unreviewed. If you also run `review-cycle`, fixes route through `/review-cycle:review` before they are committed.
-
-`ship` pushes and opens the pull request because asking it to ship is the request for both. With review-cycle installed, a push or pull request runs when your stop-before setting allows it, and otherwise the skill grants it from your words ("ship it") through review-cycle's `act_on` tool, asking you only when they do not cover it. `fix-ci` is the other exception, and deliberately so: getting CI green requires pushing, so invoking it authorizes committing and pushing each round. With review-cycle installed, the same rule decides each push, and "fix CI" asks for none, so fix-ci asks before each push unless the setting or a `do-epic` job already lets a push run. Every fix still goes through review first, and the loop stops after three rounds, or two on the same check. `merge` merges only what your message asked to merge, and with review-cycle grants it from your words through `act_on`, asking first when they do not name what merges, unless your setting merges unasked. `do-epic` commits, pushes and opens pull requests for one epic because the typed `/pr-kit:do-epic <id>` starts it as a job, and never merges. `make-pr-easy-to-review` rewrites history only after an explicit yes.
+`ship` pushes and opens the pull request because asking it to ship is the request for both. With review-cycle installed, a push or pull request runs when your stop-before setting allows it, and otherwise the skill grants it from your words ("ship it") through review-cycle's `act_on` tool, asking you only when they do not cover it. `fix-ci` also pushes, deliberately so: getting CI green requires pushing, so invoking it authorizes committing and pushing each round. With review-cycle installed, the same rule decides each push, and "fix CI" asks for none, so fix-ci asks before each push unless the setting or a `do-epic` job already lets a push run. Every fix still goes through review first, and the loop stops after three rounds, or two on the same check. `merge` merges only what your message asked to merge, and with review-cycle grants it from your words through `act_on`, asking first when they do not name what merges, unless your setting merges unasked. `do-epic` commits, pushes and opens pull requests for one epic because the typed `/pr-kit:do-epic <id>` starts it as a job, and never merges. `make-pr-easy-to-review` rewrites history only after an explicit yes.
 
 All skills are invoked as bare slash commands and take natural-language arguments — no flags.
 
