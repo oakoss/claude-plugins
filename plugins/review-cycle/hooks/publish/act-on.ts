@@ -3,7 +3,7 @@
 // answered. Pure; act-on-io.ts reads the message and the branch.
 
 import { combine, NO_GRANT, type Grant } from './consent';
-import { phraseOffer, type Offer, type OfferStep } from './offers';
+import { questionFor, type Offer, type OfferStep } from './offers';
 import { HERE, mentionsOf } from './pull-mentions';
 import { pullKey } from './standing';
 
@@ -442,6 +442,7 @@ export function actOnRefusal(
   const targets = targetsOf(o);
   const ownTarget = TARGETISH.test(q) || targets.some((t) => t.pattern.test(q));
   const { words, hard } = STEP_WORDS[o.step];
+  const ending = hard === true ? `, ending your reply on "${questionFor(o)}"` : '';
   const unsaid = words
     .filter(([, w]) => !w.test(q) && (ownStep || !w.test(question)))
     .map(([label]) => label);
@@ -449,8 +450,7 @@ export function actOnRefusal(
     const where =
       ownStep || question === '' ? 'the quote' : 'the quote or the question it answered';
     if (hard === true) {
-      const ask = phraseOffer(o);
-      return `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"; ask them, ending your reply on "${ask.charAt(0).toUpperCase()}${ask.slice(1)}?"`;
+      return `${o.step} cannot be undone, so the user must name it, and ${where} has no "${unsaid.join('", "')}"; ask them${ending}`;
     }
     const buried = ownStep ? null : buriedQuestion(said.before);
     // Only a question that, asked last, would supply every word the quote lacks
@@ -487,11 +487,11 @@ export function actOnRefusal(
   }
   if (targets.length > 0 && !targets.every((t) => askedIn(t, question, here))) {
     if (!IMPLICIT.has(o.step) || !('branch' in o)) {
-      return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one`;
+      return `neither the quote nor the question it answered names ${targets.map((t) => t.text).join(', ')}; ask the user which one${ending}`;
     }
     const { current, defaults } = branches;
     if (current === null || current !== o.branch || defaults.includes(current)) {
-      return `the user did not name \`${o.branch}\`, and only the branch checked out, when it is not a default branch, goes unnamed; ask them`;
+      return `the user did not name \`${o.branch}\`, and only the branch checked out, when it is not a default branch, goes unnamed; ask them${ending}`;
     }
   }
   return null;

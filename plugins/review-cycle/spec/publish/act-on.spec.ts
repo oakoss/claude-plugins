@@ -18,8 +18,8 @@ import {
   OFFER_STEPS,
   offerOf,
   phraseOffer,
+  questionFor,
   type Offer,
-  type OfferStep,
 } from '../../hooks/publish/offers';
 
 const offer = (input: object): Offer => {
@@ -238,32 +238,35 @@ describe('actOnRefusal refuses', () => {
     expect(refusal(input, quote, quote)).toContain(why);
   });
 
-  describe('a hard step missing its word offers a question whose yes grants it', () => {
-    const HARD: Partial<Record<OfferStep, [object, string][]>> = {
-      release: [
-        [{ step: 'release', pulls: ['130'] }, 'merge 130'],
-        [{ step: 'release', pulls: ['other/x#179'] }, 'merge 179'],
-        [{ step: 'release', versions: ['v1.2.0', 'pkg@2.0.0'] }, 'ship v1.2.0 and pkg@2.0.0'],
-      ],
-      'merge-release': [[{ step: 'merge-release', pulls: ['130'] }, 'merge 130']],
-      'stack-push': [[{ step: 'stack-push' }, 'go ahead']],
-      'stack-submit': [
-        [{ step: 'stack-submit' }, 'go ahead'],
-        [{ step: 'stack-submit', branches: ['three', 'four'] }, 'go ahead'],
-      ],
-      'force-push': [[{ step: 'force-push', branch: 'feat/y' }, 'push feat/y']],
-      'force-push-bare': [[{ step: 'force-push-bare', branch: 'feat/y' }, 'force push feat/y']],
-      'force-push-tag': [[{ step: 'force-push-tag', version: 'v1' }, 'force push v1']],
-      delete: [[{ step: 'delete', branch: 'old' }, 'drop old']],
-    };
+  describe('a hard step the user did not name whole offers a question whose yes grants it', () => {
+    const HARD: [object, string][] = [
+      [{ step: 'release', pulls: ['130'] }, 'merge 130'],
+      [{ step: 'release', pulls: ['other/x#179'] }, 'merge 179'],
+      [{ step: 'release', versions: ['v1.2.0', 'pkg@2.0.0'] }, 'ship v1.2.0 and pkg@2.0.0'],
+      [{ step: 'merge-release', pulls: ['130'] }, 'merge 130'],
+      [{ step: 'stack-push' }, 'go ahead'],
+      [{ step: 'stack-submit' }, 'go ahead'],
+      [{ step: 'stack-submit', branches: ['three', 'four'] }, 'go ahead'],
+      [{ step: 'force-push', branch: 'feat/y' }, 'push feat/y'],
+      [{ step: 'force-push-bare', branch: 'feat/y' }, 'force push feat/y'],
+      [{ step: 'force-push-tag', version: 'v1' }, 'force push v1'],
+      [{ step: 'delete', branch: 'old' }, 'drop old'],
+    ];
+    const UNNAMED: [object, string][] = [
+      [{ step: 'release', versions: ['v1.2.0'] }, 'release it'],
+      [{ step: 'stack-submit', branches: ['three'] }, 'ship it'],
+      [{ step: 'force-push', branch: 'feat/y' }, 'force push it'],
+      [{ step: 'delete', branch: 'old' }, 'delete it'],
+    ];
 
     test('every hard step has a case', () => {
-      expect(OFFER_STEPS.filter((s) => isHard(s) !== s in HARD)).toEqual([]);
+      const covered = new Set(HARD.map(([input]) => offer(input).step));
+      expect(OFFER_STEPS.filter((s) => isHard(s) !== covered.has(s))).toEqual([]);
     });
 
-    test.each(Object.values(HARD).flat())('%o', (input, quote) => {
+    test.each([...HARD, ...UNNAMED])('%o after %j', (input, quote) => {
       const ask = offered(refusal(input, quote, quote));
-      expect(ask).toBeDefined();
+      expect(ask).toBe(questionFor(offer(input)));
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();
     });
 

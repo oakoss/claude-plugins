@@ -109,6 +109,12 @@ export function phraseOffer(o: Offer): string {
   }
 }
 
+// The question whose yes grants the step whole.
+export function questionFor(o: Offer): string {
+  const what = phraseOffer(o);
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)}?`;
+}
+
 // The step as act_on takes it.
 export function inputOf(o: Offer): Record<string, unknown> {
   switch (o.step) {
