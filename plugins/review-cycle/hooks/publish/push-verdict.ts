@@ -16,16 +16,15 @@ export function neededFor(spec: PushSpec): Needed {
 const optInNote = (head: { optIn?: string }) =>
   head.optIn === undefined ? '' : ` (${head.optIn})`;
 
-// A ref the user must agree to by name; a yes to a question that names it does.
 // Left out where the command is handed over, since no answer runs it there.
 const byName = (answerable: boolean) =>
   answerable
-    ? ', which needs the user to agree to it by name: a yes to a question naming it does'
+    ? ', which needs the user to agree to it by name: a yes to a question that asks to push it by name does'
     : '';
 
 function defaultWhy(branch: string, head: DefaultBranch | undefined, answerable = true): string {
   const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
-  return `it pushes to \`${branch}\`, the default branch${byName(answerable)}${note}`;
+  return `it pushes to \`${branch}\`, the default branch${note}${byName(answerable)}`;
 }
 
 // Why a push asks whatever the setting, from the refs git says it updates and

@@ -53,7 +53,8 @@ describe('what a grant covers', () => {
 const URL = '/tmp/remote.git';
 const dry = (...lines: string[]) => [`To ${URL}`, ...lines, 'Done'].join('\n');
 const MAIN = new Map<string, DefaultBranch>([[URL, { branch: 'main' }]]);
-const BY_NAME = 'which needs the user to agree to it by name: a yes to a question naming it does';
+const BY_NAME =
+  'which needs the user to agree to it by name: a yes to a question that asks to push it by name does';
 const TO_MAIN_WHY = `it pushes to \`main\`, the default branch, ${BY_NAME}`;
 
 const core = (line: string) => askingReason(parseDryRun(dry(line)), MAIN, true);
@@ -164,6 +165,12 @@ describe('what a push the user asked for must name', () => {
     // A branch that is not the default is covered as under any push grant.
     expect(plainTarget(gone('refs/heads/fix/x'), MAIN, tags)).toBeNull();
     expect(plainTarget(refTo('refs/heads/fix/x'), MAIN, tags)).toBeNull();
+  });
+  test('an opt-in it could not read is named beside the default branch', () => {
+    const unread = new Map<string, DefaultBranch>([[URL, { branch: 'main', optIn: 'X' }]]);
+    expect(plainTarget(refTo('refs/heads/main'), unread, [])?.why).toBe(
+      `it pushes to \`main\`, the default branch (X), ${BY_NAME}`,
+    );
   });
   test('the step it suggests names the target', () => {
     expect(plainTarget(refTo('refs/heads/main'), MAIN, [])?.offers).toEqual([

@@ -1766,13 +1766,13 @@ describe('the stop-before setting', () => {
     [
       'git push origin main',
       [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
-      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question naming it does',
+      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question that asks to push it by name does',
       'Push to `main`?',
     ],
     [
       'git push origin @',
       [' \tHEAD:refs/heads/main\tb65222b..9f4a349'],
-      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question naming it does',
+      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question that asks to push it by name does',
       'Push to `main`?',
     ],
     ['git push origin v1', TAG, 'it pushes the tag `v1`', 'Push the `v1` tag?'],
