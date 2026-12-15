@@ -3,6 +3,7 @@ import { atom, read, update } from 'claude-code';
 import { storeOf, within, type $ } from '../base/engine';
 import {
   isKeptPublish,
+  PUBLISH_SHAPE,
   keptPublishOf,
   offKeptPublish,
   restoredPublishOf,
@@ -11,10 +12,7 @@ import {
 import { publishState, type PublishState } from './state';
 
 // The publish gate's memory as the host keeps it, the standing grants
-// included, so a reload mid-step does not ask twice. Bump the shape whenever
-// KeptPublish or what a kept grant allows changes, so a reload into new code
-// starts fresh.
-export const PUBLISH_SHAPE = 'publish-6';
+// included, so a reload mid-step does not ask twice.
 const publish = atom({ plugin: 'review-cycle', key: 'publish' } as const, null, {
   shape: PUBLISH_SHAPE,
 });

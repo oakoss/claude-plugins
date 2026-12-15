@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code';
 
 import { within, type $ } from '../base/engine';
 import {
+  GATE_SHAPE,
   isKeptReview,
   keptReviewOf,
   offKeptReview,
@@ -15,9 +16,6 @@ import { recallStoredReviews } from './stored-reviews-io';
 // The review gate's memory as the host keeps it: module variables start over
 // when the module reloads (a saved hooks file, a /config change), so what the
 // gate remembers is copied here after each change and read back at the start.
-// Bump the shape whenever KeptReview changes, so a reload into new code starts
-// fresh.
-export const GATE_SHAPE = 'gate-22';
 const gate = atom({ plugin: 'review-cycle', key: 'gate' } as const, null, {
   shape: GATE_SHAPE,
 });

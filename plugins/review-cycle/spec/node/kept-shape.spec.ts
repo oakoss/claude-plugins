@@ -1,7 +1,7 @@
 // A change to a kept record's types needs a new shape tag, or a reload into
-// the new code takes back a record the old code wrote. On a failure here, bump
-// the tag of each atom whose type changed (KeptReview in hooks/review/keep.ts,
-// KeptPublish in hooks/publish/keep.ts) and pin the new values.
+// the new code takes back a record the old code wrote. When the pins fail, bump
+// the tag of each record whose type changed (GATE_SHAPE in hooks/review/kept.ts,
+// PUBLISH_SHAPE in hooks/publish/kept.ts) and pin the new values.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -9,8 +9,8 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { PUBLISH_SHAPE } from '../../hooks/publish/keep';
-import { GATE_SHAPE } from '../../hooks/review/keep';
+import { PUBLISH_SHAPE } from '../../hooks/publish/kept';
+import { GATE_SHAPE } from '../../hooks/review/kept';
 import { REPO_ROOT } from './agents';
 
 const PINNED = { review: 'gate-22', publish: 'publish-6', contract: '01484b4e0a8e1837' };
@@ -30,4 +30,10 @@ test('the kept records change their shape tags whenever their types change', () 
     publish: PUBLISH_SHAPE,
     contract: createHash('sha256').update(contract).digest('hex').slice(0, 16),
   }).toEqual(PINNED);
+});
+
+// On a failure here, pass the atom its exported tag rather than a literal.
+test('each atom is kept under its pinned tag', () => {
+  expect(read('hooks/review/keep.ts')).toContain('shape: GATE_SHAPE');
+  expect(read('hooks/publish/keep.ts')).toContain('shape: PUBLISH_SHAPE');
 });

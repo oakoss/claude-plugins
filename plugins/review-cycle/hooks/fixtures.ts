@@ -1,5 +1,5 @@
-import { PUBLISH_SHAPE } from './publish/keep';
-import { GATE_SHAPE } from './review/keep';
+import { PUBLISH_SHAPE } from './publish/kept';
+import { GATE_SHAPE } from './review/kept';
 
 // A scripted git: trees are maps of path to content, the working tree is
 // `world.work`, and HEAD points at a commit whose tree is `world.commits[head]`.
@@ -100,9 +100,7 @@ export type World = {
   grantLogs?: string[];
   // What a reload left in the host's store, which the load's first read of it
   // gets; 'unreadable' refuses that read. Unset, the store starts empty.
-  kept?:
-    | { record: unknown; shapes?: Partial<Record<keyof typeof KEPT_SHAPES, string>> }
-    | 'unreadable';
+  kept?: { record: unknown; shapes?: KeptShapes } | 'unreadable';
   // The load has read its record, so seeding one now would go unread.
   keptRead?: boolean;
 };
@@ -620,6 +618,7 @@ export function keptRecord(over: Record<string, unknown>) {
 
 // The shape each gate's atom is kept under, by state key.
 const KEPT_SHAPES = { gate: GATE_SHAPE, publish: PUBLISH_SHAPE } as const;
+type KeptShapes = Partial<Record<keyof typeof KEPT_SHAPES, string>>;
 
 // A keptRecord as the two gates keep it: the review gate under `gate`, the
 // publish gate under `publish`.
@@ -635,11 +634,7 @@ export function keptHalves(record: any): { gate: unknown; publish: unknown } {
 
 // What a reload finds: the host's copy of what the gate remembered, read once,
 // kept under `shapes` when an older version of the gate wrote it.
-export function reloadInto(
-  on: any,
-  kept: unknown,
-  shapes?: Partial<Record<keyof typeof KEPT_SHAPES, string>>,
-) {
+export function reloadInto(on: any, kept: unknown, shapes?: KeptShapes) {
   const w = worlds.get(on);
   if (!w) throw new Error('reloadInto needs fakeWorld(on) first');
   if (w.keptRead) throw new Error('reloadInto after the gate already read its record');
