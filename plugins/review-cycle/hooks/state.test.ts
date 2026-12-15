@@ -209,6 +209,26 @@ describe('a reload of the module', () => {
     expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
   });
 
+  for (const [shapes, kept] of [
+    [undefined, 1],
+    [{ gate: 'gate-0', publish: 'publish-0' }, 0],
+  ] as const) {
+    test(`a record kept under ${shapes ? 'an older' : 'the current'} shape is ${kept ? 'taken back' : 'set aside'}`, async ($, on) => {
+      const w = fakeWorld(on);
+      const tree = treeId(w, w.work);
+      const done = {
+        type: 'review-cycle:code-reviewer',
+        trees: [tree, tree],
+        reviewedPaths: ['a.ts'],
+      };
+      reloadInto(on, keptRecord({ reviews: [done], grants: [SHIP_FIX] }), shapes);
+      await startSession($);
+      const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+      expect(status.reviews).toBe(kept);
+      expect(status.consent.standing).toHaveLength(kept);
+    });
+  }
+
   test('a message heard before the take-back leaves a standing grant standing', async ($, on) => {
     const w = fakeWorld(on, pushing({ git: remoteSide({}) }));
     const tree = treeId(w, w.work);

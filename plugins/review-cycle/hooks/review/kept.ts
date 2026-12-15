@@ -1,6 +1,10 @@
 import type { KeptLeg, KeptReview } from '../../types';
 import { isSpend } from './spend';
 
+// The tag a KeptReview is kept under: bump it whenever KeptReview changes, so a
+// reload into new code starts fresh.
+export const GATE_SHAPE = 'gate-22';
+
 // The review gate's state as keptOf reads it. Leg, turn and round fields are
 // copied by name; the rest pass through, held to KeptReview by state.ts's Equal checks.
 export type KeptReviewSource = Omit<KeptReview, 'legs'> & {
