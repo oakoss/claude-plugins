@@ -1,5 +1,0 @@
----
-review-cycle: minor
----
-
-act_on's `stack-submit` step takes `branches`, the new layers a stack ship opens pull requests for. One grant naming them now covers the whole ship: one `gh stack push`, a `gh pr create` whose literal `--head` is one of those layers, and the `gh stack submit` that spends it. Before, a yes to ship a stack's new layers was spent by the stack push and the first pull request, so the second layer and the submit each asked again. The grant covers its stack push once, so a ship interrupted after it cannot push the stack again on the same yes, and it never covers `gh stack link` or `gh stack sync`. A layer counts as named only by its exact name, case included, and its pull request fits only when `gh pr create` runs on its own in this repository, with no `cd` before it and no word built at run time, such as a title read with `$(cat …)`. A pull request for any branch the question did not name still asks, and a `stack-submit` without `branches` behaves as before. Standing grants are kept in a new shape, so those standing when you update are dropped once and asked for again.

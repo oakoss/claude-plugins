@@ -1,5 +1,0 @@
----
-review-cycle: patch
----
-
-A Bash command the gate failed to judge is now refused when it may switch the gate off, rather than run with a note. When judging fails before the settings check finishes, the failure handler had no settings check of its own, so `claude plugin uninstall review-cycle@oakoss`, a write to a Claude settings file, or a script given one ran as an ordinary command. It now refuses any command whose text mentions a settings file, the `.claude` directory or `$CLAUDE_CONFIG_DIR`, the plugins' store or review-cycle, or runs `claude plugin` disable, uninstall or marketplace removal, and any command that names a shell alias whose body names `claude` or one of those, directly or through another alias. Pattern checks only, which cannot fail as the full settings check did. On that failure path a command that merely mentions one, such as `cat .claude/settings.json` or `c --version` with `c` aliased to `claude`, is refused too; other aliases, such as `ll`, still run with a note.
