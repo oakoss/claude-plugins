@@ -215,10 +215,9 @@ async function stackSetOf(
   return mergeSet(target, read);
 }
 
-// A merge the user asked for whose lookup GitHub was too slow to answer is
-// retried, not put back to them.
+// A lookup GitHub was too slow to answer is retried, then the command handed to the user.
 const SLOW =
-  'GitHub did not answer in time. Run the same command again, and the gate checks it once GitHub answers; ask the user only if it fails the same way again.';
+  'GitHub did not answer in time. Run the same command again, and the gate checks it once GitHub answers; if it fails the same way again, give the user the gh command that does the same, written out whole, to run themselves.';
 // Asking the user again would not help: the next yes meets the same failure.
 const UNREAD =
   'Check that gh can reach GitHub (`gh auth status`), then run the same command again; tell the user if it still fails.';
@@ -226,15 +225,20 @@ const UNREAD =
 const hostOf = (url: string) => /^https?:\/\/([^/]+)\//.exec(url)?.[1];
 const pathOf = (url: string) => url.replace(/^https?:\/\/[^/]+\//, '');
 
-async function homeOf(
-  lookups: GhLookups,
-): Promise<Omit<Target, 'number' | 'state' | 'mergeState'> | null> {
+type Home = Omit<Target, 'number' | 'state' | 'mergeState'>;
+
+async function homeRead(lookups: GhLookups): Promise<Home | { slow: boolean }> {
   const home = read(await lookups.repoUrl(), 'the current repository');
-  if (home.asks !== undefined) return null;
+  if (home.asks !== undefined) return { slow: home.slow === true };
   const here = home.out.trim().toLowerCase();
   const m = /^([^/]+)\/[^/]+$/.exec(pathOf(here));
-  if (hostOf(here) === undefined || m === null) return null;
+  if (hostOf(here) === undefined || m === null) return { slow: false };
   return { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' };
+}
+
+async function homeOf(lookups: GhLookups): Promise<Home | null> {
+  const home = await homeRead(lookups);
+  return 'slow' in home ? null : home;
 }
 
 // A delete grant, not a push grant, fits a delete (pushFits), and its question
@@ -246,8 +250,10 @@ async function deleteTail(
 ): Promise<string> {
   const ask = `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`;
   if (repo === null) return ask;
-  const home = await homeOf(lookups);
-  if (home === null) return `The gate could not read which repository this is. ${UNREAD}`;
+  const home = await homeRead(lookups);
+  if ('slow' in home) {
+    return `The gate could not read which repository this is. ${home.slow ? SLOW : UNREAD}`;
+  }
   return home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
     ? ask
     : `It deletes \`${name}\` in \`${repo}\`, which a delete question names only on \`origin\`: give the user the command to run themselves.`;
@@ -330,9 +336,9 @@ function pullRequestOnce(lookups: GhLookups): GhLookups {
 async function mergeStep(
   lookups: GhLookups,
   lookup: readonly string[],
-): Promise<{ step: 'merge' | 'release' } | { asks: string }> {
+): Promise<{ step: 'merge' | 'release' } | { asks: string; slow?: true }> {
   const pr = await lookups.pullRequest(lookup, MERGED);
-  if ('asks' in pr) return { asks: pr.asks };
+  if ('asks' in pr) return pr.slow ? { asks: pr.asks, slow: true } : { asks: pr.asks };
   return { step: !pr.cross && pr.branch === VERSION_BRANCH ? 'release' : 'merge' };
 }
 
@@ -764,8 +770,23 @@ export async function judgeGh(
         const refused = 'asks' in which || !mayHere[which.step];
         if (refused && lost !== null) return { deny: lost };
         if ('asks' in which && mayHere.merge) {
+          if (which.slow === true) {
+            return {
+              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${SLOW} If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command: ${shown}`,
+            };
+          }
+          const pull =
+            target === null
+              ? null
+              : target.home
+                ? target.number
+                : `${target.repo}#${target.number}`;
+          const ask =
+            pull === null
+              ? askThem({ step: 'merge-release', pull: '62' }, shown)
+              : askFor({ step: 'merge-release', pull }, shown);
           return {
-            deny: `the merge may be a release, which the user has not allowed: ${which.asks}. Nothing ran. To merge it, ${askThem({ step: 'merge-release', pull: '62' }, shown)}`,
+            deny: `the merge may be a release, which the user has not allowed: ${which.asks}. Nothing ran. To merge it, ${ask}`,
           };
         }
         if ('asks' in which) return refuse('merge', which.asks);
