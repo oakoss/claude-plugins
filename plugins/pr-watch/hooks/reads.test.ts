@@ -556,7 +556,9 @@ describe('a merged pull request', () => {
     await clock.advance(1000);
     const ui = await band($);
     expect(await lineIn(ui)).toBe('#128 merged into main · ✗ Release: Publish failed');
-    await clock.advance(1_800_000);
+    // A tick runs every simulated second, so each minute advanced costs time;
+    // ten minutes reads the trunk past the 8 failures that end a watch.
+    await clock.advance(10 * MINUTE);
     expect(seen.runs.filter(isTrunkRead).length).toBeGreaterThan(8);
     expect(await lineIn(ui)).toBe('#128 merged into main · ✗ Release: Publish failed');
   });
@@ -717,7 +719,7 @@ describe('GitHub out of reach', () => {
     expect(await lineIn(ui)).toMatch(/^#128 ● CI \dm\d\ds$/);
     await clock.advance(16_000);
     expect(await lineIn(ui)).toMatch(/^#128 ● CI \dm\d\ds · offline, retrying$/);
-    await clock.advance(30 * 60_000);
+    await clock.advance(17 * MINUTE);
     expect(await lineIn(ui)).toMatch(/ · offline, retrying$/);
     // Told once, some 15 minutes in, that it keeps trying; never given up on.
     expect(seen.toasts).toEqual([
@@ -742,7 +744,8 @@ describe('GitHub out of reach', () => {
     await clock.advance(1000);
     const ui = await band($);
     gh.rejects = 'aborted: still running after 30000ms';
-    await clock.advance(30 * 60_000);
+    // Past twice the 15 minutes before the first tell, so a second one would show.
+    await clock.advance(31 * MINUTE);
     expect(await lineIn(ui)).toMatch(/ · offline, retrying$/);
     expect(seen.toasts).toEqual([
       expect.stringMatching(/^pr-watch cannot reach github\.com: .*still running after 30000ms/),
