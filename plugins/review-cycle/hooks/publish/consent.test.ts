@@ -180,9 +180,7 @@ describe('an epic mandate', () => {
     fakeWorld(on, pushing({ git: remoteSide(main) }));
     await doEpic($);
     const r = await bash($, 'git push origin main');
-    expect(
-      denied(r, 'it pushes to `main`, the default branch. The user must agree to it by name'),
-    ).toBe(true);
+    expect(denied(r, 'it pushes to `main`, the default branch. To push there')).toBe(true);
   });
   test('a setting that stops later stands', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('release') }, git: remoteSide({}) }));

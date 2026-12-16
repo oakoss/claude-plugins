@@ -816,7 +816,7 @@ describe('a push the user did not ask for', () => {
     expect(
       denied(
         r,
-        'then run the command again; otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn, and when they answer, call act_on so.',
+        'then run the command again; otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, keeping every name in it, and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
       ),
     ).toBe(true);
     expect(denied(r, 'The command: git push origin fix/x')).toBe(true);
@@ -1808,8 +1808,9 @@ describe('the stop-before setting', () => {
           : `This push asks whatever the setting: ${reason}.`;
       expect(denied(r, first)).toBe(true);
       // A yes to the named question grants it, which the agent cannot tell unasked.
-      const byName = 'a yes to a question that asks to push it by name does';
-      expect(denied(r, byName)).toBe(then.startsWith('Push') || then === 'split');
+      if (then.startsWith('Push')) {
+        expect(denied(r, 'a plain yes to that question covers it')).toBe(true);
+      }
       await asked($, ASK.push);
       if (then === 'refused') {
         expect(denied(await bash($, command), 'Write the remote and branch out.')).toBe(true);

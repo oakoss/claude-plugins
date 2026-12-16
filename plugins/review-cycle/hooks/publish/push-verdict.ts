@@ -148,9 +148,7 @@ export const handOver = (shown: string): string =>
   `The gate never does that for the user. ${HAND_OVER} The command: ${shown}`;
 
 export function unnamedTail({ offers }: Unnamed, shown: string): string {
-  return offers === null
-    ? handOver(shown)
-    : `The user must agree to it by name: a yes to a question that asks to push it by name does. To push there, ${askUser(offers, shown)}`;
+  return offers === null ? handOver(shown) : `To push there, ${askUser(offers, shown)}`;
 }
 
 // The refusal of a push the user asked for that still needs something.

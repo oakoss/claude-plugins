@@ -53,8 +53,7 @@ describe('what a grant covers', () => {
 const URL = '/tmp/remote.git';
 const dry = (...lines: string[]) => [`To ${URL}`, ...lines, 'Done'].join('\n');
 const MAIN = new Map<string, DefaultBranch>([[URL, { branch: 'main' }]]);
-const BY_NAME =
-  'The user must agree to it by name: a yes to a question that asks to push it by name does.';
+const BY_NAME = 'a plain yes to that question covers it';
 const TO_MAIN_WHY = 'it pushes to `main`, the default branch';
 
 const core = (line: string) => askingReason(parseDryRun(dry(line)), MAIN, true);
@@ -247,7 +246,7 @@ describe('what a push that still needs something says, on either path', () => {
       'the user asked for a push, but it names no branch, so nothing ran. Name one.',
     );
     expect(coveredRefusal(tag, 'cmd')).toMatch(
-      /so nothing ran\. The user must agree .* To push there, .*\{"step":"push-tag","version":"v1"\}.* The command: cmd$/,
+      /so nothing ran\. To push there, .*\{"step":"push-tag","version":"v1"\}.*a plain yes to that question covers it\..* The command: cmd$/,
     );
     expect(coveredRefusal(never, 'cmd')).toContain('The gate never does that for the user.');
     expect(coveredRefusal(never, 'cmd')).not.toContain(BY_NAME);
@@ -263,7 +262,7 @@ describe('what a push that still needs something says, on either path', () => {
       },
     };
     expect(coveredRefusal(two, 'cmd')).toContain('run it as one command for each of these');
-    expect(coveredRefusal(two, 'cmd').split(BY_NAME)).toHaveLength(2);
+    expect(coveredRefusal(two, 'cmd')).toContain('keeping every name each one has');
     expect(coveredRefusal(two, 'cmd')).toContain(
       "no stop word in it (wait, not yet, hold, don't) is about that step",
     );

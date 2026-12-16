@@ -126,7 +126,9 @@ describe('GitHub writes on the ladder', () => {
     expect(at).toMatchObject({ deny: expect.stringContaining('has not asked for a pull request') });
     expect(at).toMatchObject({ deny: expect.stringContaining('To open one,') });
     expect(at).toMatchObject({
-      deny: expect.stringContaining('whether to open a pull request, and end'),
+      deny: expect.stringContaining(
+        'whether to open a pull request, keeping every name in it, and end',
+      ),
     });
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
       ran: [],
@@ -155,7 +157,7 @@ describe('GitHub writes on the ladder', () => {
   test('a refused pull request action names no other step of its command', async () => {
     const r = await judge([READY, merge(false)], world('open PR'));
     expect('deny' in r ? r.deny : '').toContain(
-      'whether to mark the pull request ready for review, and end',
+      'whether to mark the pull request ready for review, keeping every name in it, and end',
     );
   });
 
@@ -173,7 +175,9 @@ describe('GitHub writes on the ladder', () => {
           { grant: grant(), ...(layers && { layers }) },
           world('open PR').lookups,
         );
-        expect('deny' in r ? r.deny : '').toContain(`whether to ${what}, and end`);
+        expect('deny' in r ? r.deny : '').toContain(
+          `whether to ${what}, keeping every name in it, and end`,
+        );
       }
       expect(await judge(actions, world('open PR'), grant({ pr: true }))).toEqual({ ran: [] });
     },
@@ -390,9 +394,7 @@ describe('a push through GitHub', () => {
   test('a requested push to the default branch asks unless the request named it', async () => {
     const main = push({ branch: 'main', repo: 'o/r' });
     expect(await judge([main], world('release'), grant({ push: 'push' }))).toMatchObject({
-      deny: expect.stringContaining(
-        '`main`, the default branch, so nothing ran. The user must agree to it by name',
-      ),
+      deny: expect.stringContaining('`main`, the default branch, so nothing ran. To push there'),
     });
     expect(
       await judge([main], world('push'), grant({ push: 'push', pushNamed: ['main'] })),
