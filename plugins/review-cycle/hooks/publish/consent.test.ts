@@ -181,10 +181,7 @@ describe('an epic mandate', () => {
     await doEpic($);
     const r = await bash($, 'git push origin main');
     expect(
-      denied(
-        r,
-        'it pushes to `main`, the default branch, which needs the user to agree to it by name',
-      ),
+      denied(r, 'it pushes to `main`, the default branch. The user must agree to it by name'),
     ).toBe(true);
   });
   test('a setting that stops later stands', async ($, on) => {

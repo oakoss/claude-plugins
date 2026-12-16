@@ -1766,13 +1766,13 @@ describe('the stop-before setting', () => {
     [
       'git push origin main',
       [' \trefs/heads/main:refs/heads/main\tb65222b..9f4a349'],
-      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question that asks to push it by name does',
+      'it pushes to `main`, the default branch',
       'Push to `main`?',
     ],
     [
       'git push origin @',
       [' \tHEAD:refs/heads/main\tb65222b..9f4a349'],
-      'it pushes to `main`, the default branch, which needs the user to agree to it by name: a yes to a question that asks to push it by name does',
+      'it pushes to `main`, the default branch',
       'Push to `main`?',
     ],
     ['git push origin v1', TAG, 'it pushes the tag `v1`', 'Push the `v1` tag?'],
@@ -1807,6 +1807,9 @@ describe('the stop-before setting', () => {
           ? 'so the gate cannot check that a reviewer saw what it publishes'
           : `This push asks whatever the setting: ${reason}.`;
       expect(denied(r, first)).toBe(true);
+      // A yes to the named question grants it, which the agent cannot tell unasked.
+      const byName = 'a yes to a question that asks to push it by name does';
+      expect(denied(r, byName)).toBe(then.startsWith('Push') || then === 'split');
       await asked($, ASK.push);
       if (then === 'refused') {
         expect(denied(await bash($, command), 'Write the remote and branch out.')).toBe(true);

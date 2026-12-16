@@ -391,7 +391,7 @@ describe('a push through GitHub', () => {
     const main = push({ branch: 'main', repo: 'o/r' });
     expect(await judge([main], world('release'), grant({ push: 'push' }))).toMatchObject({
       deny: expect.stringContaining(
-        '`main`, the default branch, which needs the user to agree to it by name',
+        '`main`, the default branch, so nothing ran. The user must agree to it by name',
       ),
     });
     expect(
