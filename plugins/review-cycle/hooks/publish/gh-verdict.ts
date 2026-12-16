@@ -231,20 +231,26 @@ const hostOf = (url: string) => /^https?:\/\/([^/]+)\//.exec(url)?.[1];
 const pathOf = (url: string) => url.replace(/^https?:\/\/[^/]+\//, '');
 
 type Home = Omit<Target, 'number' | 'state' | 'mergeState'>;
+type HomeRead = { home: Home } | { failed: 'slow' | 'unread' };
 
-async function homeRead(lookups: GhLookups): Promise<Home | { slow: boolean }> {
+async function homeRead(lookups: GhLookups): Promise<HomeRead> {
   const home = read(await lookups.repoUrl(), 'the current repository');
-  if (home.asks !== undefined) return { slow: home.slow === true };
+  if (home.asks !== undefined) return { failed: home.slow === true ? 'slow' : 'unread' };
   const here = home.out.trim().toLowerCase();
   const m = /^([^/]+)\/[^/]+$/.exec(pathOf(here));
-  if (hostOf(here) === undefined || m === null) return { slow: false };
-  return { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' };
+  if (hostOf(here) === undefined || m === null) return { failed: 'unread' };
+  return {
+    home: { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' },
+  };
 }
 
 async function homeOf(lookups: GhLookups): Promise<Home | null> {
-  const home = await homeRead(lookups);
-  return 'slow' in home ? null : home;
+  const r = await homeRead(lookups);
+  return 'home' in r ? r.home : null;
 }
+
+const UNREAD_HOME = 'The gate could not read which repository this is.';
+const failedRemedy = (r: { failed: 'slow' | 'unread' }) => (r.failed === 'slow' ? SLOW : UNREAD);
 
 // A delete grant, not a push grant, fits a delete (pushFits), and its question
 // names `origin`, so it is offered only for this repository's branch.
@@ -255,11 +261,9 @@ async function deleteTail(
 ): Promise<string> {
   const ask = `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`;
   if (repo === null) return ask;
-  const home = await homeRead(lookups);
-  if ('slow' in home) {
-    return `The gate could not read which repository this is. ${home.slow ? SLOW : UNREAD}`;
-  }
-  return home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
+  const r = await homeRead(lookups);
+  if ('failed' in r) return `${UNREAD_HOME} ${failedRemedy(r)}`;
+  return r.home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
     ? ask
     : `It deletes \`${name}\` in \`${repo}\`, which a delete question names only on \`origin\`: give the user the command to run themselves.`;
 }
