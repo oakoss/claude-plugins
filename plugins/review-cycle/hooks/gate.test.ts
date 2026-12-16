@@ -2381,7 +2381,7 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'looking up the pull request it merges failed')).toBe(true);
     expect(denied(r, 'GitHub did not answer in time')).toBe(true);
     expect(denied(r, 'Run the same command again')).toBe(true);
-    expect(denied(r, 'written out whole, to run themselves. The command:')).toBe(true);
+    expect(denied(r, "it may merge oakum's version pull request, which releases")).toBe(true);
     const views = w.calls.filter((c) => c.argv.slice(0, 3).join(' ') === 'gh pr view');
     // The merge lookup for the grant, retried; then the release lookup the
     // setting alone needs.
@@ -2410,6 +2410,21 @@ describe('the stop-before setting', () => {
       rejectWith: 'aborted: still running after 5000ms',
     });
     await asked($, 'Merge #62?');
+    const first = await bash($, 'gh pr merge 62');
+    expect(denied(first, 'Run the same command again')).toBe(true);
+    const again = await bash($, 'gh pr merge 62');
+    expect(denied(again, 'has not asked for a release')).toBe(true);
+    expect(ran(first) || ran(again)).toBe(false);
+  });
+  test('run again after a slow lookup, an unasked merge of the version pull request still needs a release', async ($, on) => {
+    let tries = 0;
+    fakeWorld(on, {
+      settings: { local: stops('release') },
+      git: github('oakum/version-packages'),
+      reject: (a) => a.startsWith('gh pr view') && a.includes('isCrossRepository') && tries++ === 0,
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await say($, 'fix the parser');
     const first = await bash($, 'gh pr merge 62');
     expect(denied(first, 'Run the same command again')).toBe(true);
     const again = await bash($, 'gh pr merge 62');
@@ -2758,6 +2773,63 @@ describe('the stop-before setting', () => {
     // Each layer is bound by the number GitHub resolves, as `gh pr merge` is.
     expect(looked.some((a) => a.startsWith('gh pr view 2 '))).toBe(true);
     expect(looked.some((a) => a.startsWith('gh pr view 3 '))).toBe(true);
+  });
+  test('a stack merge whose repository cannot be read says so, not that the user named too little', async ($, on) => {
+    const stack = JSON.stringify({
+      number: 4,
+      pull_requests: [
+        { number: 2, merged_at: null },
+        { number: 3, merged_at: null },
+      ],
+    });
+    let repoRead: Partial<Run> = { exitCode: 1, stderr: 'boom' };
+    const answers = (a: string): Partial<Run> | null =>
+      a === 'gh api repos/{owner}/{repo}/stacks/4'
+        ? { stdout: stack }
+        : a.startsWith('gh repo view') && a.includes('.url')
+          ? repoRead
+          : github('two')(a);
+    fakeWorld(on, {
+      settings: { local: stops('push') },
+      git: answers,
+      reject: (a) => repoRead.exitCode === undefined && a.startsWith('gh repo view'),
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await asked($, 'Merge up to o/r#3?');
+    const failed = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(failed, 'could not read which repository this is')).toBe(true);
+    expect(denied(failed, 'gh auth status')).toBe(true);
+    expect(denied(failed, 'has not named them all')).toBe(false);
+    expect(denied(failed, 'which releases')).toBe(false);
+    repoRead = {};
+    const slow = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(slow, 'GitHub did not answer in time')).toBe(true);
+    expect(denied(slow, "it may merge oakum's version pull request, which releases")).toBe(true);
+    expect(ran(failed) || ran(slow)).toBe(false);
+  });
+  test('an unread repository is blamed only when the layers the user named could cover the stack', async ($, on) => {
+    const stack = JSON.stringify({
+      number: 4,
+      pull_requests: [
+        { number: 2, merged_at: null },
+        { number: 3, merged_at: null },
+      ],
+    });
+    const answers = (a: string): Partial<Run> | null =>
+      a === 'gh api repos/{owner}/{repo}/stacks/4'
+        ? { stdout: stack }
+        : a.startsWith('gh repo view') && a.includes('.url')
+          ? { exitCode: 1, stderr: 'boom' }
+          : github('two')(a);
+    fakeWorld(on, { settings: { local: stops('push') }, git: answers });
+    await asked($, 'Merge o/r#2?');
+    const r = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(r, 'has not named them all')).toBe(true);
+    expect(denied(r, 'could not read which repository this is')).toBe(false);
+    await asked($, 'Merge o/r#2 and o/r#3?');
+    const all = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(all, 'could not read which repository this is')).toBe(true);
+    expect(denied(all, 'has not named them all')).toBe(false);
   });
   test('a stack push the setting lets through runs while it overwrites only what this agent pushed', async ($, on) => {
     const MINE = 'a'.repeat(40);
@@ -3311,6 +3383,17 @@ describe('the stop-before setting', () => {
     expect(denied(r, 'could not read which repository this is')).toBe(true);
     expect(denied(r, 'Run the same command again')).toBe(true);
     expect(denied(r, 'gh auth status')).toBe(false);
+  });
+  test('a branch delete whose repository URL cannot be parsed is not taken as slow', async ($, on) => {
+    const gh = github('fix/x');
+    const git = (a: string) =>
+      a.startsWith('gh repo view') && a.includes('.url') ? { stdout: 'not a url\n' } : gh(a);
+    fakeWorld(on, { settings: { local: stops('never stop') }, git });
+    await say($, 'fix the parser');
+    const r = await bash($, 'gh api -X DELETE repos/o/r/git/refs/heads/old');
+    expect(denied(r, 'could not read which repository this is')).toBe(true);
+    expect(denied(r, 'gh auth status')).toBe(true);
+    expect(denied(r, 'GitHub did not answer in time')).toBe(false);
   });
   test('a GitHub write that names no branch says to name one instead of asking', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('push') }, git: github('fix/x') });

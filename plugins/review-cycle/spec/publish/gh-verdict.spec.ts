@@ -533,6 +533,7 @@ describe('a refusal that names a step', () => {
     });
     expect(r).toMatchObject({ deny: expect.stringContaining('`gh auth status`') });
     expect(r).not.toMatchObject({ deny: expect.stringContaining('Merge #116?') });
+    expect(r).not.toMatchObject({ deny: expect.stringContaining('which releases') });
   });
 });
 
@@ -632,7 +633,9 @@ describe('a merge', () => {
       });
       const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
       expect(await judge([merge(false)], slow, grant({ merge: true }))).toMatchObject({
-        deny: expect.stringContaining('written out whole, to run themselves. The command:'),
+        deny: expect.stringContaining(
+          "to run themselves. If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command:",
+        ),
       });
     });
 
@@ -1367,7 +1370,9 @@ describe('gh stack merge', () => {
     });
     const slow = world('release', {}, undefined, () => ({ asks: 'timed out', slow: true }));
     expect(await judge([m(4)], slow, grant({ merge: true }))).toMatchObject({
-      deny: expect.stringContaining('written out whole, to run themselves. The command:'),
+      deny: expect.stringContaining(
+        "to run themselves. If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command:",
+      ),
     });
   });
 });

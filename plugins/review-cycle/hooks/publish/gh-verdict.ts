@@ -218,6 +218,11 @@ async function stackSetOf(
 // A lookup GitHub was too slow to answer is retried, then the command handed to the user.
 const SLOW =
   'GitHub did not answer in time. Run the same command again, and the gate checks it once GitHub answers; if it fails the same way again, give the user the gh command that does the same, written out whole, to run themselves.';
+// A merge the gate could not tell from a release, handed to the user.
+const HANDOVER =
+  "If you hand it over, tell the user it may merge oakum's version pull request, which releases.";
+const mergeRemedy = (remedy: string, shown: string) =>
+  remedy === SLOW ? `${SLOW} ${HANDOVER} The command: ${shown}` : `${remedy} The command: ${shown}`;
 // Asking the user again would not help: the next yes meets the same failure.
 const UNREAD =
   'Check that gh can reach GitHub (`gh auth status`), then run the same command again; tell the user if it still fails.';
@@ -226,20 +231,29 @@ const hostOf = (url: string) => /^https?:\/\/([^/]+)\//.exec(url)?.[1];
 const pathOf = (url: string) => url.replace(/^https?:\/\/[^/]+\//, '');
 
 type Home = Omit<Target, 'number' | 'state' | 'mergeState'>;
+type HomeRead = { home: Home } | { failed: 'slow' | 'unread' };
 
-async function homeRead(lookups: GhLookups): Promise<Home | { slow: boolean }> {
+async function homeRead(lookups: GhLookups): Promise<HomeRead> {
   const home = read(await lookups.repoUrl(), 'the current repository');
-  if (home.asks !== undefined) return { slow: home.slow === true };
+  if (home.asks !== undefined) return { failed: home.slow === true ? 'slow' : 'unread' };
   const here = home.out.trim().toLowerCase();
   const m = /^([^/]+)\/[^/]+$/.exec(pathOf(here));
-  if (hostOf(here) === undefined || m === null) return { slow: false };
-  return { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' };
+  if (hostOf(here) === undefined || m === null) return { failed: 'unread' };
+  return {
+    home: { repo: m[0], home: true, homeOwner: m[1] ?? '', github: hostOf(here) === 'github.com' },
+  };
 }
 
 async function homeOf(lookups: GhLookups): Promise<Home | null> {
-  const home = await homeRead(lookups);
-  return 'slow' in home ? null : home;
+  const r = await homeRead(lookups);
+  return 'failed' in r ? null : r.home;
 }
+
+const UNREAD_HOME = 'The gate could not read which repository this is.';
+// A layer named bare or with any repository, by its number alone.
+const byNumber = (named: string, n: number | undefined) =>
+  n !== undefined && named.slice(named.lastIndexOf('#') + 1) === String(n);
+const failedRemedy = (r: { failed: 'slow' | 'unread' }) => (r.failed === 'slow' ? SLOW : UNREAD);
 
 // A delete grant, not a push grant, fits a delete (pushFits), and its question
 // names `origin`, so it is offered only for this repository's branch.
@@ -250,11 +264,9 @@ async function deleteTail(
 ): Promise<string> {
   const ask = `To go ahead, ${askFor({ step: 'delete', branch: name }, shown)}`;
   if (repo === null) return ask;
-  const home = await homeRead(lookups);
-  if ('slow' in home) {
-    return `The gate could not read which repository this is. ${home.slow ? SLOW : UNREAD}`;
-  }
-  return home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
+  const r = await homeRead(lookups);
+  if ('failed' in r) return `${UNREAD_HOME} ${failedRemedy(r)}`;
+  return r.home.repo === repo.toLowerCase().split('/').slice(-2).join('/')
     ? ask
     : `It deletes \`${name}\` in \`${repo}\`, which a delete question names only on \`origin\`: give the user the command to run themselves.`;
 }
@@ -686,7 +698,7 @@ export async function judgeGh(
             const remedy =
               t.remedy === null
                 ? `To go ahead, ${askThem(GH_ASK.merge, shown)}`
-                : `${t.remedy} The command: ${shown}`;
+                : mergeRemedy(t.remedy, shown);
             lost =
               'unread' in t
                 ? `GitHub could not be read (${t.asks}), so the gate cannot tell which pull request this merges or rule out oakum's version pull request, and nothing ran. ${remedy}`
@@ -710,7 +722,7 @@ export async function judgeGh(
               const remedy =
                 pointing.remedy === null
                   ? `To go ahead, ${askMerge(t, shown)}`
-                  : `${pointing.remedy} The command: ${shown}`;
+                  : mergeRemedy(pointing.remedy, shown);
               lost = `the user named no pull request, and the gate cannot tell whether #${t.number} is this branch's or the version pull request: ${pointing.asks}, so nothing ran. ${remedy}`;
               if (!unasked) return { deny: lost };
             }
@@ -772,7 +784,7 @@ export async function judgeGh(
         if ('asks' in which && mayHere.merge) {
           if (which.slow === true) {
             return {
-              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${SLOW} If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command: ${shown}`,
+              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${mergeRemedy(SLOW, shown)}`,
             };
           }
           const pull =
@@ -956,7 +968,7 @@ export async function judgeGh(
         if ('asks' in set) {
           const remedy = set.remedy ?? 'Give the user the command to run themselves.';
           return {
-            deny: `\`gh stack merge\` merges a pull request and every unmerged one below it, and the gate cannot tell which: ${set.asks}, so nothing ran. ${remedy} The command: ${shown}`,
+            deny: `\`gh stack merge\` merges a pull request and every unmerged one below it, and the gate cannot tell which: ${set.asks}, so nothing ran. ${mergeRemedy(remedy, shown)}`,
           };
         }
         const listed = set.prs.map((n) => `#${n}`).join(', ');
@@ -965,20 +977,25 @@ export async function judgeGh(
         const top = set.prs.at(-1);
         const named = granted.mergeNamed;
         // A layer named with its repository ("o/r#2") needs this repository read.
-        const here = [...named, ...granted.mergeStack].some((n) => n.includes('#'))
-          ? await homeOf(lookups)
+        const homeLookup = [...named, ...granted.mergeStack].some((n) => n.includes('#'))
+          ? await homeRead(lookups)
           : null;
+        const unread = homeLookup !== null && 'failed' in homeLookup ? homeLookup : null;
+        const here = homeLookup === null || 'failed' in homeLookup ? null : homeLookup.home;
         const isLayer = (named: string, n: number | undefined) =>
           n !== undefined &&
           (here === null
             ? named === String(n)
             : namesTarget(named, { ...here, number: String(n) }));
-        const stacked = granted.mergeStack.some(
-          (t) =>
-            t === 'stack' ||
-            (set.stack && typeof action.target === 'number' && t === `stack:${action.target}`) ||
-            (t.startsWith('upto:') && isLayer(t.slice('upto:'.length), top)),
-        );
+        // Whether the grant names the stack, by a layer matcher.
+        const stackedBy = (layer: typeof isLayer) =>
+          granted.mergeStack.some(
+            (t) =>
+              t === 'stack' ||
+              (set.stack && typeof action.target === 'number' && t === `stack:${action.target}`) ||
+              (t.startsWith('upto:') && layer(t.slice('upto:'.length), top)),
+          );
+        const stacked = stackedBy(isLayer);
         const layerGrant = stacked
           ? { ...granted, merge: true, mergeNamed: set.prs.map(String) }
           : granted;
@@ -992,6 +1009,16 @@ export async function judgeGh(
           asks(ladder, 'merge') &&
           !set.prs.every((n) => named.some((e) => isLayer(e, n)))
         ) {
+          // The unread repository is to blame only when reading it could cover
+          // the stack: when the layers match by number alone.
+          if (
+            unread !== null &&
+            (stackedBy(byNumber) || set.prs.every((n) => named.some((e) => byNumber(e, n))))
+          ) {
+            return {
+              deny: `\`gh stack merge\` merges ${listed} together, and the user named some with their repository. ${UNREAD_HOME} Nothing ran. ${mergeRemedy(failedRemedy(unread), shown)}`,
+            };
+          }
           return {
             deny: `\`gh stack merge\` merges ${listed} together, and the user has not named them all, so nothing ran. To merge them, ${askFor({ step: 'merge', pulls: [bottom, ...above] }, shown)}`,
           };
