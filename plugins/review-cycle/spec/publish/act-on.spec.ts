@@ -112,8 +112,8 @@ describe('inputOf, which refusals hand the agent for act_on', () => {
   });
 });
 
-const handed = (offers: Offer[]) =>
-  /end your reply on the question "([^"]+)"/.exec(askUser(offers, 'cmd'))?.[1] ?? '';
+const handed = (offers: Offer[], sample = false) =>
+  /end your reply on the question "([^"]+)"/.exec(askUser(offers, 'cmd', sample))?.[1] ?? '';
 
 // A refusal promises that a plain yes to the question it hands over grants the
 // step; that holds only while askUser's question carries what act_on reads.
@@ -121,13 +121,24 @@ describe('the question a refusal hands over', () => {
   test.each(STEPS.map(([input]) => [input]))('a plain yes to it grants %o', (input) => {
     expect(refusal(input, 'yes', 'yes', handed([offer(input)]))).toBeNull();
   });
-  test('a plain yes to the one question for several steps grants each', () => {
-    const steps = [
-      { step: 'push', branch: 'main' },
-      { step: 'push-tag', version: 'v1' },
-    ];
+  test.each([
+    [
+      [
+        { step: 'push', branch: 'main' },
+        { step: 'push-tag', version: 'v1' },
+      ],
+    ],
+    [[{ step: 'pr' }, { step: 'merge', pulls: ['7'] }]],
+  ])('a plain yes to the one question for %o grants each', (steps) => {
     const question = handed(steps.map((s) => offer(s)));
     for (const input of steps) expect(refusal(input, 'yes', 'yes', question)).toBeNull();
+  });
+  test('a sample question grants the real target once its example is replaced', () => {
+    const question = handed([offer({ step: 'merge', pulls: ['116'] })], true);
+    expect(question).toBe('Merge #116?');
+    const real = { step: 'merge', pulls: ['42'] };
+    expect(refusal(real, 'yes', 'yes', question.replace('#116', '#42'))).toBeNull();
+    expect(refusal(real, 'yes', 'yes', question)).not.toBeNull();
   });
 });
 
