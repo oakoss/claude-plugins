@@ -101,11 +101,6 @@ async function clearOffGates($: $): Promise<void> {
   await clearPublish($);
 }
 
-// The gate watches Bash with a function hook, not the classic PreToolUse
-// bridge. While any `tool.call { tool: "Bash" }` hook is loaded, Bash inside an
-// `isolation: "worktree"` subagent is refused (anthropics/claude-code#92533);
-// the bridge avoids that at the cost of a stub script, should it matter.
-
 type StatusHook = MatchedHook<'tool.call', { tool: 'mcp__review-cycle__status' }>;
 type ConfigHook = MatchedHook<
   'config.set',
