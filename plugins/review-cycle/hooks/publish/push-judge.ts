@@ -256,8 +256,8 @@ async function remoteAt(git: Git, top: string, url: string): Promise<string | un
 }
 
 // The gate does not ask: the agent ends its reply on the question the refusal
-// hands it, and the user's answer grants through act_on. `always` is why this push asks whatever the
-// setting, when it does.
+// hands it, and the user's answer grants through act_on. `always` is why this
+// push asks whatever the setting, when it does.
 function pushRefusal(
   consent: PushConsent,
   missing: Needed,
