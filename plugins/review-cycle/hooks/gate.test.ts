@@ -806,7 +806,7 @@ describe('a push the user did not ask for', () => {
     await say($, 'fix the parser');
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, 'the user has not asked for a push, so nothing ran.')).toBe(true);
-    expect(denied(r, 'ask the user in your own words whether to push `fix/x`')).toBe(true);
+    expect(denied(r, 'end your reply on the question "Push `fix/x` to `origin`?"')).toBe(true);
     expect(
       denied(
         r,
@@ -816,7 +816,7 @@ describe('a push the user did not ask for', () => {
     expect(
       denied(
         r,
-        'then run the command again; otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, keeping every name in it, and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
+        'then run the command again; otherwise stop, say in your own words what it does, end your reply on the question "Push `fix/x` to `origin`?", and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
       ),
     ).toBe(true);
     expect(denied(r, 'The command: git push origin fix/x')).toBe(true);
@@ -1808,8 +1808,8 @@ describe('the stop-before setting', () => {
           : `This push asks whatever the setting: ${reason}.`;
       expect(denied(r, first)).toBe(true);
       // A yes to the named question grants it, which the agent cannot tell unasked.
-      if (then.startsWith('Push')) {
-        expect(denied(r, 'a plain yes to that question covers it')).toBe(true);
+      if (then.startsWith('Push') || then === 'split') {
+        expect(denied(r, 'a plain yes to that question covers')).toBe(true);
       }
       await asked($, ASK.push);
       if (then === 'refused') {
@@ -2513,7 +2513,7 @@ describe('the stop-before setting', () => {
     await say($, 'fix the parser');
     const comment = await bash($, 'gh pr comment 116 --body done');
     expect(denied(comment, 'the user has not asked for a comment on GitHub')).toBe(true);
-    expect(denied(comment, 'whether to comment on #116')).toBe(true);
+    expect(denied(comment, 'the question "Comment on #116?"')).toBe(true);
     expect(denied(comment, '{"step":"comment","pulls":["116"]}, then run')).toBe(true);
     const issue = await bash($, 'gh issue comment 9 --body ok');
     expect(denied(issue, '{"step":"comment","pulls":["9"]}, then run')).toBe(true);
@@ -2658,7 +2658,7 @@ describe('the stop-before setting', () => {
     expect(denied(beside, 'If it opens the pull request of `three`, `four`')).toBe(true);
     expect(denied(beside, 'as its own command')).toBe(true);
     const ready = await bash($, 'gh pr ready 5');
-    expect(denied(ready, 'whether to mark the pull request ready for review')).toBe(true);
+    expect(denied(ready, 'the question "Mark the pull request ready for review?"')).toBe(true);
     expect(denied(ready, '"step":"pr"')).toBe(true);
     expect(denied(ready, 'If it opens the pull request of')).toBe(false);
     expect(ran(await bash($, createFor('three')))).toBe(true);

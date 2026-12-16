@@ -221,7 +221,7 @@ describe('the steps act_on grants', () => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 3');
-    expect(denied(r, 'ask the user in your own words')).toBe(true);
+    expect(denied(r, 'end your reply on the question "Merge #3?"')).toBe(true);
     expect(denied(r, 'call mcp__review-cycle__act_on')).toBe(true);
     await grant($, { step: 'merge', pulls: ['3'] }, 'merge #3');
     expect(ran(await bash($, 'gh pr merge 3'))).toBe(true);

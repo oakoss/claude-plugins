@@ -127,7 +127,7 @@ describe('GitHub writes on the ladder', () => {
     expect(at).toMatchObject({ deny: expect.stringContaining('To open one,') });
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'whether to open a pull request, keeping every name in it, and end',
+        'end your reply on the question "Open a pull request?", and end your turn',
       ),
     });
     expect(await judge([{ kind: 'pr' }], world('open PR'), grant({ pr: true }))).toEqual({
@@ -147,7 +147,7 @@ describe('GitHub writes on the ladder', () => {
         world('open PR').lookups,
       );
       const deny = 'deny' in r ? r.deny : '';
-      expect(deny).toContain(`whether to ${what}`);
+      expect(deny).toContain(`the question "${what.charAt(0).toUpperCase()}${what.slice(1)}?"`);
       expect(deny).toContain('To run it,');
       expect(deny).toContain('{"step":"pr"}');
       expect(deny).not.toContain('--head <layer>');
@@ -157,7 +157,7 @@ describe('GitHub writes on the ladder', () => {
   test('a refused pull request action names no other step of its command', async () => {
     const r = await judge([READY, merge(false)], world('open PR'));
     expect('deny' in r ? r.deny : '').toContain(
-      'whether to mark the pull request ready for review, keeping every name in it, and end',
+      'the question "Mark the pull request ready for review?", and end your turn',
     );
   });
 
@@ -176,7 +176,7 @@ describe('GitHub writes on the ladder', () => {
           world('open PR').lookups,
         );
         expect('deny' in r ? r.deny : '').toContain(
-          `whether to ${what}, keeping every name in it, and end`,
+          `the question "${what.charAt(0).toUpperCase()}${what.slice(1)}?", and end your turn`,
         );
       }
       expect(await judge(actions, world('open PR'), grant({ pr: true }))).toEqual({ ran: [] });
@@ -247,7 +247,7 @@ describe('GitHub writes on the ladder', () => {
       ran: [{ step: 'comment' }],
     });
     const r = await judge([comment], world('open PR'));
-    expect(r).toMatchObject({ deny: expect.stringContaining('whether to comment on #446') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('the question "Comment on #446?"') });
     expect(r).toMatchObject({
       deny: expect.stringContaining('{"step":"comment","pulls":["446"]}'),
     });
@@ -508,9 +508,12 @@ describe('a refusal that names a step', () => {
     { step: 'delete', branch: 'fix/x' },
   ])('$step: says to ask, and hands act_on an input that grants it', (sample) => {
     const refusal = askThem(sample, 'git x');
-    expect(refusal).toContain('ask the user in your own words');
+    expect(refusal).toContain('say in your own words what it does, end your reply on the question');
     expect(refusal).toContain('call mcp__review-cycle__act_on now with the words of theirs');
-    expect(refusal).toContain('in place of the example');
+    // The question itself carries the stand-in, so it says to replace it there too.
+    expect(refusal).toMatch(
+      /\?" with the real pull request, branch, remote or version in place of/,
+    );
     const input = /as quote and (\{.+?\}), with the real/.exec(refusal)?.[1] ?? '';
     const c = offerOf(JSON.parse(input));
     expect('offer' in c && grantFor(c.offer)).not.toEqual(NO_GRANT);
@@ -519,7 +522,7 @@ describe('a refusal that names a step', () => {
   test('an approval names the approve step', async () => {
     const r = await judge([{ kind: 'approve' }], world('push'));
     expect(r).toMatchObject({ deny: expect.stringContaining('"step":"approve"') });
-    expect(r).toMatchObject({ deny: expect.stringContaining('whether to approve #116') });
+    expect(r).toMatchObject({ deny: expect.stringContaining('the question "Approve #116?"') });
   });
 
   test('a merge whose pull request cannot be looked up says GitHub could not be read', async () => {

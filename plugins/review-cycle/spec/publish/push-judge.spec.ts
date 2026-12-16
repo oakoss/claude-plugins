@@ -83,7 +83,7 @@ describe('a push the user did not ask for', () => {
     const at = await judge('git push origin fix/x', world());
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, keeping every name in it, and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
+        'otherwise stop, say in your own words what it does, end your reply on the question "Push `fix/x` to `origin`?", and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
       ),
     });
     expect(at).toMatchObject({

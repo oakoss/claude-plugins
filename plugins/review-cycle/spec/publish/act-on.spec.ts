@@ -14,6 +14,7 @@ import {
 } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
 import {
+  askUser,
   inputOf,
   OFFER_STEPS,
   offerOf,
@@ -108,6 +109,25 @@ describe('inputOf, which refusals hand the agent for act_on', () => {
   test.each(STEPS.map(([input]) => [input]))('%o is read back as the same step', (input) => {
     const o = offer(input);
     expect(offerOf(inputOf(o))).toEqual({ offer: o });
+  });
+});
+
+const handed = (offers: Offer[]) =>
+  /end your reply on the question "([^"]+)"/.exec(askUser(offers, 'cmd'))?.[1] ?? '';
+
+// A refusal promises that a plain yes to the question it hands over grants the
+// step; that holds only while askUser's question carries what act_on reads.
+describe('the question a refusal hands over', () => {
+  test.each(STEPS.map(([input]) => [input]))('a plain yes to it grants %o', (input) => {
+    expect(refusal(input, 'yes', 'yes', handed([offer(input)]))).toBeNull();
+  });
+  test('a plain yes to the one question for several steps grants each', () => {
+    const steps = [
+      { step: 'push', branch: 'main' },
+      { step: 'push-tag', version: 'v1' },
+    ];
+    const question = handed(steps.map((s) => offer(s)));
+    for (const input of steps) expect(refusal(input, 'yes', 'yes', question)).toBeNull();
   });
 });
 
