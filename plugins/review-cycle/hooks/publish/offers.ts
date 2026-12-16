@@ -166,25 +166,27 @@ export function inputOf(o: Offer): Record<string, unknown> {
   }
 }
 
-// How a refusal asks: a request already in the user's latest message grants
-// now; otherwise the agent asks in its own words, ends its turn, and grants
-// from the answer. `sample`: the step carries stand-in names for the agent to
-// replace. Several steps each need their own command, since one standing
-// grant judges a command whole.
+// `sample`: the step carries stand-in names for the agent to replace. Several
+// steps each need their own command, since one standing grant judges it whole.
 export function askUser(offers: readonly Offer[], shown: string, sample = false): string {
   const [first] = offers;
   if (first === undefined) return `The command: ${shown}`;
   const real = sample
-    ? ', with the real pull request, branch or version in place of the example'
+    ? ' with the real pull request, branch, remote or version in place of the example'
     : '';
   const call = (o: Offer, when = '') =>
-    `call mcp__review-cycle__act_on ${when}with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real}`;
+    `call mcp__review-cycle__act_on ${when}with the words of theirs that ask for it as quote and ${JSON.stringify(inputOf(o))}${real && `,${real}`}`;
+  // act_on reads a bare yes against the reply's last line, which must hold
+  // the step's words and every real name: the question it builds does.
+  const ending = (question: string) =>
+    `say in your own words what it does, end your reply on the question "${question}"${real}, and end your turn`;
   if (offers.length === 1) {
     const what = phraseOffer(first);
-    return `when the user's latest message already asks to ${what}, and no stop word in it (wait, not yet, hold, don't) is about this step, ${call(first, 'now ')}, then run the command again; otherwise stop, ask the user in your own words whether to ${what}, and end your turn, and when they answer, call act_on so. act_on says what their words do not cover. The command: ${shown}`;
+    return `when the user's latest message already asks to ${what}, and no stop word in it (wait, not yet, hold, don't) is about this step, ${call(first, 'now ')}, then run the command again; otherwise stop, ${ending(questionFor(first))}, and when they answer, call act_on so: a plain yes to that question covers it. act_on says what their words do not cover. The command: ${shown}`;
   }
   const each = offers.map((o) => `${phraseOffer(o)} (${call(o)})`).join('; ');
-  return `run it as one command for each of these, and grant each with act_on, now when the user's latest message already asks for it and no stop word in it (wait, not yet, hold, don't) is about that step, otherwise once they answer, after you stop, ask them in your own words, and end your turn: ${each}. The command: ${shown}`;
+  const all = offers.map((o) => phraseOffer(o)).join(' and ');
+  return `run it as one command for each of these: ${each}. Grant each with act_on now when the user's latest message already asks for it and no stop word in it (wait, not yet, hold, don't) is about that step; otherwise stop, ${ending(`${all.charAt(0).toUpperCase()}${all.slice(1)}?`)}, and once they answer, grant each: a plain yes to that question covers every one. The command: ${shown}`;
 }
 
 type Checked = { offer: Offer } | { error: string };

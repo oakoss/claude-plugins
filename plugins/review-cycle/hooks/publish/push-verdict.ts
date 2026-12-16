@@ -16,15 +16,9 @@ export function neededFor(spec: PushSpec): Needed {
 const optInNote = (head: { optIn?: string }) =>
   head.optIn === undefined ? '' : ` (${head.optIn})`;
 
-// Left out where the command is handed over, since no answer runs it there.
-const byName = (answerable: boolean) =>
-  answerable
-    ? ', which needs the user to agree to it by name: a yes to a question that asks to push it by name does'
-    : '';
-
-function defaultWhy(branch: string, head: DefaultBranch | undefined, answerable = true): string {
+function defaultWhy(branch: string, head: DefaultBranch | undefined): string {
   const note = head !== undefined && 'branch' in head ? optInNote(head) : '';
-  return `it pushes to \`${branch}\`, the default branch${note}${byName(answerable)}`;
+  return `it pushes to \`${branch}\`, the default branch${note}`;
 }
 
 // Why a push asks whatever the setting, from the refs git says it updates and
@@ -90,7 +84,6 @@ export function unnamedTarget(
   named: readonly string[],
   level: Needed,
   every = false,
-  answerable = true,
 ): Unnamed | null {
   const landing: Offer[] = [];
   const asking: Offer[] = [];
@@ -109,7 +102,7 @@ export function unnamedTarget(
       const along = named.some((n) => n.startsWith('tag:'))
         ? ' (git may be sending it along with the one named: --no-follow-tags pushes only what the command names)'
         : '';
-      whys.push(`it pushes the tag \`${name}\`${byName(answerable)}${along}`);
+      whys.push(`it pushes the tag \`${name}\`${along}`);
       tag ??= name;
       continue;
     }
@@ -128,7 +121,7 @@ export function unnamedTarget(
     const opened = head !== undefined && 'branch' in head && head.opened === true;
     if (opened && level === 'push' && flag !== '+') continue;
     asking.push(offerFor({ branch }, level));
-    if (!named.includes(branch.toLowerCase())) whys.push(defaultWhy(branch, head, answerable));
+    if (!named.includes(branch.toLowerCase())) whys.push(defaultWhy(branch, head));
   }
   if (whys.length === 0) return null;
   return {

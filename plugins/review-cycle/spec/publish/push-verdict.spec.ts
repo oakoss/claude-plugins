@@ -53,9 +53,8 @@ describe('what a grant covers', () => {
 const URL = '/tmp/remote.git';
 const dry = (...lines: string[]) => [`To ${URL}`, ...lines, 'Done'].join('\n');
 const MAIN = new Map<string, DefaultBranch>([[URL, { branch: 'main' }]]);
-const BY_NAME =
-  'which needs the user to agree to it by name: a yes to a question that asks to push it by name does';
-const TO_MAIN_WHY = `it pushes to \`main\`, the default branch, ${BY_NAME}`;
+const BY_NAME = 'a plain yes to that question covers';
+const TO_MAIN_WHY = 'it pushes to `main`, the default branch';
 
 const core = (line: string) => askingReason(parseDryRun(dry(line)), MAIN, true);
 
@@ -136,8 +135,8 @@ const plainTarget = (
 const refTo = (to: string) => [{ flag: ' ', to, url: URL }];
 const gone = (to: string) => [{ flag: '-', to, url: URL }];
 
-const MAIN_WHY = `it pushes to \`main\`, the default branch, ${BY_NAME}`;
-const TAG_WHY = `it pushes the tag \`v1.2.0\`, ${BY_NAME}`;
+const MAIN_WHY = TO_MAIN_WHY;
+const TAG_WHY = 'it pushes the tag `v1.2.0`';
 const ALONG =
   ' (git may be sending it along with the one named: --no-follow-tags pushes only what the command names)';
 
@@ -169,7 +168,7 @@ describe('what a push the user asked for must name', () => {
   test('an opt-in it could not read is named beside the default branch', () => {
     const unread = new Map<string, DefaultBranch>([[URL, { branch: 'main', optIn: 'X' }]]);
     expect(plainTarget(refTo('refs/heads/main'), unread, [])?.why).toBe(
-      `it pushes to \`main\`, the default branch (X), ${BY_NAME}`,
+      'it pushes to `main`, the default branch (X)',
     );
   });
   test('the step it suggests names the target', () => {
@@ -247,9 +246,10 @@ describe('what a push that still needs something says, on either path', () => {
       'the user asked for a push, but it names no branch, so nothing ran. Name one.',
     );
     expect(coveredRefusal(tag, 'cmd')).toMatch(
-      /so nothing ran\. To push there, .*\{"step":"push-tag","version":"v1"\}.* The command: cmd$/,
+      /so nothing ran\. To push there, .*\{"step":"push-tag","version":"v1"\}.*a plain yes to that question covers it\..* The command: cmd$/,
     );
     expect(coveredRefusal(never, 'cmd')).toContain('The gate never does that for the user.');
+    expect(coveredRefusal(never, 'cmd')).not.toContain(BY_NAME);
   });
   test('two refs each need their own command and grant', () => {
     const two = {
@@ -263,6 +263,10 @@ describe('what a push that still needs something says, on either path', () => {
     };
     expect(coveredRefusal(two, 'cmd')).toContain('run it as one command for each of these');
     expect(coveredRefusal(two, 'cmd')).toContain(
+      'the question "Push `main` to `origin` and push the `v1` tag?"',
+    );
+    expect(coveredRefusal(two, 'cmd').split(BY_NAME)).toHaveLength(2);
+    expect(coveredRefusal(two, 'cmd')).toContain(
       "no stop word in it (wait, not yet, hold, don't) is about that step",
     );
   });
@@ -271,6 +275,7 @@ describe('what a push that still needs something says, on either path', () => {
     expect(refusedTail(never, 'cmd', null)).toMatch(
       /^Even asked for, it deletes the tag `v1`, and the gate never does that/,
     );
+    expect(refusedTail(never, 'cmd', null)).not.toContain(BY_NAME);
     expect(refusedTail(change, 'cmd', null)).toBe(
       'No answer lets it run as written: it names no branch. Name one.',
     );

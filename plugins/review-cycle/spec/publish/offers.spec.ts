@@ -9,7 +9,7 @@ test.each<[string, Offer[]]>([
   ['several steps', [{ step: 'pr' }, { step: 'merge', pulls: ['7'] }]],
 ])('a refusal for %s says to ask in their own words and end the turn', (_, offers) => {
   const text = askUser(offers, 'gh pr create');
-  expect(text).toMatch(/ask (the user|them) in your own words/);
+  expect(text).toContain('say in your own words what it does, end your reply on the question "');
   expect(text).toContain('end your turn');
   expect(text).toContain('mcp__review-cycle__act_on');
 });

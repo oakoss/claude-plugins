@@ -180,12 +180,7 @@ describe('an epic mandate', () => {
     fakeWorld(on, pushing({ git: remoteSide(main) }));
     await doEpic($);
     const r = await bash($, 'git push origin main');
-    expect(
-      denied(
-        r,
-        'it pushes to `main`, the default branch, which needs the user to agree to it by name',
-      ),
-    ).toBe(true);
+    expect(denied(r, 'it pushes to `main`, the default branch. To push there')).toBe(true);
   });
   test('a setting that stops later stands', async ($, on) => {
     fakeWorld(on, pushing({ settings: { local: stops('release') }, git: remoteSide({}) }));
@@ -226,7 +221,7 @@ describe('the steps act_on grants', () => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
     await say($, 'fix the parser');
     const r = await bash($, 'gh pr merge 3');
-    expect(denied(r, 'ask the user in your own words')).toBe(true);
+    expect(denied(r, 'end your reply on the question "Merge #3?"')).toBe(true);
     expect(denied(r, 'call mcp__review-cycle__act_on')).toBe(true);
     await grant($, { step: 'merge', pulls: ['3'] }, 'merge #3');
     expect(ran(await bash($, 'gh pr merge 3'))).toBe(true);

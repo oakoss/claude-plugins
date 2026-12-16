@@ -83,7 +83,7 @@ describe('a push the user did not ask for', () => {
     const at = await judge('git push origin fix/x', world());
     expect(at).toMatchObject({
       deny: expect.stringContaining(
-        'otherwise stop, ask the user in your own words whether to push `fix/x` to `origin`, and end your turn, and when they answer, call act_on so.',
+        'otherwise stop, say in your own words what it does, end your reply on the question "Push `fix/x` to `origin`?", and end your turn, and when they answer, call act_on so: a plain yes to that question covers it.',
       ),
     });
     expect(at).toMatchObject({
@@ -195,7 +195,7 @@ describe('a push the user asked for', () => {
   test('to a default branch it did not name asks, with the step that grants it', async () => {
     const r = await judge('git push origin main', world([TO_MAIN]), grant({ push: 'push' }));
     expect(r).toMatchObject({
-      deny: expect.stringContaining('a yes to a question that asks to push it by name does'),
+      deny: expect.stringContaining('a plain yes to that question covers it'),
     });
     expect(r).toMatchObject({ deny: expect.stringContaining('{"step":"push","branch":"main"}') });
     const named = grant({ push: 'push', pushNamed: ['main'] });
