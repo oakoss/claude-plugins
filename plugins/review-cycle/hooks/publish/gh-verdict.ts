@@ -246,10 +246,13 @@ async function homeRead(lookups: GhLookups): Promise<HomeRead> {
 
 async function homeOf(lookups: GhLookups): Promise<Home | null> {
   const r = await homeRead(lookups);
-  return 'home' in r ? r.home : null;
+  return 'failed' in r ? null : r.home;
 }
 
 const UNREAD_HOME = 'The gate could not read which repository this is.';
+// A layer named bare or with any repository, by its number alone.
+const byNumber = (named: string, n: number | undefined) =>
+  n !== undefined && named.slice(named.lastIndexOf('#') + 1) === String(n);
 const failedRemedy = (r: { failed: 'slow' | 'unread' }) => (r.failed === 'slow' ? SLOW : UNREAD);
 
 // A delete grant, not a push grant, fits a delete (pushFits), and its question
@@ -965,7 +968,7 @@ export async function judgeGh(
         if ('asks' in set) {
           const remedy = set.remedy ?? 'Give the user the command to run themselves.';
           return {
-            deny: `\`gh stack merge\` merges a pull request and every unmerged one below it, and the gate cannot tell which: ${set.asks}, so nothing ran. ${remedy} The command: ${shown}`,
+            deny: `\`gh stack merge\` merges a pull request and every unmerged one below it, and the gate cannot tell which: ${set.asks}, so nothing ran. ${mergeRemedy(remedy, shown)}`,
           };
         }
         const listed = set.prs.map((n) => `#${n}`).join(', ');
@@ -974,20 +977,25 @@ export async function judgeGh(
         const top = set.prs.at(-1);
         const named = granted.mergeNamed;
         // A layer named with its repository ("o/r#2") needs this repository read.
-        const here = [...named, ...granted.mergeStack].some((n) => n.includes('#'))
-          ? await homeOf(lookups)
+        const homeLookup = [...named, ...granted.mergeStack].some((n) => n.includes('#'))
+          ? await homeRead(lookups)
           : null;
+        const unread = homeLookup !== null && 'failed' in homeLookup ? homeLookup : null;
+        const here = homeLookup === null || 'failed' in homeLookup ? null : homeLookup.home;
         const isLayer = (named: string, n: number | undefined) =>
           n !== undefined &&
           (here === null
             ? named === String(n)
             : namesTarget(named, { ...here, number: String(n) }));
-        const stacked = granted.mergeStack.some(
-          (t) =>
-            t === 'stack' ||
-            (set.stack && typeof action.target === 'number' && t === `stack:${action.target}`) ||
-            (t.startsWith('upto:') && isLayer(t.slice('upto:'.length), top)),
-        );
+        // Whether the grant names the stack, by a layer matcher.
+        const stackedBy = (layer: typeof isLayer) =>
+          granted.mergeStack.some(
+            (t) =>
+              t === 'stack' ||
+              (set.stack && typeof action.target === 'number' && t === `stack:${action.target}`) ||
+              (t.startsWith('upto:') && layer(t.slice('upto:'.length), top)),
+          );
+        const stacked = stackedBy(isLayer);
         const layerGrant = stacked
           ? { ...granted, merge: true, mergeNamed: set.prs.map(String) }
           : granted;
@@ -1001,6 +1009,16 @@ export async function judgeGh(
           asks(ladder, 'merge') &&
           !set.prs.every((n) => named.some((e) => isLayer(e, n)))
         ) {
+          // The unread repository is to blame only when reading it could cover
+          // the stack: when the layers match by number alone.
+          if (
+            unread !== null &&
+            (stackedBy(byNumber) || set.prs.every((n) => named.some((e) => byNumber(e, n))))
+          ) {
+            return {
+              deny: `\`gh stack merge\` merges ${listed} together, and the user named some with their repository. ${UNREAD_HOME} Nothing ran. ${mergeRemedy(failedRemedy(unread), shown)}`,
+            };
+          }
           return {
             deny: `\`gh stack merge\` merges ${listed} together, and the user has not named them all, so nothing ran. To merge them, ${askFor({ step: 'merge', pulls: [bottom, ...above] }, shown)}`,
           };

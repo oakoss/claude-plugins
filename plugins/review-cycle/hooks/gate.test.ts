@@ -2774,7 +2774,40 @@ describe('the stop-before setting', () => {
     expect(looked.some((a) => a.startsWith('gh pr view 2 '))).toBe(true);
     expect(looked.some((a) => a.startsWith('gh pr view 3 '))).toBe(true);
   });
-  test('a stack merge whose repository cannot be read counts no layer named with one', async ($, on) => {
+  test('a stack merge whose repository cannot be read says so, not that the user named too little', async ($, on) => {
+    const stack = JSON.stringify({
+      number: 4,
+      pull_requests: [
+        { number: 2, merged_at: null },
+        { number: 3, merged_at: null },
+      ],
+    });
+    let repoRead: Partial<Run> = { exitCode: 1, stderr: 'boom' };
+    const answers = (a: string): Partial<Run> | null =>
+      a === 'gh api repos/{owner}/{repo}/stacks/4'
+        ? { stdout: stack }
+        : a.startsWith('gh repo view') && a.includes('.url')
+          ? repoRead
+          : github('two')(a);
+    fakeWorld(on, {
+      settings: { local: stops('push') },
+      git: answers,
+      reject: (a) => repoRead.exitCode === undefined && a.startsWith('gh repo view'),
+      rejectWith: 'aborted: still running after 5000ms',
+    });
+    await asked($, 'Merge up to o/r#3?');
+    const failed = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(failed, 'could not read which repository this is')).toBe(true);
+    expect(denied(failed, 'gh auth status')).toBe(true);
+    expect(denied(failed, 'has not named them all')).toBe(false);
+    expect(denied(failed, 'which releases')).toBe(false);
+    repoRead = {};
+    const slow = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(slow, 'GitHub did not answer in time')).toBe(true);
+    expect(denied(slow, "it may merge oakum's version pull request, which releases")).toBe(true);
+    expect(ran(failed) || ran(slow)).toBe(false);
+  });
+  test('an unread repository is blamed only when the layers the user named could cover the stack', async ($, on) => {
     const stack = JSON.stringify({
       number: 4,
       pull_requests: [
@@ -2789,10 +2822,14 @@ describe('the stop-before setting', () => {
           ? { exitCode: 1, stderr: 'boom' }
           : github('two')(a);
     fakeWorld(on, { settings: { local: stops('push') }, git: answers });
-    await asked($, 'Merge up to o/r#3?');
+    await asked($, 'Merge o/r#2?');
     const r = await bash($, 'gh stack merge 4 --yes --squash');
-    expect(denied(r, 'merges #2, #3 together')).toBe(true);
-    expect(ran(r)).toBe(false);
+    expect(denied(r, 'has not named them all')).toBe(true);
+    expect(denied(r, 'could not read which repository this is')).toBe(false);
+    await asked($, 'Merge o/r#2 and o/r#3?');
+    const all = await bash($, 'gh stack merge 4 --yes --squash');
+    expect(denied(all, 'could not read which repository this is')).toBe(true);
+    expect(denied(all, 'has not named them all')).toBe(false);
   });
   test('a stack push the setting lets through runs while it overwrites only what this agent pushed', async ($, on) => {
     const MINE = 'a'.repeat(40);
