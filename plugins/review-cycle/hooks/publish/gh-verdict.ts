@@ -218,6 +218,11 @@ async function stackSetOf(
 // A lookup GitHub was too slow to answer is retried, then the command handed to the user.
 const SLOW =
   'GitHub did not answer in time. Run the same command again, and the gate checks it once GitHub answers; if it fails the same way again, give the user the gh command that does the same, written out whole, to run themselves.';
+// A merge the gate could not tell from a release, handed to the user.
+const HANDOVER =
+  "If you hand it over, tell the user it may merge oakum's version pull request, which releases.";
+const mergeRemedy = (remedy: string, shown: string) =>
+  remedy === SLOW ? `${SLOW} ${HANDOVER} The command: ${shown}` : `${remedy} The command: ${shown}`;
 // Asking the user again would not help: the next yes meets the same failure.
 const UNREAD =
   'Check that gh can reach GitHub (`gh auth status`), then run the same command again; tell the user if it still fails.';
@@ -686,7 +691,7 @@ export async function judgeGh(
             const remedy =
               t.remedy === null
                 ? `To go ahead, ${askThem(GH_ASK.merge, shown)}`
-                : `${t.remedy} The command: ${shown}`;
+                : mergeRemedy(t.remedy, shown);
             lost =
               'unread' in t
                 ? `GitHub could not be read (${t.asks}), so the gate cannot tell which pull request this merges or rule out oakum's version pull request, and nothing ran. ${remedy}`
@@ -710,7 +715,7 @@ export async function judgeGh(
               const remedy =
                 pointing.remedy === null
                   ? `To go ahead, ${askMerge(t, shown)}`
-                  : `${pointing.remedy} The command: ${shown}`;
+                  : mergeRemedy(pointing.remedy, shown);
               lost = `the user named no pull request, and the gate cannot tell whether #${t.number} is this branch's or the version pull request: ${pointing.asks}, so nothing ran. ${remedy}`;
               if (!unasked) return { deny: lost };
             }
@@ -772,7 +777,7 @@ export async function judgeGh(
         if ('asks' in which && mayHere.merge) {
           if (which.slow === true) {
             return {
-              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${SLOW} If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command: ${shown}`,
+              deny: `the gate could not tell this merge from a release: ${which.asks}. Nothing ran. ${mergeRemedy(SLOW, shown)}`,
             };
           }
           const pull =

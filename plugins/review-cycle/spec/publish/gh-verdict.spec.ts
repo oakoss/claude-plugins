@@ -632,7 +632,9 @@ describe('a merge', () => {
       });
       const slow = world('merge', { pullRequest: { asks: 'it timed out', slow: true } });
       expect(await judge([merge(false)], slow, grant({ merge: true }))).toMatchObject({
-        deny: expect.stringContaining('written out whole, to run themselves. The command:'),
+        deny: expect.stringContaining(
+          "to run themselves. If you hand it over, tell the user it may merge oakum's version pull request, which releases. The command:",
+        ),
       });
     });
 
