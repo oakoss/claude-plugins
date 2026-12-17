@@ -596,6 +596,15 @@ describe('the review nudge', () => {
     await endTurn($);
     expect(await nudges($, w)).toEqual([]);
   });
+  test('a review-pr leg still running does not hold the nudge off', async ($, on) => {
+    const w = fakeWorld(on, { agents: [{ id: 'leg-running', status: 'running' }] });
+    await say($, 'fix it');
+    w.work = { 'a.ts': 'two' };
+    await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
+    await startLeg($);
+    await endTurn($);
+    expect(await nudges($, w)).toHaveLength(1);
+  });
   test('a reviewer that ended without saying so does not hold the nudge off', async ($, on) => {
     const w = fakeWorld(on, { agents: [{ id: 'leg-running', status: 'killed' }] });
     await say($, 'fix it');
@@ -958,6 +967,21 @@ describe('the own-work note', () => {
     await asked($, ASK.push);
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(await round($, w, 'four')).toEqual([]);
+  });
+  test("a summary kept after the push still counts the finished legs' spend", async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, pushing({}));
+    on('turn.step', answered(USAGE));
+    const id = await legUnderWay($);
+    await step($, id);
+    await finishLeg($, id, false);
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    w.reflogs = {};
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.recent.at(-1).cost).toMatchObject({ steps: 1 });
   });
   test('a summary the store refuses does not end the cycle', async ($, on) => {
     fakeStore(on, { refuse: 'disk full' });

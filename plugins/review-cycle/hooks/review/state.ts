@@ -75,8 +75,9 @@ export type ReviewState = {
   reviewerChanges: string[];
   // The user's /config value for the end-of-turn review nudge.
   nudge: boolean;
-  // The review skill's text from when it loads until a commit lands or the
-  // session ends, so a compaction can hand back what its re-attached copy drops.
+  // The review skill's text from when it loads until a push lands, a review-pr
+  // sweep or the session ends, so a compaction can hand back what its
+  // re-attached copy drops.
   reviewing: string | null;
   // Finished Codex logs codex_log read since the last summary: path to tokens.
   codexRead: Map<string, number>;
@@ -209,11 +210,17 @@ const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
 export function settleEndedLegs(agents: readonly { id: string; status: string }[]): void {
   const alive = new Set(agents.filter((a) => !ENDED.has(a.status)).map((a) => a.id));
   for (const [id, leg] of reviewState.legs) {
-    if (leg.counts && !leg.done && !alive.has(id)) leg.done = true;
+    if (inFlight(leg) && !alive.has(id)) leg.done = true;
   }
 }
 
+// Counted or not: a review-pr leg's commands are contained too.
 export function runningLeg(agentId: string | undefined): Leg | null {
   const leg = agentId === undefined ? undefined : reviewState.legs.get(agentId);
   return leg && !leg.done ? leg : null;
 }
+
+// A counted leg whose review has not landed yet.
+export const inFlight = (leg: Leg): boolean => leg.counts && !leg.done;
+export const anyInFlight = (): boolean =>
+  [...reviewState.legs.values()].some((leg) => inFlight(leg));
