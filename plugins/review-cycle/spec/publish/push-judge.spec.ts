@@ -354,6 +354,25 @@ test('one dry run serves every check on the same push', async () => {
   expect(w.calls.filter((c) => c.includes('--porcelain'))).toHaveLength(1);
 });
 
+test('a refusal names the settings file it could not read', async () => {
+  const ladder: InForce = {
+    stopBefore: 'push',
+    source: 'local',
+    unreadable: 'the local settings: bad',
+  };
+  const r = await judgePush(
+    world().git,
+    () => Promise.resolve(ladder),
+    '/repo',
+    SHOWN,
+    specOf('git push origin fix/x'),
+    grant(),
+  );
+  expect(r).toMatchObject({
+    deny: expect.stringContaining('could not read the local settings: bad'),
+  });
+});
+
 test('the refusal quotes the command it was given', async () => {
   const r = await judge('git push origin main', world([TO_MAIN]), grant(), 'push', 'git push now');
   expect(r).toMatchObject({ deny: expect.stringContaining('The command: git push now') });

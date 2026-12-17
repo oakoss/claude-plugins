@@ -308,15 +308,20 @@ describe('actOnRefusal refuses', () => {
       [{ step: 'force-push', branch: 'feat/y' }, 'force push it'],
       [{ step: 'delete', branch: 'old' }, 'delete it'],
     ];
-    const OTHER: [object, string][] = [
-      [{ step: 'release', versions: ['v1.2.0'] }, 'release v1'],
-      [{ step: 'force-push', branch: 'fix/x' }, 'force push feat/y'],
-      [{ step: 'stack-submit', branches: ['three', 'four'] }, 'ship it and open three'],
+    const OTHER: [object, string, string][] = [
+      [{ step: 'release', versions: ['v1.2.0'] }, 'release v1', 'v1.2.0'],
+      [{ step: 'force-push', branch: 'fix/x' }, 'force push feat/y', 'fix/x'],
+      [{ step: 'stack-submit', branches: ['three', 'four'] }, 'ship it and open three', 'four'],
     ];
 
-    test.each(OTHER)('%o after %j still points at what the quote names', (input, quote) => {
-      expect(refusal(input, quote, quote)).toContain('act on what it names');
-    });
+    test.each(OTHER)(
+      '%o after %j still points at what the quote names, and asks about %s',
+      (input, quote, missing) => {
+        const r = refusal(input, quote, quote);
+        expect(r).toContain('act on what it names');
+        expect(r).toContain(`, or, for ${missing}, ask them`);
+      },
+    );
 
     test.each([
       [{ step: 'merge', pulls: ['3'] }, 'merge 4'],
@@ -335,7 +340,8 @@ describe('actOnRefusal refuses', () => {
       expect(OFFER_STEPS.filter((s) => isHard(s) !== covered.has(s))).toEqual([]);
     });
 
-    test.each([...HARD, ...UNNAMED, ...OTHER])('%o after %j', (input, quote) => {
+    const handedOver = [...HARD, ...UNNAMED, ...OTHER.map(([i, q]): [object, string] => [i, q])];
+    test.each(handedOver)('%o after %j', (input, quote) => {
       const ask = offered(refusal(input, quote, quote));
       expect(ask).toBe(questionFor(offer(input)));
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();

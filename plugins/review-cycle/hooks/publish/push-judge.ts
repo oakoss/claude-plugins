@@ -8,7 +8,7 @@ import { remoteIdentity } from '../base/repo-url';
 import { runTimeWords, type PushSpec } from '../base/shell/git-args';
 import { anonymized, layerOf, parseCatalog, remoteOf, type LeaseIo } from '../base/shell/stack';
 import { covers, type Grant } from './consent';
-import { isCore, notAsked, permitted, type InForce, type Unasked as GhUnasked } from './ladder';
+import { isCore, notAsked, permitted, type InForce, type Unasked as LadderUnasked } from './ladder';
 import { askThem, askUser, isBranchName, isRemoteName } from './offers';
 import { allows, prUpdateOf, type PrReads, type PrUpdatesInForce } from './pr-updates';
 import {
@@ -26,7 +26,7 @@ import {
 
 // A push a requested pull request needs (`forPr`) runs unasked, not noted;
 // one `prUpdates` let through names the pull request it updates.
-export type Unasked = GhUnasked & {
+export type Unasked = LadderUnasked & {
   forPr?: true;
   prUpdate?: {
     pull: number;

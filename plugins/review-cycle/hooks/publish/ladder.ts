@@ -147,7 +147,7 @@ export function permitted(granted: Grant, ladder: Ladder): Allowed {
   };
 }
 
-export const ASKED_FOR: Record<Step, string> = {
+export const ASKED_FOR: Readonly<Record<Step, string>> = {
   push: 'a push',
   pr: 'a pull request',
   merge: 'a merge',

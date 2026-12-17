@@ -519,6 +519,12 @@ describe('a refusal that names a step', () => {
     expect(r).toMatchObject({ deny: expect.stringContaining('the question "Approve #116?"') });
   });
 
+  test('an approval runs unasked below the merge rung', async () => {
+    expect(await judge([{ kind: 'approve' }], world('release'))).toMatchObject({
+      ran: [{ step: 'approve' }],
+    });
+  });
+
   test('a merge whose pull request cannot be looked up says GitHub could not be read', async () => {
     const lost = world('release', { mergeTarget: { asks: 'looking it up failed (z)' } });
     const r = await judge([there(5, 'o/r')], lost, yesTo('Merge #5?'));
