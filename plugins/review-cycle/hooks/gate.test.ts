@@ -1169,6 +1169,18 @@ describe('a push the user asked for', () => {
     const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(s.droppedReviews).toEqual([]);
   });
+  test('a counted leg still running holds the lists past a push', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, pushing({}));
+    await review($, { answer: 'Looks fine.' });
+    await review($);
+    w.agents = [{ id: await legUnderWay($), status: 'running' }];
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    const s = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(s.droppedReviews).toHaveLength(1);
+  });
   test('rounds are recorded only for a push the gate judged', async ($, on) => {
     fakeStore(on);
     const w = fakeWorld(on, pushing({ git: onBranch(() => 'fix/x') }));

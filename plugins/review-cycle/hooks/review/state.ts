@@ -214,6 +214,7 @@ export function settleEndedLegs(agents: readonly { id: string; status: string }[
   }
 }
 
+// Counted or not: a review-pr leg's commands are contained too.
 export function runningLeg(agentId: string | undefined): Leg | null {
   const leg = agentId === undefined ? undefined : reviewState.legs.get(agentId);
   return leg && !leg.done ? leg : null;

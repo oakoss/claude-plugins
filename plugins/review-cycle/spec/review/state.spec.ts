@@ -54,12 +54,17 @@ describe('settleEndedLegs', () => {
     reviewState.legs.set('gone', leg());
     reviewState.legs.set('idle', leg());
     reviewState.legs.set('failed', leg());
+    reviewState.legs.set('completed', leg());
+    reviewState.legs.set('killed', leg());
     settleEndedLegs([
       { id: 'idle', status: 'idle' },
       { id: 'failed', status: 'failed' },
+      { id: 'completed', status: 'completed' },
+      { id: 'killed', status: 'killed' },
     ]);
-    expect(reviewState.legs.get('gone')?.done).toBe(true);
-    expect(reviewState.legs.get('failed')?.done).toBe(true);
+    for (const id of ['gone', 'failed', 'completed', 'killed']) {
+      expect(reviewState.legs.get(id)?.done).toBe(true);
+    }
     expect(reviewState.legs.get('idle')?.done).toBe(false);
   });
 

@@ -596,6 +596,15 @@ describe('the review nudge', () => {
     await endTurn($);
     expect(await nudges($, w)).toEqual([]);
   });
+  test('a review-pr leg still running does not hold the nudge off', async ($, on) => {
+    const w = fakeWorld(on, { agents: [{ id: 'leg-running', status: 'running' }] });
+    await say($, 'fix it');
+    w.work = { 'a.ts': 'two' };
+    await $.tool.call({ tool: 'Skill', skill: 'review-cycle:review-pr' });
+    await startLeg($);
+    await endTurn($);
+    expect(await nudges($, w)).toHaveLength(1);
+  });
   test('a reviewer that ended without saying so does not hold the nudge off', async ($, on) => {
     const w = fakeWorld(on, { agents: [{ id: 'leg-running', status: 'killed' }] });
     await say($, 'fix it');
