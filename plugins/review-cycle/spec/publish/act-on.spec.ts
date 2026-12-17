@@ -308,13 +308,34 @@ describe('actOnRefusal refuses', () => {
       [{ step: 'force-push', branch: 'feat/y' }, 'force push it'],
       [{ step: 'delete', branch: 'old' }, 'delete it'],
     ];
+    const OTHER: [object, string][] = [
+      [{ step: 'release', versions: ['v1.2.0'] }, 'release v1'],
+      [{ step: 'force-push', branch: 'fix/x' }, 'force push feat/y'],
+      [{ step: 'stack-submit', branches: ['three', 'four'] }, 'ship it and open three'],
+    ];
+
+    test.each(OTHER)('%o after %j still points at what the quote names', (input, quote) => {
+      expect(refusal(input, quote, quote)).toContain('act on what it names');
+    });
+
+    test.each([
+      [{ step: 'merge', pulls: ['3'] }, 'merge 4'],
+      [{ step: 'push', branch: 'feat/y' }, 'push fix/x'],
+    ])(
+      'a step that can be undone, %o after %j, only points at what the quote names',
+      (input, quote) => {
+        expect(refusal(input, quote, quote)).toMatch(
+          /act on what it names, quoting the words that name each$/,
+        );
+      },
+    );
 
     test('every hard step has a case', () => {
       const covered = new Set(HARD.map(([input]) => offer(input).step));
       expect(OFFER_STEPS.filter((s) => isHard(s) !== covered.has(s))).toEqual([]);
     });
 
-    test.each([...HARD, ...UNNAMED])('%o after %j', (input, quote) => {
+    test.each([...HARD, ...UNNAMED, ...OTHER])('%o after %j', (input, quote) => {
       const ask = offered(refusal(input, quote, quote));
       expect(ask).toBe(questionFor(offer(input)));
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();

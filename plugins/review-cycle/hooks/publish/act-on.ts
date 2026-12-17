@@ -487,7 +487,8 @@ export function actOnRefusal(
         alone.length > 0
           ? `, and this session's repository could not be read to tell whether ${alone.map((t) => `${t.number} alone means ${t.text}`).join(', or ')}; for a pull request of this repository, pass the number alone`
           : '';
-      return `the quote does not name ${missing.join(', ')}${unread}${otherCase(missed, q, 'it')}; act on what it names, quoting the words that name each`;
+      const ask = hard === true ? `, or, for ${missing.join(', ')}, ask them${ending}` : '';
+      return `the quote does not name ${missing.join(', ')}${unread}${otherCase(missed, q, 'it')}; act on what it names, quoting the words that name each${ask}`;
     }
     return null;
   }
