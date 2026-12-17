@@ -27,7 +27,7 @@ export function heardPrompt(e: PromptEvent): PromptEvent {
     publishState.grants = publishState.grants.map((g) => ({ ...g, held: true }));
     const held = publishState.grants.map((g) => `${g.step} on "${g.quote}"`).join('; ');
     notes.push(
-      `review-cycle: the user's message says "${stop}", so the standing grants (${held}) are held. Call mcp__review-cycle__act_on with cancel: true if they are stopping; a grant you make from this message releases only the held ones of its step whose targets it names.`,
+      `review-cycle: the user's message says "${stop}", so the standing grants (${held}) are held. Call mcp__review-cycle__act_on with cancel: true if they are stopping; a grant you make from this message releases only the held ones of its step whose targets and pull request actions it names.`,
     );
   }
   if (notes.length === 0) return e;

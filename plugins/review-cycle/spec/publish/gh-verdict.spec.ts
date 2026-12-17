@@ -143,10 +143,27 @@ describe('GitHub writes on the ladder', () => {
       const deny = 'deny' in r ? r.deny : '';
       expect(deny).toContain(`the question "${what.charAt(0).toUpperCase()}${what.slice(1)}?"`);
       expect(deny).toContain('To run it,');
-      expect(deny).toContain('{"step":"pr"}');
+      expect(deny).toContain(`{"step":"pr","does":["${does}"]}`);
       expect(deny).not.toContain('--head <layer>');
     }
   });
+
+  test.each(['link', 'submit'] as const)(
+    'a stack %s beside a pull request action is refused before any grant is asked',
+    async (step) => {
+      const where = { unread: 'it runs beside other commands' };
+      const stack: GhAction = { kind: 'stack', step, where };
+      for (const actions of [
+        [READY, stack],
+        [stack, READY],
+      ]) {
+        const r = await judge(actions, world('open PR'));
+        const deny = 'deny' in r ? r.deny : '';
+        expect(deny).toContain(`\`gh stack ${step}\``);
+        expect(deny).not.toContain('mcp__review-cycle__act_on');
+      }
+    },
+  );
 
   test('a refused pull request action names no other step of its command', async () => {
     const r = await judge([READY, merge(false)], world('open PR'));

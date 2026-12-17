@@ -178,6 +178,26 @@ const stack = (step: 'push' | 'sync' | 'submit' | 'link'): GhAction => ({
   where: { remote: null },
 });
 
+describe('a pull request grant covers only the actions its question named', () => {
+  const ready = standing({ step: 'pr', does: ['ready'] });
+  const open = standing({ step: 'pr' });
+  test.each([
+    ['marking it ready', ready, { kind: 'pr', does: 'ready' }, true],
+    ['opening one', ready, create(), false],
+    ['reverting one', ready, { kind: 'pr', does: 'revert' }, false],
+    ['linking a stack', ready, stack('link'), false],
+    ['opening one, under an open grant', open, create(), true],
+    ['linking a stack, under an open grant', open, stack('link'), true],
+    ['marking it ready, under an open grant', open, { kind: 'pr', does: 'ready' }, false],
+  ] as const)('%s fits: %s', (_, s, action, fit) => {
+    expect(fits(s, { gh: [action as GhAction] })).toBe(fit);
+  });
+  test('only a grant to open one fits the push its branch needs', () => {
+    expect(fits(open, updates('refs/heads/fix/x'))).toBe(true);
+    expect(fits(ready, updates('refs/heads/fix/x'))).toBe(false);
+  });
+});
+
 describe('a stack submit grant naming its new layers', () => {
   const layered = standing({ step: 'stack-submit', branches: ['three', 'four'] });
   test.each([
@@ -306,6 +326,12 @@ describe('mergedPull', () => {
 });
 
 describe('spent', () => {
+  test('a pull request action that ran leaves the others its grant names', () => {
+    const s = standing({ step: 'pr', does: ['open', 'ready'] });
+    const opened = spent(s, { gh: [{ kind: 'pr' }] });
+    expect(opened.grant.prDoes).toEqual(['ready']);
+    expect(isSpent(spent(opened, { gh: [{ kind: 'pr', does: 'ready' }] }).grant)).toBe(true);
+  });
   test('a merge of several loses only the one that merged', () => {
     const s = standing({ step: 'merge', pulls: ['377', '378'] });
     const one = spent(s, { gh: [mergeOf('377')] });
@@ -478,6 +504,11 @@ describe('releases', () => {
     const ship = standing({ step: 'stack-submit', branches: ['three', 'four'] });
     expect(releases(ship, broad)).toBe(false);
     expect(releases(standing({ step: 'stack-submit' }), broad)).toBe(true);
+  });
+  test('a pull request grant only for every action the held one names', () => {
+    const open = { ...standing({ step: 'pr' }), held: true };
+    expect(releases(standing({ step: 'pr', does: ['ready'] }), open)).toBe(false);
+    expect(releases(standing({ step: 'pr', does: ['ready', 'open'] }), open)).toBe(true);
   });
 });
 

@@ -472,6 +472,25 @@ async function commentedOn(
 // `notes` tell the agent what ran unchecked.
 export type GhVerdict = { deny: string } | { ran: Unasked[]; notes?: readonly string[] };
 
+function stackUnread(
+  step: 'push' | 'sync' | 'submit' | 'link',
+  unread: string,
+  shown: string,
+  reviewOn: boolean,
+): string {
+  if (step === 'link') {
+    return `\`gh stack link\` pushes the branches it names, and ${unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`;
+  }
+  if (step === 'sync' && reviewOn) return syncRefusal(shown);
+  const cannot = reviewOn
+    ? 'check that a reviewer saw what it publishes'
+    : 'tell which remote its leased push overwrites';
+  return `\`gh stack ${step}\` pushes the stack, and ${unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`;
+}
+
+const syncRefusal = (shown: string): string =>
+  `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`;
+
 // What the GitHub writes in a call may run, or the refusal of the first one
 // that may not. A requested pull request lets no push through GitHub's API,
 // which no review covers.
@@ -486,6 +505,12 @@ export async function judgeGh(
   const ran: Unasked[] = [];
   const notes: string[] = [];
   if (actions.length === 0) return { ran };
+  // No grant runs a stack step the gate cannot read, so nothing beside it is asked for.
+  for (const a of actions) {
+    if (a.kind === 'stack' && 'unread' in a.where) {
+      return { deny: stackUnread(a.step, a.where.unread, shown, given.reviewOn) };
+    }
+  }
   const ladder = await lookups.ladder();
   const refuse = (
     kind: GhKind,
@@ -805,12 +830,10 @@ export async function judgeGh(
         // refused before the user is asked.
         let link: { remote: string | null; branches: string[]; r: Lookup } | null = null;
         let remote: string | null = null;
+        if ('unread' in action.where) {
+          return { deny: stackUnread(action.step, action.where.unread, shown, lookups.reviewOn) };
+        }
         if (action.step === 'link') {
-          if ('unread' in action.where) {
-            return {
-              deny: `\`gh stack link\` pushes the branches it names, and ${action.where.unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`,
-            };
-          }
           const branches = action.branches ?? [];
           remote = action.where.remote;
           if (branches.length > 0) {
@@ -833,19 +856,7 @@ export async function judgeGh(
           }
         } else {
           // A sync's rebased trees do not exist yet, so nothing can be checked.
-          if (action.step === 'sync' && lookups.reviewOn) {
-            return {
-              deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
-            };
-          }
-          if ('unread' in action.where) {
-            const cannot = lookups.reviewOn
-              ? 'check that a reviewer saw what it publishes'
-              : 'tell which remote its leased push overwrites';
-            return {
-              deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
-            };
-          }
+          if (action.step === 'sync' && lookups.reviewOn) return { deny: syncRefusal(shown) };
           remote = action.where.remote;
           const seen = await lookups.stackUnreviewed(remote);
           if ('deny' in seen)

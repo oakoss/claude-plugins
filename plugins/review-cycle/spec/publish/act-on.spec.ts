@@ -79,7 +79,7 @@ const STEPS: [object, Partial<Grant>][] = [
   ],
   [
     { step: 'push-pr', branch: 'fix/x' },
-    { push: 'push', pushNamed: ['fix/x'], pr: true },
+    { push: 'push', pushNamed: ['fix/x'], pr: true, prDoes: ['open'] },
   ],
   [{ step: 'delete', branch: 'fix/x' }, { push: 'push' }],
   [
@@ -90,12 +90,16 @@ const STEPS: [object, Partial<Grant>][] = [
     { step: 'force-push-tag', version: 'v1.2.0' },
     { push: 'bare', pushNamed: ['tag:v1.2.0'] },
   ],
-  [{ step: 'pr' }, { pr: true }],
+  [{ step: 'pr' }, { pr: true, prDoes: ['open'] }],
+  [
+    { step: 'pr', does: ['ready'] },
+    { pr: true, prDoes: ['ready'] },
+  ],
   [{ step: 'stack-push' }, { push: 'lease' }],
-  [{ step: 'stack-submit' }, { push: 'lease', pr: true }],
+  [{ step: 'stack-submit' }, { push: 'lease', pr: true, prDoes: ['open'] }],
   [
     { step: 'stack-submit', branches: ['three', 'four'] },
-    { push: 'lease', pr: true },
+    { push: 'lease', pr: true, prDoes: ['open'] },
   ],
 ];
 
@@ -162,6 +166,7 @@ describe('a stack submit naming its new layers', () => {
     [{ step: 'release', versions: ['v1', 'v1'] }, 'distinct'],
     [{ step: 'stack-submit', branches: ['-x'] }, 'distinct branch names'],
     [{ step: 'pr', branches: ['three'] }, 'branches is for stack-submit'],
+    [{ step: 'pr', does: [] }, 'does must be'],
   ])('%o is refused', (input, error) => {
     expect(offerOf(input)).toEqual({ error: expect.stringContaining(error) });
   });
@@ -359,7 +364,7 @@ describe('actOnRefusal refuses', () => {
       (does) => {
         const asked: Offer = { step: 'pr', does };
         const input = inputOf(asked);
-        expect(input).toEqual({ step: 'pr' });
+        expect(input).toEqual({ step: 'pr', does });
         expect(refusal(input, 'yes', 'yes', questionFor(asked))).toBeNull();
       },
     );

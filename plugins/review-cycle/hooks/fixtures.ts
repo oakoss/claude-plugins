@@ -449,6 +449,7 @@ export const NO_GRANT_KEPT = {
   push: 'none',
   pushNamed: [],
   pr: false,
+  prDoes: [],
   merge: false,
   mergeNamed: [],
   mergeStack: [],
@@ -707,6 +708,8 @@ const QUESTION_STEPS: [RegExp, (m: RegExpExecArray) => Record<string, unknown>][
   ],
   [/^Delete `([^`]+)` from `([^`]+)`\?$/, (m) => ({ step: 'delete', branch: m[1], remote: m[2] })],
   [/^Open a pull request\?$/, () => ({ step: 'pr' })],
+  [/^Mark the pull request ready for review\?$/, () => ({ step: 'pr', does: ['ready'] })],
+  [/^Open a pull request that reverts a merged one\?$/, () => ({ step: 'pr', does: ['revert'] })],
   [/^Force-push the stack with a lease\?$/, () => ({ step: 'stack-push' })],
   [
     /^Force-push the stack with a lease and open its pull requests\?$/,

@@ -276,6 +276,65 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('takes a new message');
     expect(await mergeRan($)).toBe(false);
   });
+  test('one message grants each pull request action it asks for', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'open a pull request and mark the pull request ready');
+    const quote = 'open a pull request and mark the pull request ready';
+    expect(await actOn($, { step: 'pr', quote })).toContain('granted by');
+    expect(await actOn($, { step: 'pr', does: ['ready'], quote })).toContain('granted by');
+    expect(await actOn($, { step: 'pr', does: ['ready', 'open'], quote })).toContain(
+      'already granted',
+    );
+  });
+  test('a pull request grant overlapping one already made names the rest to grant', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    const quote = 'open a pull request and mark the pull request ready';
+    await say($, quote);
+    const open = /\(([\w.]+)\)/.exec(await actOn($, { step: 'pr', quote }))?.[1];
+    expect(await actOn($, { step: 'pr', does: ['open', 'ready'], quote })).toContain(
+      `already granted: open as ${open}; nothing added. Grant the rest on its own (does: ["ready"])`,
+    );
+    const ready = /\(([\w.]+)\)/.exec(await actOn($, { step: 'pr', does: ['ready'], quote }))?.[1];
+    expect(await actOn($, { step: 'pr', does: ['open', 'ready'], quote })).toContain(
+      `already granted: open as ${open} and ready as ${ready}; nothing added.`,
+    );
+  });
+  test('one grant to open a pull request and mark it ready runs each once, in one command or two', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    const quote = 'open a pull request and mark the pull request ready';
+    await say($, quote);
+    await actOn($, { step: 'pr', does: ['open', 'ready'], quote });
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
+    expect(await actOn($, { step: 'pr', quote })).toContain('takes a new message');
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(true);
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(false);
+    await say($, quote);
+    await actOn($, { step: 'pr', does: ['open', 'ready'], quote });
+    expect(ran(await bash($, 'gh pr create --fill && gh pr ready 5'))).toBe(true);
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
+  });
+  test('pull request actions granted apart each run once', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    const quote = 'open a pull request and mark the pull request ready';
+    await say($, quote);
+    await actOn($, { step: 'pr', quote });
+    await actOn($, { step: 'pr', does: ['ready'], quote });
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(true);
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(false);
+  });
+  test('a wider pull request grant does not renew an action that ran', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    const quote = 'open a pull request and mark the pull request ready';
+    await say($, quote);
+    await actOn($, { step: 'pr', quote });
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(await actOn($, { step: 'pr', does: ['open', 'ready'], quote })).toContain(
+      'takes a new message',
+    );
+  });
   test('a step the setting let through still spends the grant for it', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('release') }, git: github('fix/x') });
     await say($, 'merge 446');
@@ -625,7 +684,9 @@ describe('act_on failing', () => {
     const description = w.descriptions?.act_on ?? '';
     expect(description).toContain('a stop word elsewhere in the message is yours to read');
     expect(description).toContain('a "no" not followed by problem, worries, rush or doubt)');
-    expect(description).toContain('releases only the held ones of its step whose targets it names');
+    expect(description).toContain(
+      'releases only the held ones of its step whose targets and pull request actions it names',
+    );
     expect(description).toContain(
       'a merge takes one or more pull requests, each spent once it merges',
     );
@@ -661,6 +722,7 @@ describe('a reload', () => {
       push: 'none',
       pushNamed: [],
       pr: false,
+      prDoes: [],
       merge: true,
       mergeNamed: ['446'],
       mergeStack: [],

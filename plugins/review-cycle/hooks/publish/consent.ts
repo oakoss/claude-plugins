@@ -5,6 +5,10 @@ const PUSH_LEVELS = ['none', 'push', 'lease', 'bare'] as const;
 export type PushLevel = (typeof PUSH_LEVELS)[number];
 export const pushRank = (level: PushLevel): number => PUSH_LEVELS.indexOf(level);
 
+// What a pull request action does: `open` opens one from a branch.
+export const PR_STEPS = ['open', 'ready', 'revert'] as const;
+export type PrStep = (typeof PR_STEPS)[number];
+
 // What a step the user asked for grants. `push` is only the push it
 // named: the push a pull request needs is judged by the gate, which still asks
 // before a tag or default-branch push it would carry. `pushNamed` holds where
@@ -14,10 +18,12 @@ export const pushRank = (level: PushLevel): number => PUSH_LEVELS.indexOf(level)
 // step named, which cover `gh stack merge` alone: `stack` for the whole
 // stack, `upto:<n>` for the layers up to pull request <n>. `releaseNamed`
 // holds the versions a release named, empty for one that named none.
+// `prDoes` holds the pull request actions a `pr` grant covers.
 export type Grant = Readonly<{
   push: PushLevel;
   pushNamed: readonly string[];
   pr: boolean;
+  prDoes: readonly PrStep[];
   merge: boolean;
   mergeNamed: readonly string[];
   mergeStack: readonly string[];
@@ -32,6 +38,7 @@ export const NO_GRANT: Grant = Object.freeze({
   push: 'none',
   pushNamed: Object.freeze([]),
   pr: false,
+  prDoes: Object.freeze([]),
   merge: false,
   mergeNamed: Object.freeze([]),
   mergeStack: Object.freeze([]),
@@ -51,6 +58,8 @@ const GRANT_CHECKS: { readonly [K in keyof Grant]-?: (v: unknown) => v is Grant[
   push: (v): v is PushLevel => (PUSH_LEVELS as readonly unknown[]).includes(v),
   pushNamed: isStrings,
   pr: isFlag,
+  prDoes: (v): v is readonly PrStep[] =>
+    Array.isArray(v) && v.every((s) => (PR_STEPS as readonly unknown[]).includes(s)),
   merge: isFlag,
   mergeNamed: isStrings,
   mergeStack: isStrings,
@@ -66,6 +75,8 @@ export function isGrant(x: unknown): x is Grant {
   const g = x as Record<string, unknown>;
   return Object.entries(GRANT_CHECKS).every(([k, ok]) => ok(g[k]));
 }
+
+export const coversPr = (g: Grant, step: PrStep): boolean => g.pr && g.prDoes.includes(step);
 
 // Compared by rank, so a level added between two others keeps its meaning.
 export function covers(grant: Grant, level: PushLevel): boolean {

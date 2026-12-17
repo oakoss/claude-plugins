@@ -3460,7 +3460,15 @@ describe('the stop-before setting', () => {
     const mcpReady = await mcp($, 'mcp__github__update_pull_request', draft);
     expect(denied(mcpReady, 'has not asked for a pull request')).toBe(true);
     expect(ran(await bash($, 'gh pr ready 119 --undo'))).toBe(true);
+    await asked($, 'Mark the pull request ready for review?');
+    expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
+  });
+  test('a yes to opening a pull request does not mark one ready, nor push for one', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') } });
     await asked($, 'Open a pull request?');
+    expect(denied(await bash($, 'gh pr ready 119'), 'has not asked for a pull request')).toBe(true);
+    await asked($, 'Mark the pull request ready for review?');
+    expect(denied(await bash($, 'gh pr ready 119 && gh pr create --fill'), '')).toBe(true);
     expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
   });
   test('a subagent naming gh as data runs', async ($, on) => {
