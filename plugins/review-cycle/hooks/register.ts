@@ -53,7 +53,7 @@ import { onSummary, registerSummary } from './review/summary-io';
 import { onTier, registerTier } from './review/tier-io';
 import { onStatus, onStatusOff, registerStatus } from './status';
 
-// Each gate keeps its own record; a hook that changes either keeps both.
+// Each gate keeps its own record; a hook here that changes either keeps both.
 async function keep($: $): Promise<void> {
   await Promise.all([keepReview($), keepPublish($)]);
 }

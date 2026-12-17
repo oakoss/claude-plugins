@@ -4,9 +4,9 @@ import { coverageOf } from './coverage-git';
 import { inFlight, reviewState, settleEndedLegs } from './state';
 import { uncoveredOf } from './witness';
 
-// Whether a leg in flight before the agents were listed still runs; the ones
-// that ended are settled.
-export async function settleInFlight($: $): Promise<boolean> {
+// Whether a leg in flight before the agents were listed still runs, once the
+// ones that ended are settled; throws when the agents cannot be listed.
+export async function legsStillRunning($: $): Promise<boolean> {
   const pending = [...reviewState.legs.values()].filter((leg) => inFlight(leg));
   if (pending.length === 0) return false;
   settleEndedLegs(await $.agent.list());
@@ -18,7 +18,7 @@ export async function settleInFlight($: $): Promise<boolean> {
 export async function refreshHint($: $): Promise<void> {
   reviewState.hint.stale = false;
   try {
-    await settleInFlight($);
+    await legsStillRunning($);
     const root = await ensureRoot($);
     if (root === null) {
       reviewState.hint.unreviewed = 0;

@@ -311,6 +311,16 @@ describe('with both gates off by name', () => {
     await say($, 'fix the parser');
     expect(ran(await bash($, 'git push --force-with-lease'))).toBe(true);
   });
+  test(
+    'a session started then registers no status tool',
+    { options: { enabled: false, publish: 'off' } },
+    async ($, on) => {
+      const w = fakeWorld(on);
+      await ($ as any).session.start({ source: 'startup' });
+      expect(w.registered).toContain('tier');
+      expect(w.registered).not.toContain('status');
+    },
+  );
 });
 
 describe('with the Publish gate on by name', () => {

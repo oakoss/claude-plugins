@@ -4,7 +4,7 @@ import { ensureRoot, gitOf, type $, type Input } from '../base/engine';
 import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { coverageOf, type CoverageRows } from './coverage-git';
-import { settleInFlight } from './hint-io';
+import { legsStillRunning } from './hint-io';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
 import { explain, reviewState } from './state';
 import { uncoveredOf } from './witness';
@@ -108,7 +108,7 @@ export async function nudgeReview($: $, e: Input<HookFor<'turn.complete'>>): Pro
   const root = baseState.root;
   const since = turn.tree;
   if (!root || since === null) return;
-  if (await settleInFlight($)) return;
+  if (await legsStillRunning($)) return;
   // Checked from where the reminder will measure, an older one's tree if owed.
   const owedAtStart = reviewState.owed;
   const from = owedAtStart?.since ?? since;
