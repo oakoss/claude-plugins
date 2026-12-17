@@ -11,8 +11,9 @@ import { messageOf, reasonOf, type Repo } from '../base/git';
 import { deny, type CoverageLookups } from '../base/refusal';
 import { type LeaseIo, readStack, stackLease } from '../base/shell/stack';
 import { baseState } from '../base/state';
-import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups, type InForce } from './gh-verdict';
+import { parsePullRequest, PR_FIELDS, PR_JQ, type GhLookups } from './gh-verdict';
 import {
+  type InForce,
   configured,
   STRICTEST,
   effective,

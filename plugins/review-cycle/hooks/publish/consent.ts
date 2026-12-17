@@ -5,9 +5,6 @@ const PUSH_LEVELS = ['none', 'push', 'lease', 'bare'] as const;
 export type PushLevel = (typeof PUSH_LEVELS)[number];
 export const pushRank = (level: PushLevel): number => PUSH_LEVELS.indexOf(level);
 
-export const NAMED_STEPS = ['push', 'pr', 'merge', 'approve', 'release', 'comment'] as const;
-export type NamedStep = (typeof NAMED_STEPS)[number];
-
 // What a step the user asked for grants. `push` is only the push it
 // named: the push a pull request needs is judged by the gate, which still asks
 // before a tag or default-branch push it would carry. `pushNamed` holds where

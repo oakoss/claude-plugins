@@ -189,6 +189,9 @@ export function askUser(offers: readonly Offer[], shown: string, sample = false)
   return `run it as one command for each of these: ${each}. Grant each with act_on now when the user's latest message already asks for it and no stop word in it (wait, not yet, hold, don't) is about that step; otherwise stop, ${ending(`${all.charAt(0).toUpperCase()}${all.slice(1)}?`)}, and once they answer, grant each: a plain yes to that question covers every one. The command: ${shown}`;
 }
 
+// `sample` is the step with stand-in names for the agent to replace.
+export const askThem = (sample: Offer, shown: string): string => askUser([sample], shown, true);
+
 type Checked = { offer: Offer } | { error: string };
 
 // A caller may not have the tool's schema loaded, so a refusal is where it

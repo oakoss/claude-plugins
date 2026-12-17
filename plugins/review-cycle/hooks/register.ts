@@ -43,9 +43,8 @@ import {
 } from './publish/act-on-io';
 import { NO_GRANT } from './publish/consent';
 import { endUnaskedTurn, unaskedKept, unaskedLost } from './publish/consent-check';
-import { permitted } from './publish/gh-verdict';
 import { clearPublish, keepPublish, recallPublish } from './publish/keep';
-import { retiredOf, stopBeforeOf, where } from './publish/ladder';
+import { permitted, retiredOf, stopBeforeOf, where } from './publish/ladder';
 import { ladderOf, prUpdatesInForce } from './publish/lookups';
 import { prUpdatesOf } from './publish/pr-updates';
 import { answeredTurn, heardPrompt } from './publish/prompt';

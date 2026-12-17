@@ -30,8 +30,9 @@ import { baseState } from './base/state';
 import { spendAfter, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
 import { notePushed, prUpdating, ranUnasked, unaskedNotes } from './publish/consent-check';
-import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
+import { judgeGh, type GhLookups, type GhVerdict } from './publish/gh-verdict';
 import { keepFailing, keepPublish } from './publish/keep';
+import { permitted } from './publish/ladder';
 import {
   ghLookups,
   ladderOf,

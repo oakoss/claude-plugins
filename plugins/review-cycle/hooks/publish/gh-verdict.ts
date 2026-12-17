@@ -7,9 +7,9 @@ import type { GhAction, PushRef, Unlookable } from '../base/github';
 import type { DefaultBranch, DryRunRef } from '../base/push-targets';
 import type { CoverageLookups } from '../base/refusal';
 import { type MergeSet, mergeSet, type readStack } from '../base/shell/stack';
-import { covers, type Grant, type NamedStep } from './consent';
-import { asks, isCore, type Ladder, type Step } from './ladder';
-import { askUser, type Offer, type PrDoes } from './offers';
+import { covers, type Grant } from './consent';
+import { asks, isCore, notAsked, permitted, type InForce, type Unasked } from './ladder';
+import { askThem, askUser, type Offer, type PrDoes } from './offers';
 import {
   askingReason,
   coveredRefusal,
@@ -22,12 +22,6 @@ import {
   type Unnamed,
 } from './push-verdict';
 import { grantable, mergedPull, pullKey } from './standing';
-
-// `unreadable` names the settings file that could not be read, and why.
-// `retired` names a retired rung the setting in force was read from.
-export type InForce = Ladder & { unreadable?: string; retired?: string };
-// A step that runs without the user asking for it directly, by the ladder.
-export type Unasked = { step: Step; ladder: Ladder };
 
 export type PullRequest = { cross: boolean; repo: string; branch: string };
 
@@ -75,46 +69,9 @@ function read(r: Lookup, what: string): Lookup {
   return out === '' ? { asks: `looking up ${what} printed nothing` } : { out };
 }
 
-// What may run: what the user asked for, and what the ladder lets through.
-type Allowed = Readonly<Record<Step, boolean>>;
-export function permitted(granted: Grant, ladder: Ladder): Allowed {
-  const free = (step: Step) => !asks(ladder, step);
-  return {
-    push: covers(granted, 'push') || free('push'),
-    pr: granted.pr || free('pr'),
-    comment: granted.comment || free('comment'),
-    merge: granted.merge || free('merge'),
-    approve: granted.approve || free('approve'),
-    release: granted.release || free('release'),
-  };
-}
-
-// `sample` is the step with stand-in names for the agent to replace.
-export const askThem = (sample: Offer, shown: string): string => askUser([sample], shown, true);
-
 const askFor = (offer: Offer, shown: string): string => askUser([offer], shown);
 const askMerge = (t: Pick<Target, 'number' | 'repo' | 'home'>, shown: string): string =>
   askFor({ step: 'merge', pulls: [t.home ? t.number : `${t.repo}#${t.number}`] }, shown);
-
-const STEP_NAME: Record<NamedStep, string> = {
-  push: 'a push',
-  pr: 'a pull request',
-  merge: 'a merge',
-  approve: 'an approval',
-  release: 'a release',
-  comment: 'a comment on GitHub',
-};
-
-export const ASKED_FOR: Record<Step | 'comment', string> = STEP_NAME;
-
-// Why no grant covers the step, the setting included when its files could
-// not be read.
-export function notAsked(step: Step | 'comment', ladder: InForce): string {
-  const why = `the user has not asked for ${ASKED_FOR[step]}`;
-  return ladder.unreadable === undefined
-    ? why
-    : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
-}
 
 function prRefusal(shown: string, ladder: InForce, does?: PrDoes): string {
   const offer: Offer = does === undefined ? { step: 'pr' } : { step: 'pr', does };

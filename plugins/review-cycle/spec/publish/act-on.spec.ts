@@ -118,6 +118,10 @@ const handed = (offers: Offer[], sample = false) =>
 // A refusal promises that a plain yes to the question it hands over grants the
 // step; that holds only while askUser's question carries what act_on reads.
 describe('the question a refusal hands over', () => {
+  test('is tried for every step act_on grants', () => {
+    const tried = new Set(STEPS.map(([input]) => offer(input).step));
+    expect(OFFER_STEPS.filter((s) => !tried.has(s))).toEqual([]);
+  });
   test.each(STEPS.map(([input]) => [input]))('a plain yes to it grants %o', (input) => {
     expect(refusal(input, 'yes', 'yes', handed([offer(input)]))).toBeNull();
   });
@@ -304,13 +308,40 @@ describe('actOnRefusal refuses', () => {
       [{ step: 'force-push', branch: 'feat/y' }, 'force push it'],
       [{ step: 'delete', branch: 'old' }, 'delete it'],
     ];
+    const OTHER: [object, string, string][] = [
+      [{ step: 'release', versions: ['v1.2.0'] }, 'release v1', 'v1.2.0'],
+      [{ step: 'force-push', branch: 'fix/x' }, 'force push feat/y', 'fix/x'],
+      [{ step: 'stack-submit', branches: ['three', 'four'] }, 'ship it and open three', 'four'],
+    ];
+
+    test.each(OTHER)(
+      '%o after %j still points at what the quote names, and asks about %s',
+      (input, quote, missing) => {
+        const r = refusal(input, quote, quote);
+        expect(r).toContain('act on what it names');
+        expect(r).toContain(`, or, for ${missing}, ask them`);
+      },
+    );
+
+    test.each([
+      [{ step: 'merge', pulls: ['3'] }, 'merge 4'],
+      [{ step: 'push', branch: 'feat/y' }, 'push fix/x'],
+    ])(
+      'a step that can be undone, %o after %j, only points at what the quote names',
+      (input, quote) => {
+        expect(refusal(input, quote, quote)).toMatch(
+          /act on what it names, quoting the words that name each$/,
+        );
+      },
+    );
 
     test('every hard step has a case', () => {
       const covered = new Set(HARD.map(([input]) => offer(input).step));
       expect(OFFER_STEPS.filter((s) => isHard(s) !== covered.has(s))).toEqual([]);
     });
 
-    test.each([...HARD, ...UNNAMED])('%o after %j', (input, quote) => {
+    const handedOver = [...HARD, ...UNNAMED, ...OTHER.map(([i, q]): [object, string] => [i, q])];
+    test.each(handedOver)('%o after %j', (input, quote) => {
       const ask = offered(refusal(input, quote, quote));
       expect(ask).toBe(questionFor(offer(input)));
       expect(refusal(input, 'yes', 'yes', ask)).toBeNull();

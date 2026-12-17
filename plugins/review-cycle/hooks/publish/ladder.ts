@@ -5,6 +5,8 @@
 // passes the register options only from user and managed settings, so the
 // gate reads the project's and the local file's pluginConfigs itself.
 
+import { covers, type Grant } from './consent';
+
 // A release always asks, so no rung lets one through.
 export const RUNGS = ['push', 'open PR', 'merge', 'release'] as const;
 export type StopBefore = (typeof RUNGS)[number];
@@ -124,6 +126,41 @@ export function atOrAbove(step: Step, floor: Step): boolean {
 // Whether the step needs the user's request under this ladder.
 export function asks(ladder: Ladder, step: Step): boolean {
   return rank(STEP_RUNG[step]) >= rank(ladder.stopBefore);
+}
+
+// `unreadable` names the settings file that could not be read, and why.
+// `retired` names a retired rung the setting in force was read from.
+export type InForce = Ladder & { unreadable?: string; retired?: string };
+// A step that runs without the user asking for it directly, by the ladder.
+export type Unasked = { step: Step; ladder: Ladder };
+
+type Allowed = Readonly<Record<Step, boolean>>;
+export function permitted(granted: Grant, ladder: Ladder): Allowed {
+  const free = (step: Step) => !asks(ladder, step);
+  return {
+    push: covers(granted, 'push') || free('push'),
+    pr: granted.pr || free('pr'),
+    comment: granted.comment || free('comment'),
+    merge: granted.merge || free('merge'),
+    approve: granted.approve || free('approve'),
+    release: granted.release || free('release'),
+  };
+}
+
+export const ASKED_FOR: Readonly<Record<Step, string>> = {
+  push: 'a push',
+  pr: 'a pull request',
+  merge: 'a merge',
+  approve: 'an approval',
+  release: 'a release',
+  comment: 'a comment on GitHub',
+};
+
+export function notAsked(step: Step, ladder: InForce): string {
+  const why = `the user has not asked for ${ASKED_FOR[step]}`;
+  return ladder.unreadable === undefined
+    ? why
+    : `could not read ${ladder.unreadable}, so the gate stops before every step, and ${why}`;
 }
 
 const WHERE: Record<Source, string> = {
