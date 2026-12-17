@@ -2,7 +2,7 @@
 // the step, and the quote is checked against that message and the question it
 // answered. Pure; act-on-io.ts reads the message and the branch.
 
-import { combine, NO_GRANT, type Grant } from './consent';
+import { NO_GRANT, type Grant } from './consent';
 import { questionFor, type Offer, type OfferStep } from './offers';
 import { HERE, mentionsOf } from './pull-mentions';
 import { pullKey } from './standing';
@@ -95,16 +95,6 @@ export function stopWordIn(text: string): string | null {
 
 const pullName = (p: string): string => pullKey(p, null);
 
-const releasing = (versions: readonly string[]): Partial<Grant> =>
-  versions.length === 0
-    ? { release: true }
-    : {
-        release: true,
-        releaseNamed: versions,
-        push: 'push',
-        pushNamed: versions.map((v) => `tag:${v}`),
-      };
-
 function partOf(o: Offer): Partial<Grant> {
   switch (o.step) {
     case 'merge': {
@@ -113,7 +103,12 @@ function partOf(o: Offer): Partial<Grant> {
     case 'release': {
       return o.versions === undefined
         ? { merge: true, mergeNamed: [pullName(o.pull)], release: true }
-        : releasing(o.versions);
+        : {
+            release: true,
+            releaseNamed: o.versions,
+            push: 'push',
+            pushNamed: o.versions.map((v) => `tag:${v}`),
+          };
     }
     case 'merge-release': {
       return { merge: true, mergeNamed: [pullName(o.pull)], release: true };
@@ -162,7 +157,7 @@ function partOf(o: Offer): Partial<Grant> {
 
 // What the step grants: the grant a yes to its offered question gives (pinned
 // in act-on.spec.ts).
-export const grantFor = (o: Offer): Grant => combine(NO_GRANT, { ...NO_GRANT, ...partOf(o) });
+export const grantFor = (o: Offer): Grant => Object.freeze({ ...NO_GRANT, ...partOf(o) });
 
 // The refs a granted push may update, checked when it runs; a gh-stack push
 // names none, since gh-stack picks its branches.

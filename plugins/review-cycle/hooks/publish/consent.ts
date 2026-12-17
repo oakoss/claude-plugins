@@ -1,4 +1,4 @@
-// What a grant act_on gives covers, and how grants combine. act-on.ts builds one.
+// What a grant act_on gives covers. act-on.ts builds one.
 
 // How far a grant lets a push go; each level covers those before it.
 const PUSH_LEVELS = ['none', 'push', 'lease', 'bare'] as const;
@@ -30,16 +30,17 @@ export type Grant = Readonly<{
   comment: boolean;
 }>;
 
+// Its lists are frozen too, since every grant built from it shares them.
 export const NO_GRANT: Grant = Object.freeze({
   push: 'none',
-  pushNamed: [],
+  pushNamed: Object.freeze([]),
   pr: false,
   merge: false,
-  mergeNamed: [],
-  mergeStack: [],
+  mergeNamed: Object.freeze([]),
+  mergeStack: Object.freeze([]),
   approve: false,
   release: false,
-  releaseNamed: [],
+  releaseNamed: Object.freeze([]),
   comment: false,
 });
 
@@ -72,26 +73,6 @@ export function isGrant(x: unknown): x is Grant {
 // Compared by rank, so a level added between two others keeps its meaning.
 export function covers(grant: Grant, level: PushLevel): boolean {
   return pushRank(grant.push) >= pushRank(level);
-}
-
-// A merge or release with nothing named covers any, so adding a named one must
-// not narrow it.
-export function combine(a: Grant, b: Grant): Grant {
-  const open = (g: Grant) => g.merge && g.mergeNamed.length === 0;
-  const anyRelease = (g: Grant) => g.release && g.releaseNamed.length === 0;
-  return Object.freeze({
-    push: pushRank(b.push) > pushRank(a.push) ? b.push : a.push,
-    pushNamed: [...new Set([...a.pushNamed, ...b.pushNamed])],
-    pr: a.pr || b.pr,
-    merge: a.merge || b.merge,
-    mergeNamed: open(a) || open(b) ? [] : [...a.mergeNamed, ...b.mergeNamed],
-    mergeStack: [...new Set([...a.mergeStack, ...b.mergeStack])],
-    approve: a.approve || b.approve,
-    release: a.release || b.release,
-    releaseNamed:
-      anyRelease(a) || anyRelease(b) ? [] : [...new Set([...a.releaseNamed, ...b.releaseNamed])],
-    comment: a.comment || b.comment,
-  });
 }
 
 export const EPIC_NAME = String.raw`[a-z][a-z0-9-]*-[a-z0-9]+(?:\.\d+)*`;

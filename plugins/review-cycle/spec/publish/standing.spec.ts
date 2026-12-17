@@ -401,62 +401,63 @@ const grantOf = (id: string, branch = 'old'): StandingGrant => {
   return { ...s, id, grant: { ...s.grant, mergeStack: [id] } };
 };
 
+// Lets through the ids in `allows`; the setting, judged as no grant, answers
+// `settingAllows`.
+const judgeOf = (allows: string[], settingAllows: boolean) => {
+  const asked: string[] = [];
+  const judge = (g: typeof NO_GRANT) => {
+    const id = g === NO_GRANT ? 'setting' : (g.mergeStack[0] ?? 'unknown');
+    asked.push(id);
+    const ok = id === 'setting' ? settingAllows : allows.includes(id);
+    return Promise.resolve(ok ? { ok: id } : { deny: `${id} lacks` });
+  };
+  return { asked, judge };
+};
+
 describe('firstFit', () => {
   const older = grantOf('older');
   const newer = grantOf('newer');
   const newest = grantOf('newest');
   const use = to('refs/heads/old', false, 'github.com:o/r.git');
-  const setting = { ...NO_GRANT, comment: true };
-  // Lets through the ids in `allows`; the setting answers `settingAllows`.
-  const judgeOf = (allows: string[], settingAllows: boolean) => {
-    const asked: string[] = [];
-    const judge = (g: typeof setting) => {
-      const id = g.mergeStack[0] ?? 'setting';
-      asked.push(id);
-      const ok = id === 'setting' ? settingAllows : allows.includes(id);
-      return Promise.resolve(ok ? { ok: id } : { deny: `${id} lacks` });
-    };
-    return { asked, judge };
-  };
 
   test('the newest fitting grant judges first, and its yes ends the search', async () => {
     const { asked, judge } = judgeOf(['older', 'newest'], true);
-    const r = await firstFit([older, newer, newest], use, judge, setting);
+    const r = await firstFit([older, newer, newest], use, judge);
     expect(r).toEqual({ verdict: { ok: 'newest' }, by: newest });
     expect(asked).toEqual(['newest']);
   });
 
   test('a refusing grant passes to the next newest', async () => {
     const { asked, judge } = judgeOf(['older'], false);
-    const r = await firstFit([older, newer, newest], use, judge, setting);
+    const r = await firstFit([older, newer, newest], use, judge);
     expect(r).toEqual({ verdict: { ok: 'older' }, by: older });
     expect(asked).toEqual(['newest', 'newer', 'older']);
   });
 
   test('refused by every grant, the setting alone may let it through', async () => {
     const { asked, judge } = judgeOf([], true);
-    const r = await firstFit([older, newest], use, judge, setting);
+    const r = await firstFit([older, newest], use, judge);
     expect(r).toEqual({ verdict: { ok: 'setting' }, by: null });
     expect(asked).toEqual(['newest', 'older', 'setting']);
   });
 
   test('refused by every grant and the setting, it reports what the newest lacks', async () => {
     const { asked, judge } = judgeOf([], false);
-    const r = await firstFit([older, newer, newest], use, judge, setting);
+    const r = await firstFit([older, newer, newest], use, judge);
     expect(r).toEqual({ verdict: { deny: 'newest lacks' }, by: null });
     expect(asked).toEqual(['newest', 'newer', 'older', 'setting']);
   });
 
   test('a grant that does not fit is never asked', async () => {
     const { asked, judge } = judgeOf(['elsewhere', 'older'], false);
-    const r = await firstFit([older, grantOf('elsewhere', 'other')], use, judge, setting);
+    const r = await firstFit([older, grantOf('elsewhere', 'other')], use, judge);
     expect(r).toEqual({ verdict: { ok: 'older' }, by: older });
     expect(asked).toEqual(['older']);
   });
 
   test('with no grant fitting, the setting decides', async () => {
     const { judge } = judgeOf([], false);
-    expect(await firstFit([], use, judge, setting)).toEqual({
+    expect(await firstFit([], use, judge)).toEqual({
       verdict: { deny: 'setting lacks' },
       by: null,
     });

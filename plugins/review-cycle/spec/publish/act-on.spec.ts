@@ -155,6 +155,7 @@ describe('a stack submit naming its new layers', () => {
   });
   test.each([
     [{ step: 'stack-submit', branches: ['three', 'three'] }, 'distinct'],
+    [{ step: 'release', versions: ['v1', 'v1'] }, 'distinct'],
     [{ step: 'stack-submit', branches: ['-x'] }, 'distinct branch names'],
     [{ step: 'pr', branches: ['three'] }, 'branches is for stack-submit'],
   ])('%o is refused', (input, error) => {
