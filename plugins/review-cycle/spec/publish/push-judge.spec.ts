@@ -6,12 +6,7 @@ import type { PushSpec } from '../../hooks/base/shell/git-args';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
 import type { InForce } from '../../hooks/publish/gh-verdict';
 import type { StopBefore } from '../../hooks/publish/ladder';
-import {
-  judgePush,
-  LEASE,
-  stackLayerPushed,
-  type PushConsent,
-} from '../../hooks/publish/push-judge';
+import { judgePush, LEASE, stackLayerPushed } from '../../hooks/publish/push-judge';
 
 function specOf(command: string): PushSpec {
   const c = readCommand(command).classification;
@@ -61,17 +56,17 @@ function world(
   return { git, calls, envs };
 }
 
-const consent = (): PushConsent => () => ({ unread: null, shown: 'the push' });
+const SHOWN = 'the push';
 
 function judge(
   command: string,
   w: ReturnType<typeof world>,
   g = grant(),
   stopBefore: StopBefore = 'push',
-  c = consent(),
+  shown = SHOWN,
 ) {
   const ladder: InForce = { stopBefore, source: 'local' };
-  return judgePush(w.git, () => Promise.resolve(ladder), '/repo', c, specOf(command), g);
+  return judgePush(w.git, () => Promise.resolve(ladder), '/repo', shown, specOf(command), g);
 }
 
 describe('a push the user did not ask for', () => {
@@ -347,31 +342,15 @@ test('one dry run serves every check on the same push', async () => {
   const w = world([TO_MAIN]);
   const spec = specOf('git push origin main');
   const ladder: InForce = { stopBefore: 'release', source: 'local' };
-  const once = () =>
-    judgePush(w.git, () => Promise.resolve(ladder), '/repo', consent(), spec, grant());
+  const once = () => judgePush(w.git, () => Promise.resolve(ladder), '/repo', SHOWN, spec, grant());
   await once();
   await once();
   expect(w.calls.filter((c) => c.includes('--porcelain'))).toHaveLength(1);
 });
 
-test('the refusal quotes the command as it stands when refusing', async () => {
-  const w = world([TO_MAIN]);
-  let shown = 'before git';
-  const late: PushConsent = () => ({ unread: null, shown });
-  const git: Git = (argv, opts) => {
-    shown = 'after git';
-    return w.git(argv, opts);
-  };
-  const ladder: InForce = { stopBefore: 'release', source: 'local' };
-  const r = await judgePush(
-    git,
-    () => Promise.resolve(ladder),
-    '/repo',
-    late,
-    specOf('git push origin main'),
-    grant(),
-  );
-  expect(r).toMatchObject({ deny: expect.stringContaining('The command: after git') });
+test('the refusal quotes the command it was given', async () => {
+  const r = await judge('git push origin main', world([TO_MAIN]), grant(), 'push', 'git push now');
+  expect(r).toMatchObject({ deny: expect.stringContaining('The command: git push now') });
 });
 
 const layerRef = (branch: string) => `*\trefs/heads/${branch}:refs/heads/${branch}\t[new branch]`;

@@ -213,7 +213,6 @@ export async function firstFit<V extends object>(
   grants: readonly StandingGrant[],
   use: Use,
   judge: (grant: Grant) => Promise<V>,
-  setting: Grant,
 ): Promise<{ verdict: V; by: StandingGrant | null }> {
   let lacks: V | null = null;
   for (const s of grants.filter((g) => fits(g, use)).toReversed()) {
@@ -221,7 +220,7 @@ export async function firstFit<V extends object>(
     if (!('deny' in mine)) return { verdict: mine, by: s };
     lacks ??= mine;
   }
-  const verdict = await judge(setting);
+  const verdict = await judge(NO_GRANT);
   return { verdict: 'deny' in verdict && lacks !== null ? lacks : verdict, by: null };
 }
 

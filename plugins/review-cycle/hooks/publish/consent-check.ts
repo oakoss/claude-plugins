@@ -1,6 +1,6 @@
-// The publish gate's half of the Bash and GitHub checks: the consent a step is
-// judged against, the record of a step run unasked, and the pushes this agent
-// made. bash.ts composes it with the review half.
+// The publish gate's half of the Bash and GitHub checks: the reads the
+// `prUpdates` setting needs, the record of a step run unasked, and the pushes
+// this agent made. bash.ts composes it with the review half.
 
 import {
   ensureRoot,
@@ -13,24 +13,13 @@ import {
 } from '../base/engine';
 import { messageOf, type Repo } from '../base/git';
 import { entryName } from '../base/journal';
-import type { Grant } from './consent';
-import { ASKED_FOR, type GhConsent } from './gh-verdict';
+import { ASKED_FOR } from './gh-verdict';
 import { isCore, where } from './ladder';
 import { prUpdatesInForce } from './lookups';
 import { OPEN_PULL_FIELDS } from './pr-updates';
-import type { PrUpdating, PushConsent, Unasked } from './push-judge';
+import type { PrUpdating, Unasked } from './push-judge';
 import { publishState } from './state';
 import { readUnasked, writeUnasked, type UnaskedEntry } from './unasked-record';
-
-// The consent a GitHub call is judged against.
-export function ghConsent(grant: Grant): GhConsent {
-  return { grant };
-}
-
-// `shown`: the command as the refusal quotes it.
-export function pushConsent(shown: string): PushConsent {
-  return () => ({ shown });
-}
 
 export function prUpdating($: $): PrUpdating {
   return {

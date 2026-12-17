@@ -48,9 +48,6 @@ export type PrUpdating = { setting: () => Promise<PrUpdatesInForce>; reads: PrRe
 
 export const LEASE = '`--force-with-lease --force-if-includes`';
 
-// The command as the refusal quotes it.
-export type PushConsent = () => Readonly<{ shown: string }>;
-
 const DELETES = 'it deletes a remote branch';
 
 // Why a push asks whatever the setting, or null. Off the ladder: a push that
@@ -118,11 +115,12 @@ export type PushVerdict = { deny: string } | { ran: Unasked | null; note?: strin
 
 // What the push may run, or why not: a grant covers it, or a plain push the
 // ladder or a requested pull request lets through, unless it always asks.
+// `shown` is the command as a refusal quotes it.
 export async function judgePush(
   git: Git,
   ladderOf: () => Promise<InForce>,
   top: string,
-  consent: PushConsent,
+  shown: string,
   spec: PushSpec,
   granted: Grant,
   prs?: PrUpdating,
@@ -138,7 +136,7 @@ export async function judgePush(
     const c = await pushNeeds(git, top, spec, granted.pushNamed);
     if (c === null) return { ran: null };
     if ('note' in c) return { ran: null, note: c.note };
-    return { deny: coveredRefusal(c, consent().shown) };
+    return { deny: coveredRefusal(c, shown) };
   }
   const forPr = granted.pr;
   const bySetting = forPr || permitted(granted, ladder).push;
@@ -161,7 +159,7 @@ export async function judgePush(
     const after = needs === null || 'note' in needs ? null : needs;
     return {
       deny: pushRefusal(
-        consent,
+        shown,
         outcome.missing,
         granted,
         ladder,
@@ -259,7 +257,7 @@ async function remoteAt(git: Git, top: string, url: string): Promise<string | un
 // hands it, and the user's answer grants through act_on. `always` is why this
 // push asks whatever the setting, when it does.
 function pushRefusal(
-  consent: PushConsent,
+  shown: string,
   missing: Needed,
   granted: Grant,
   ladder: InForce,
@@ -269,7 +267,6 @@ function pushRefusal(
   unchecked: string | null = null,
   named: Named | null = null,
 ): string {
-  const { shown } = consent();
   const blind =
     unchecked === null
       ? ''

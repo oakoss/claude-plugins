@@ -29,14 +29,7 @@ import { anonymized } from './base/shell/stack';
 import { baseState } from './base/state';
 import { spendAfter, standingPushes } from './publish/act-on-io';
 import { covers, NO_GRANT, type Grant } from './publish/consent';
-import {
-  ghConsent,
-  notePushed,
-  prUpdating,
-  pushConsent,
-  ranUnasked,
-  unaskedNotes,
-} from './publish/consent-check';
+import { notePushed, prUpdating, ranUnasked, unaskedNotes } from './publish/consent-check';
 import { judgeGh, permitted, type GhLookups, type GhVerdict } from './publish/gh-verdict';
 import { keepFailing, keepPublish } from './publish/keep';
 import {
@@ -75,7 +68,7 @@ export async function onGithubTool(
   if (publish && e.agentId) return deny(SUBAGENT);
   const message = publishState.messages;
   const shown = shownCall(e.tool, e);
-  const { gh, by, use } = await judgedGh($, shown, [action], NO_GRANT);
+  const { gh, by, use } = await judgedGh($, shown, [action]);
   if ('deny' in gh) return deny(gh.deny);
   const stale = publish ? overtaken(message, next.signal, 'call') : null;
   if (stale !== null) return stale;
@@ -199,7 +192,6 @@ async function judgedGh(
   $: $,
   shown: string,
   actions: readonly GhAction[],
-  granted: Grant,
 ): Promise<{ gh: GhVerdict; by: StandingGrant | null; use: Use }> {
   const found = await ghUse($, actions);
   const lookups = recording(lookupsOf($), found.resolved);
@@ -221,11 +213,8 @@ async function judgedGh(
   }
   const layers = shipLayers(publishState.grants) ?? undefined;
   const shipPushed = shipHasPushed(publishState.grants);
-  const { verdict: gh, by } = await firstFit(
-    publishState.grants,
-    use,
-    (grant) => judgeGh(shown, actions, { ...ghConsent(grant), layers, shipPushed }, lookups),
-    granted,
+  const { verdict: gh, by } = await firstFit(publishState.grants, use, (grant) =>
+    judgeGh(shown, actions, { grant, layers, shipPushed }, lookups),
   );
   return { gh: 'deny' in gh ? { ...gh, deny: withUnread(gh.deny, use) } : gh, by, use };
 }
@@ -310,7 +299,6 @@ async function judgeBash(
 ): Promise<Output<BashHook>> {
   // A newer message overtakes anything decided from this one.
   const message = publishState.messages;
-  const granted = NO_GRANT;
   const { review, publish } = baseState.gates;
   await loadShellAliases($);
   const reading = readCommand(e.command, baseState.shellAliases, marketplaceOf($.plugin.root));
@@ -333,7 +321,7 @@ async function judgeBash(
         '`gh stack rebase` and `gh stack sync` rewrite commits, so the gate checks them only as their own command. Run it alone.',
       );
     }
-    const { gh, by, use } = await judgedGh($, quote(e.command), actions, granted);
+    const { gh, by, use } = await judgedGh($, quote(e.command), actions);
     if ('deny' in gh) return deny(gh.deny);
     // Only a GitHub step is stopped by a newer message; other commands run.
     const since = actions.length > 0 ? message : null;
@@ -359,7 +347,7 @@ async function judgeBash(
       e,
       next,
       checked,
-      by?.grant ?? granted,
+      by?.grant ?? NO_GRANT,
       since,
       gh.ran,
       spend,
@@ -416,7 +404,7 @@ async function judgeBash(
         gitOf($),
         () => ladderOf($),
         root.top,
-        pushConsent(quote(e.command)),
+        quote(e.command),
         push,
         grant,
         prUpdating($),
@@ -436,7 +424,7 @@ async function judgeBash(
       };
       if (t.failed === null) grants = publishState.grants;
     }
-    const { verdict, by } = await firstFit(grants, use ?? { git: [] }, judged, granted);
+    const { verdict, by } = await firstFit(grants, use ?? { git: [] }, judged);
     standing = use === null ? null : { by, use };
     if ('deny' in verdict) return deny(withUnread(verdict.deny, use));
     // Only a push that would run is steered, so its own refusals come first.
@@ -466,7 +454,7 @@ async function judgeBash(
     e,
     next,
     checked,
-    standing?.by?.grant ?? granted,
+    standing?.by?.grant ?? NO_GRANT,
     message,
     ran,
     standing,
