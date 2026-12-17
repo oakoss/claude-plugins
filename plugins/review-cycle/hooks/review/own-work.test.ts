@@ -6,6 +6,7 @@ import {
   fakeWorld,
   review,
   say,
+  settle,
   statusOf,
   treeId,
   type World,
@@ -177,6 +178,21 @@ describe("a round's findings from the cycle's own fixes", () => {
     await sweep($);
     expect(await counted($, since, held)).toMatchObject({ hold: true });
     expect(await summarized($)).toContain(PREMISE_ASK);
+  });
+
+  test('a held round is kept once it is counted', async ($, on) => {
+    let kept: any = null;
+    on('state.set', ($$: unknown, e: { key: string; value: unknown }, next: any) => {
+      if (e.key === 'gate') kept = e.value;
+      return next(e);
+    });
+    const since = await twoRounds($, on);
+    await ($ as any).session.start({ source: 'startup' });
+    await settle();
+    kept = null;
+    expect(await counted($, since, held)).toMatchObject({ hold: true });
+    await settle();
+    expect(kept?.value).toMatchObject({ held: true, round: { counted: true } });
   });
 
   test('findings counted after a kept summary, outside any cycle, hold nothing for the next', async ($, on) => {

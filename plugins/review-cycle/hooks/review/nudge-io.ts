@@ -4,8 +4,9 @@ import { ensureRoot, gitOf, type $, type Input } from '../base/engine';
 import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
 import { baseState } from '../base/state';
 import { coverageOf, type CoverageRows } from './coverage-git';
+import { legsStillRunning } from './hint-io';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
-import { explain, inFlight, reviewState, settleEndedLegs } from './state';
+import { explain, reviewState } from './state';
 import { uncoveredOf } from './witness';
 
 // A queued prompt keeps its turn, updated in place: nudgeReview tells a new
@@ -107,11 +108,7 @@ export async function nudgeReview($: $, e: Input<HookFor<'turn.complete'>>): Pro
   const root = baseState.root;
   const since = turn.tree;
   if (!root || since === null) return;
-  const pending = [...reviewState.legs.values()].filter((leg) => inFlight(leg));
-  if (pending.length > 0) {
-    settleEndedLegs(await $.agent.list());
-    if (pending.some((leg) => !leg.done)) return;
-  }
+  if (await legsStillRunning($)) return;
   // Checked from where the reminder will measure, an older one's tree if owed.
   const owedAtStart = reviewState.owed;
   const from = owedAtStart?.since ?? since;
