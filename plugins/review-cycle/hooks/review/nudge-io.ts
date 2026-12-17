@@ -5,7 +5,7 @@ import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/gi
 import { baseState } from '../base/state';
 import { coverageOf, type CoverageRows } from './coverage-git';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
-import { explain, reviewState, settleEndedLegs } from './state';
+import { explain, inFlight, reviewState, settleEndedLegs } from './state';
 import { uncoveredOf } from './witness';
 
 // A queued prompt keeps its turn, updated in place: nudgeReview tells a new
@@ -107,7 +107,7 @@ export async function nudgeReview($: $, e: Input<HookFor<'turn.complete'>>): Pro
   const root = baseState.root;
   const since = turn.tree;
   if (!root || since === null) return;
-  const pending = [...reviewState.legs.values()].filter((leg) => leg.counts && !leg.done);
+  const pending = [...reviewState.legs.values()].filter((leg) => inFlight(leg));
   if (pending.length > 0) {
     settleEndedLegs(await $.agent.list());
     if (pending.some((leg) => !leg.done)) return;

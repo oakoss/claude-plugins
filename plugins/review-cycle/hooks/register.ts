@@ -75,7 +75,7 @@ import { readRounds, roundsOf } from './review/rounds';
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
-import { churnUnread, claimChurn, reviewState, runningLeg } from './review/state';
+import { anyInFlight, churnUnread, claimChurn, reviewState, runningLeg } from './review/state';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { onTier, registerTier } from './review/tier-io';
@@ -213,7 +213,7 @@ async function keptTurnComplete(
     // Awaited, so the line is current when the prompt comes back.
     const counts = e.agentId
       ? reviewState.legs.has(e.agentId)
-      : reviewState.hint.stale || [...reviewState.legs.values()].some((l) => l.counts && !l.done);
+      : reviewState.hint.stale || anyInFlight();
     if (baseState.gates.review && counts) await refreshHint($);
     void keep($);
   }
@@ -660,7 +660,7 @@ export const register: Register = (on, options) => {
     on('tool.call', { tool: 'Write' }, (_$, e, next) => next(staled(e)));
     on('tool.call', { tool: 'NotebookEdit' }, (_$, e, next) => next(staled(e)));
     on('ui.render', { component: 'PromptHint' }, (_$, e, next) => {
-      const reviewing = [...reviewState.legs.values()].some((l) => l.counts && !l.done);
+      const reviewing = anyInFlight();
       const tail = withTail(e.props.tail, hintTail({ ...reviewState.hint, reviewing }));
       return next(tail === e.props.tail ? e : { ...e, props: { ...e.props, tail } });
     });

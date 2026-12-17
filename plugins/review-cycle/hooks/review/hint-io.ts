@@ -1,7 +1,7 @@
 import { ensureRoot, gitOf, type $ } from '../base/engine';
 import { reviewBase, worktreeTree } from '../base/git';
 import { coverageOf } from './coverage-git';
-import { reviewState, settleEndedLegs } from './state';
+import { anyInFlight, reviewState, settleEndedLegs } from './state';
 import { uncoveredOf } from './witness';
 
 // Counts what no reviewer has seen, as the push gate reads it; a count git
@@ -9,7 +9,7 @@ import { uncoveredOf } from './witness';
 export async function refreshHint($: $): Promise<void> {
   reviewState.hint.stale = false;
   try {
-    if ([...reviewState.legs.values()].some((leg) => leg.counts && !leg.done)) {
+    if (anyInFlight()) {
       settleEndedLegs(await $.agent.list());
     }
     const root = await ensureRoot($);

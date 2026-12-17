@@ -13,7 +13,7 @@ import { containmentReport, repoStateOf, UNREAD, type Capture } from './containm
 import { keepReview } from './keep';
 import { branchesUnreviewed, stackUnreviewed } from './push-coverage';
 import { recordRounds, roundsOf } from './rounds';
-import { endChurn, endCycle, reviewState, runningLeg } from './state';
+import { anyInFlight, endChurn, endCycle, reviewState, runningLeg } from './state';
 
 type BashHook = MatchedHook<'tool.call', { tool: 'Bash' }>;
 
@@ -124,7 +124,8 @@ export async function recordPushRounds(
   // What the legs dropped or changed describes the cycle this push ends,
   // unless a counted leg still runs: the review skill reads its entries once it
   // finishes. A review-pr leg counts toward nothing, and nothing prunes it.
-  if (![...reviewState.legs.values()].some((l) => l.counts && !l.done)) {
+  // Finished legs stay for the summary's cost, which may be kept after the push.
+  if (!anyInFlight()) {
     reviewState.dropped = [];
     reviewState.reviewerChanges = [];
   }
