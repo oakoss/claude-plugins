@@ -4,8 +4,7 @@ import type { Git, Run } from '../../hooks/base/git';
 import { readCommand } from '../../hooks/base/shell/command';
 import type { PushSpec } from '../../hooks/base/shell/git-args';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import type { InForce } from '../../hooks/publish/gh-verdict';
-import type { StopBefore } from '../../hooks/publish/ladder';
+import type { InForce, StopBefore } from '../../hooks/publish/ladder';
 import { judgePush, LEASE, stackLayerPushed } from '../../hooks/publish/push-judge';
 
 function specOf(command: string): PushSpec {

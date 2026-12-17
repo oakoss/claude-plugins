@@ -13,8 +13,7 @@ import {
 } from '../base/engine';
 import { messageOf, type Repo } from '../base/git';
 import { entryName } from '../base/journal';
-import { ASKED_FOR } from './gh-verdict';
-import { isCore, where } from './ladder';
+import { ASKED_FOR, isCore, where } from './ladder';
 import { prUpdatesInForce } from './lookups';
 import { OPEN_PULL_FIELDS } from './pr-updates';
 import type { PrUpdating, Unasked } from './push-judge';

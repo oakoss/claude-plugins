@@ -6,15 +6,9 @@ import type { StackRead } from '../../hooks/base/shell/stack';
 import { stepAsked } from '../../hooks/fixtures';
 import { grantFor } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import {
-  askThem,
-  judgeGh,
-  parsePullRequest,
-  type GhLookups,
-  type InForce,
-} from '../../hooks/publish/gh-verdict';
-import type { StopBefore } from '../../hooks/publish/ladder';
-import { offerOf, type Offer } from '../../hooks/publish/offers';
+import { judgeGh, parsePullRequest, type GhLookups } from '../../hooks/publish/gh-verdict';
+import type { InForce, StopBefore } from '../../hooks/publish/ladder';
+import { askThem, offerOf, type Offer } from '../../hooks/publish/offers';
 
 // What act_on grants for the step a refusal asks about.
 const yesTo = (question: string): Grant => {
