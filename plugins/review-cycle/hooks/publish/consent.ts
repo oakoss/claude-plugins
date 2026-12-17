@@ -30,16 +30,17 @@ export type Grant = Readonly<{
   comment: boolean;
 }>;
 
+// Its lists are frozen too, since every grant built from it shares them.
 export const NO_GRANT: Grant = Object.freeze({
   push: 'none',
-  pushNamed: [],
+  pushNamed: Object.freeze([]),
   pr: false,
   merge: false,
-  mergeNamed: [],
-  mergeStack: [],
+  mergeNamed: Object.freeze([]),
+  mergeStack: Object.freeze([]),
   approve: false,
   release: false,
-  releaseNamed: [],
+  releaseNamed: Object.freeze([]),
   comment: false,
 });
 

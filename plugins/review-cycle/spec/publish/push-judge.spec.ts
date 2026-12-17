@@ -188,10 +188,17 @@ describe('a push the user asked for', () => {
   });
 
   test('to a default branch it did not name asks, with the step that grants it', async () => {
-    const r = await judge('git push origin main', world([TO_MAIN]), grant({ push: 'push' }));
+    const r = await judge(
+      'git push origin main',
+      world([TO_MAIN]),
+      grant({ push: 'push' }),
+      'push',
+      'git push now',
+    );
     expect(r).toMatchObject({
       deny: expect.stringContaining('a plain yes to that question covers it'),
     });
+    expect(r).toMatchObject({ deny: expect.stringContaining('The command: git push now') });
     expect(r).toMatchObject({ deny: expect.stringContaining('{"step":"push","branch":"main"}') });
     const named = grant({ push: 'push', pushNamed: ['main'] });
     expect(await judge('git push origin main', world([TO_MAIN]), named)).toEqual({ ran: null });

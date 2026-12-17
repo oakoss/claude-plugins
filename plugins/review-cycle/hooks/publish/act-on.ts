@@ -95,18 +95,6 @@ export function stopWordIn(text: string): string | null {
 
 const pullName = (p: string): string => pullKey(p, null);
 
-const releasing = (versions: readonly string[]): Partial<Grant> => {
-  const named = [...new Set(versions)];
-  return named.length === 0
-    ? { release: true }
-    : {
-        release: true,
-        releaseNamed: named,
-        push: 'push',
-        pushNamed: named.map((v) => `tag:${v}`),
-      };
-};
-
 function partOf(o: Offer): Partial<Grant> {
   switch (o.step) {
     case 'merge': {
@@ -115,7 +103,12 @@ function partOf(o: Offer): Partial<Grant> {
     case 'release': {
       return o.versions === undefined
         ? { merge: true, mergeNamed: [pullName(o.pull)], release: true }
-        : releasing(o.versions);
+        : {
+            release: true,
+            releaseNamed: o.versions,
+            push: 'push',
+            pushNamed: o.versions.map((v) => `tag:${v}`),
+          };
     }
     case 'merge-release': {
       return { merge: true, mergeNamed: [pullName(o.pull)], release: true };

@@ -489,11 +489,11 @@ async function watch(
   next: NextOf<BashHook>,
   checked: Checked,
   // What the standing grant this call runs on allows; none when the setting let it through.
-  granted: Grant = NO_GRANT,
+  granted: Grant,
   // The message count `granted` was read at; a newer message stops the call.
-  message: number | null = null,
-  ran: readonly Unasked[] = [],
-  standing: Spend | null = null,
+  message: number | null,
+  ran: readonly Unasked[],
+  standing: Spend | null,
 ): Promise<Output<BashHook>> {
   const git = gitOf($);
   let start: Start | null = null;
