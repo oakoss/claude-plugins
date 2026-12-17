@@ -959,6 +959,21 @@ describe('the own-work note', () => {
     expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
     expect(await round($, w, 'four')).toEqual([]);
   });
+  test("a summary kept after the push still counts the finished legs' spend", async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, pushing({}));
+    on('turn.step', answered(USAGE));
+    const id = await legUnderWay($);
+    await step($, id);
+    await finishLeg($, id, false);
+    w.refs = { 'refs/remotes/origin/fix/x': 'c'.repeat(40) };
+    w.reflogs = {};
+    await asked($, ASK.push);
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+    await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.recent.at(-1).cost).toMatchObject({ steps: 1 });
+  });
   test('a summary the store refuses does not end the cycle', async ($, on) => {
     fakeStore(on, { refuse: 'disk full' });
     const w = fakeWorld(on);
