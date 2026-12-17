@@ -118,6 +118,10 @@ const handed = (offers: Offer[], sample = false) =>
 // A refusal promises that a plain yes to the question it hands over grants the
 // step; that holds only while askUser's question carries what act_on reads.
 describe('the question a refusal hands over', () => {
+  test('is tried for every step act_on grants', () => {
+    const tried = new Set(STEPS.map(([input]) => offer(input).step));
+    expect(OFFER_STEPS.filter((s) => !tried.has(s))).toEqual([]);
+  });
   test.each(STEPS.map(([input]) => [input]))('a plain yes to it grants %o', (input) => {
     expect(refusal(input, 'yes', 'yes', handed([offer(input)]))).toBeNull();
   });
