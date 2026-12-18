@@ -171,8 +171,15 @@ describe('a push the user did not ask for', () => {
     expect(r).toMatchObject({ deny: expect.stringContaining('"step":"delete"') });
   });
 
+  test('a grant to mark a pull request ready lets no push through', async () => {
+    const ready = grant({ pr: true, prDoes: ['ready'] });
+    expect(await judge('git push origin fix/x', world(), ready)).toMatchObject({
+      deny: expect.stringContaining('has not asked for a push'),
+    });
+  });
+
   test('a requested pull request lets the plain push through as its own', async () => {
-    const r = await judge('git push origin fix/x', world(), grant({ pr: true }));
+    const r = await judge('git push origin fix/x', world(), grant({ pr: true, prDoes: ['open'] }));
     expect(r).toEqual({
       ran: { step: 'push', ladder: { stopBefore: 'push', source: 'local' }, forPr: true },
     });

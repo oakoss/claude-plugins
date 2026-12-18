@@ -29,7 +29,7 @@ import {
   targetsFor,
   type Branches,
 } from './act-on';
-import { NO_GRANT } from './consent';
+import { NO_GRANT, type PrStep } from './consent';
 import {
   readConsent,
   tallyOf,
@@ -55,6 +55,7 @@ let latest: StandingGrant | null = null;
 // The grant an act_on call has added and not yet answered for, which its
 // failure handler takes back.
 let adding: string | null = null;
+const standingOf = (id: string | undefined) => publishState.grants.find((g) => g.id === id);
 // What each step and its targets were granted as for the latest message, so
 // the same quote neither adds a second grant nor mints a spent one again.
 let minted: { message: number; ids: Map<string, string> } = { message: -1, ids: new Map() };
@@ -68,7 +69,7 @@ export async function registerActOn($: $): Promise<void> {
     await $.tool.register({
       name: 'act_on',
       description:
-        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, except that a number alone names the pull request of that number the question named, in any repository, when every mention of that number there is that one. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, and every other step is spent once it ran. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets it names. cancel: true with a quote of their words takes back every standing grant.',
+        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, except that a number alone names the pull request of that number the question named, in any repository, when every mention of that number there is that one. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, a pull request grant takes the actions its question named, each spent once it runs, and every other step is spent once it ran. A message grants each action of the pr step once. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets and pull request actions it names. cancel: true with a quote of their words takes back every standing grant.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -99,6 +100,12 @@ export async function registerActOn($: $): Promise<void> {
             items: { type: 'string' },
             description:
               "For stack-submit: the new layers whose pull requests you open with gh pr create --head <layer> before gh stack submit links them, as the user's question named them. The grant covers those pull requests and the stack's push until the submit runs.",
+          },
+          does: {
+            type: 'array',
+            items: { type: 'string', enum: ['open', 'ready', 'revert'] },
+            description:
+              'For pr: the pull request actions its question named, as the refusal gives them; open when left out.',
           },
           remote: { type: 'string', description: 'For a push or delete; origin when left out.' },
           version: {
@@ -256,20 +263,36 @@ export async function onActOn(
   const why = actOnRefusal(c.offer, quote, said, branches, here);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };
   const targets = targetsFor(c.offer);
-  const key = `${c.offer.step}\t${targets.join('\t')}`;
   if (minted.message !== message) minted = { message, ids: new Map() };
-  const before = minted.ids.get(key);
+  const grant = grantFor(c.offer);
+  const base = `${c.offer.step}\t${targets.join('\t')}`;
+  // A message grants each action of the pr step once.
+  const pr = c.offer.step === 'pr';
+  const keyOf = (d: PrStep | undefined) => (d === undefined ? base : `${base}\t${d}`);
+  const owners = (pr ? grant.prDoes : [undefined]).flatMap((d) => {
+    const id = minted.ids.get(keyOf(d));
+    return id === undefined ? [] : [{ d, id }];
+  });
+  const spentOn = owners.find(({ d, id }) => {
+    const g = standingOf(id);
+    return g === undefined || (d !== undefined && !g.grant.prDoes.includes(d));
+  });
+  const before = spentOn?.id ?? owners[0]?.id;
   if (before !== undefined) {
-    const standing = publishState.grants.find((g) => g.id === before);
+    const standing = spentOn === undefined ? standingOf(before) : undefined;
+    const held = new Set(owners.map(({ d }) => d));
+    const rest = grant.prDoes.filter((d) => !held.has(d));
     return {
       result:
         standing === undefined
           ? `review-cycle: nothing granted: ${before} was granted on this message and has run or been taken back; it takes a new message from the user to grant it again.`
-          : standing.commented === true
-            ? `review-cycle: already granted as ${before}; its top-level comment has posted, so it covers only replies on review threads, and another top-level comment takes a new message from the user.`
-            : standing.pushed === true
-              ? `review-cycle: already granted as ${before}; its stack push has run, so it covers only its layers' pull requests and the submit, and another stack push takes a new message from the user.`
-              : `review-cycle: already granted as ${before}; nothing added.`,
+          : pr
+            ? `review-cycle: already granted: ${owners.map(({ d, id }) => `${d} as ${id}`).join(' and ')}; nothing added.${rest.length > 0 ? ` Grant the rest on its own (does: ${JSON.stringify(rest)}), and run each grant's actions as commands of their own.` : ''}`
+            : standing.commented === true
+              ? `review-cycle: already granted as ${before}; its top-level comment has posted, so it covers only replies on review threads, and another top-level comment takes a new message from the user.`
+              : standing.pushed === true
+                ? `review-cycle: already granted as ${before}; its stack push has run, so it covers only its layers' pull requests and the submit, and another stack push takes a new message from the user.`
+                : `review-cycle: already granted as ${before}; nothing added.`,
     };
   }
   const at = await $.clock.now();
@@ -280,7 +303,7 @@ export async function onActOn(
     id,
     record: entryName(at, id),
     step: c.offer.step,
-    grant: grantFor(c.offer),
+    grant,
     refs,
     targets,
     quote: normal(quote),
@@ -294,7 +317,7 @@ export async function onActOn(
     ...publishState.grants.map((g) => (g.held && releases(s, g) ? { ...g, held: false } : g)),
     s,
   ].slice(-STANDING_MAX);
-  minted.ids.set(key, id);
+  for (const d of pr ? grant.prDoes : [undefined]) minted.ids.set(keyOf(d), id);
   latest = s;
   void keepPublish($);
   const unrecorded = await record($, s, { ran: false });

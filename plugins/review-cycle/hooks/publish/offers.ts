@@ -156,7 +156,9 @@ export function inputOf(o: Offer): Record<string, unknown> {
     case 'delete': {
       return { step: o.step, branch: o.branch, ...(o.remote && { remote: o.remote }) };
     }
-    case 'pr':
+    case 'pr': {
+      return o.does === undefined ? { step: o.step } : { step: o.step, does: o.does };
+    }
     case 'stack-push': {
       return { step: o.step };
     }
@@ -197,7 +199,17 @@ type Checked = { offer: Offer } | { error: string };
 // A caller may not have the tool's schema loaded, so a refusal is where it
 // learns the keys: each one for a missing or misplaced pull request names
 // `pulls` and its shape.
-const KEYS = ['step', 'pulls', 'branch', 'branches', 'remote', 'method', 'version', 'versions'];
+const KEYS = [
+  'step',
+  'pulls',
+  'branch',
+  'branches',
+  'remote',
+  'method',
+  'version',
+  'versions',
+  'does',
+];
 const PULLS = 'pass pulls, a list such as ["316"] or ["owner/name#53"]';
 // What a caller guesses for `pulls`. Not every unknown key: the engine sends
 // its own beside the caller's.
@@ -255,6 +267,18 @@ export function offerOf(input: unknown): Checked {
   }
   if (branches.length > 0 && step !== 'stack-submit') {
     return { error: 'branches is for stack-submit: the new layers whose pull requests it opens' };
+  }
+  const does: unknown = o.does ?? [];
+  if (
+    !Array.isArray(does) ||
+    !does.every((d): d is PrDoes[number] => typeof d === 'string' && Object.hasOwn(PR_DOES, d)) ||
+    new Set(does).size !== does.length ||
+    (o.does !== undefined && does.length === 0)
+  ) {
+    return { error: `does must be a list of distinct ones of ${Object.keys(PR_DOES).join(', ')}` };
+  }
+  if (does.length > 0 && step !== 'pr') {
+    return { error: 'does is for pr: the pull request actions its question named' };
   }
   const remote = o.remote ?? 'origin';
   if (typeof remote !== 'string' || !REMOTE.test(remote)) {
@@ -322,7 +346,12 @@ export function offerOf(input: unknown): Checked {
     case 'delete': {
       return typeof branch === 'string' ? { offer: { step: s, branch, remote } } : noBranch;
     }
-    case 'pr':
+    case 'pr': {
+      const [first, ...more] = does;
+      return first === undefined
+        ? { offer: { step: s } }
+        : { offer: { step: s, does: [first, ...more] } };
+    }
     case 'stack-push': {
       return { offer: { step: s } };
     }

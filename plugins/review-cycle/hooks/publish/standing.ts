@@ -3,7 +3,7 @@
 
 import type { GhAction, PushRef, Unlookable } from '../base/github';
 import { remoteIdentity, repoOf } from '../base/repo-url';
-import { isGrant, isStrings, NO_GRANT, type Grant } from './consent';
+import { coversPr, isGrant, isStrings, NO_GRANT, type Grant, type PrStep } from './consent';
 import { OFFER_STEPS, type OfferStep } from './offers';
 
 // `refs`: the only refs a push it grants may update (act-on.ts refsFor);
@@ -148,7 +148,9 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
   switch (a.kind) {
     case 'pr': {
       if (layered(s)) return a.head !== undefined && s.targets.includes(a.head);
-      return g.pr;
+      // A yes to submit the stack opens its pull requests through gh stack submit.
+      if (s.step === 'stack-submit') return false;
+      return coversPr(g, a.does ?? 'open');
     }
     // Merging the version pull request is a release, so a release grant is judged for it.
     case 'merge': {
@@ -178,7 +180,7 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
     // it; a ship's grant covers its one push and its submit alone.
     case 'stack': {
       if (layered(s)) return a.step === 'submit' || (a.step === 'push' && s.pushed !== true);
-      return STACK_PUSHES.has(s.step) || (a.step === 'link' && g.pr);
+      return STACK_PUSHES.has(s.step) || (a.step === 'link' && coversPr(g, 'open'));
     }
     case 'unread': {
       return false;
@@ -197,14 +199,28 @@ export function fits(s: StandingGrant, use: Use): boolean {
     // A pull request needs its branch pushed; the push judge still asks
     // before a default branch or a tag.
     if (s.grant.push === 'none') {
-      return s.grant.pr && use.git.every((r) => !r.deletes && r.ref.startsWith('refs/heads/'));
+      return (
+        coversPr(s.grant, 'open') &&
+        use.git.every((r) => !r.deletes && r.ref.startsWith('refs/heads/'))
+      );
     }
     return use.git.every(
       (r) => r.deletes === deleting(s) && s.refs.includes(r.ref) && toRemote(s, r, use.remotes),
     );
   }
-  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
+  return (
+    use.gh.length > 0 &&
+    (layered(s) || !repeatsPrAction(use.gh)) &&
+    use.gh.every((a) => actionFits(s, a, use))
+  );
 }
+
+// A yes names one pull request for each action, so a grant runs none twice in
+// a command; a ship's grant opens one for each layer it names.
+export const repeatsPrAction = (gh: readonly GhAction[]): boolean => {
+  const does = gh.flatMap((a) => (a.kind === 'pr' ? [a.does ?? 'open'] : []));
+  return new Set(does).size !== does.length;
+};
 
 // Judged by each grant that fits, newest first, then by the setting alone;
 // refused by all, the verdict is what the newest lacks. `grants` are as stored,
@@ -258,6 +274,10 @@ export function mergedPull(
 
 const without = (g: Grant, part: Partial<Grant>): Grant => Object.freeze({ ...g, ...part });
 const NO_PUSH = { push: 'none', pushNamed: [] } as const;
+const lessPr = (g: Grant, ran: PrStep): Grant => {
+  const prDoes = g.prDoes.filter((d) => d !== ran);
+  return without(g, { pr: prDoes.length > 0, prDoes });
+};
 const NO_RELEASE = { release: false, releaseNamed: [] } as const;
 
 const refName = (ref: string): string =>
@@ -327,7 +347,7 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
     const g = left.grant;
     switch (a.kind) {
       case 'pr': {
-        if (!layered(s)) left = { ...left, grant: without(g, { pr: false }) };
+        if (!layered(s)) left = { ...left, grant: lessPr(g, a.does ?? 'open') };
         break;
       }
       case 'merge': {
@@ -360,10 +380,8 @@ export function spent(s: StandingGrant, use: Use, judged = false): StandingGrant
           left = { ...left, pushed: true };
           break;
         }
-        left = {
-          ...left,
-          grant: without(g, { ...NO_PUSH, ...(a.step === 'push' ? {} : { pr: false }) }),
-        };
+        const pushed = without(g, NO_PUSH);
+        left = { ...left, grant: a.step === 'push' ? pushed : lessPr(pushed, 'open') };
         break;
       }
       // A top-level comment posts once, and the grant still covers replies on
@@ -389,11 +407,13 @@ export const isSpent = (g: Grant): boolean =>
   });
 
 // Whether a new grant releases a held one: the same step, naming every
-// target the held one names; a ship's grant releases only another ship's.
+// target and pull request action the held one names; a ship's grant releases
+// only another ship's.
 export const releases = (fresh: StandingGrant, held: StandingGrant): boolean =>
   fresh.step === held.step &&
   layered(fresh) === layered(held) &&
-  held.targets.every((t) => fresh.targets.includes(t));
+  held.targets.every((t) => fresh.targets.includes(t)) &&
+  held.grant.prDoes.every((d) => fresh.grant.prDoes.includes(d));
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);

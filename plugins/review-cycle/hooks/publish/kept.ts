@@ -4,7 +4,7 @@ import { isStandingGrant } from './standing';
 
 // The tag a KeptPublish is kept under: bump it whenever KeptPublish or what a
 // kept grant allows changes, so a reload into new code starts fresh.
-export const PUBLISH_SHAPE = 'publish-7';
+export const PUBLISH_SHAPE = 'publish-8';
 
 // A SHA-1 or SHA-256 object name.
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;

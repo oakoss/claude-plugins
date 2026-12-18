@@ -21,7 +21,7 @@ import {
   type Needs,
   type Unnamed,
 } from './push-verdict';
-import { grantable, mergedPull, pullKey } from './standing';
+import { grantable, mergedPull, pullKey, repeatsPrAction } from './standing';
 
 export type PullRequest = { cross: boolean; repo: string; branch: string };
 
@@ -78,6 +78,12 @@ function prRefusal(shown: string, ladder: InForce, does?: PrDoes): string {
   const to = does === undefined ? 'open one' : 'run it';
   return `${notAsked('pr', ladder)}, so nothing ran. To ${to}, ${askFor(offer, shown)}`;
 }
+
+const unreadRefusal = (a: { why: string; remedy?: string }, shown: string): string =>
+  `${a.why}, so the gate cannot tell which step it takes, and nothing ran. ${a.remedy ?? 'Run the gh command itself, written out.'} The command: ${shown}`;
+
+const repeatRefusal = (shown: string): string =>
+  `a grant runs each pull request action once in a command, and this command repeats one, so nothing ran. Run each as its own command. The command: ${shown}`;
 
 // One pr grant covers every pr action in a command, so the question names each.
 function prDoes(actions: readonly GhAction[]): PrDoes | undefined {
@@ -472,6 +478,25 @@ async function commentedOn(
 // `notes` tell the agent what ran unchecked.
 export type GhVerdict = { deny: string } | { ran: Unasked[]; notes?: readonly string[] };
 
+function stackUnread(
+  step: 'push' | 'sync' | 'submit' | 'link',
+  unread: string,
+  shown: string,
+  reviewOn: boolean,
+): string {
+  if (step === 'link') {
+    return `\`gh stack link\` pushes the branches it names, and ${unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`;
+  }
+  if (step === 'sync' && reviewOn) return syncRefusal(shown);
+  const cannot = reviewOn
+    ? 'check that a reviewer saw what it publishes'
+    : 'tell which remote its leased push overwrites';
+  return `\`gh stack ${step}\` pushes the stack, and ${unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`;
+}
+
+const syncRefusal = (shown: string): string =>
+  `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`;
+
 // What the GitHub writes in a call may run, or the refusal of the first one
 // that may not. A requested pull request lets no push through GitHub's API,
 // which no review covers.
@@ -486,6 +511,13 @@ export async function judgeGh(
   const ran: Unasked[] = [];
   const notes: string[] = [];
   if (actions.length === 0) return { ran };
+  // No grant runs what the gate cannot read, so nothing beside it is asked for.
+  for (const a of actions) {
+    if (a.kind === 'stack' && 'unread' in a.where) {
+      return { deny: stackUnread(a.step, a.where.unread, shown, given.reviewOn) };
+    }
+    if (a.kind === 'unread') return { deny: unreadRefusal(a, shown) };
+  }
   const ladder = await lookups.ladder();
   const refuse = (
     kind: GhKind,
@@ -507,6 +539,7 @@ export async function judgeGh(
     switch (action.kind) {
       case 'pr': {
         if (!may.pr) {
+          if (repeatsPrAction(actions)) return { deny: repeatRefusal(shown) };
           const does = prDoes(actions);
           if (action.head === undefined && does === undefined && consent.layers !== undefined) {
             return { deny: layerRefusal(shown, consent.layers, ladder) };
@@ -522,10 +555,7 @@ export async function judgeGh(
         };
       }
       case 'unread': {
-        const remedy = action.remedy ?? 'Run the gh command itself, written out.';
-        return {
-          deny: `${action.why}, so the gate cannot tell which step it takes, and nothing ran. ${remedy} The command: ${shown}`,
-        };
+        return { deny: unreadRefusal(action, shown) };
       }
       case 'comment': {
         // A reply on a review thread follows prUpdates, which only the reply tool reads.
@@ -805,12 +835,10 @@ export async function judgeGh(
         // refused before the user is asked.
         let link: { remote: string | null; branches: string[]; r: Lookup } | null = null;
         let remote: string | null = null;
+        if ('unread' in action.where) {
+          return { deny: stackUnread(action.step, action.where.unread, shown, lookups.reviewOn) };
+        }
         if (action.step === 'link') {
-          if ('unread' in action.where) {
-            return {
-              deny: `\`gh stack link\` pushes the branches it names, and ${action.where.unread}, so the gate cannot tell whether one is the default branch, and nothing ran. Run it on its own, from this repository, with at most one \`--remote\`. The command: ${shown}`,
-            };
-          }
           const branches = action.branches ?? [];
           remote = action.where.remote;
           if (branches.length > 0) {
@@ -833,19 +861,7 @@ export async function judgeGh(
           }
         } else {
           // A sync's rebased trees do not exist yet, so nothing can be checked.
-          if (action.step === 'sync' && lookups.reviewOn) {
-            return {
-              deny: `\`gh stack sync\` rebases the stack and pushes it in one step, so the gate cannot check that a reviewer saw what it publishes, and nothing ran. Run \`gh stack rebase\`, review the result, then \`gh stack push\`. The command: ${shown}`,
-            };
-          }
-          if ('unread' in action.where) {
-            const cannot = lookups.reviewOn
-              ? 'check that a reviewer saw what it publishes'
-              : 'tell which remote its leased push overwrites';
-            return {
-              deny: `\`gh stack ${action.step}\` pushes the stack, and ${action.where.unread}, so the gate cannot ${cannot}, and nothing ran. Run it on its own, with at most one \`--remote\`. The command: ${shown}`,
-            };
-          }
+          if (action.step === 'sync' && lookups.reviewOn) return { deny: syncRefusal(shown) };
           remote = action.where.remote;
           const seen = await lookups.stackUnreviewed(remote);
           if ('deny' in seen)

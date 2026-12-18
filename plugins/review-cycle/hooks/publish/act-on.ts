@@ -132,7 +132,7 @@ function partOf(o: Offer): Partial<Grant> {
       return { push: 'bare', pushNamed: [o.branch.toLowerCase()] };
     }
     case 'push-pr': {
-      return { push: 'push', pushNamed: [o.branch.toLowerCase()], pr: true };
+      return { push: 'push', pushNamed: [o.branch.toLowerCase()], pr: true, prDoes: ['open'] };
     }
     case 'delete': {
       return { push: 'push' };
@@ -144,13 +144,13 @@ function partOf(o: Offer): Partial<Grant> {
       return { push: 'bare', pushNamed: [`tag:${o.tag}`] };
     }
     case 'pr': {
-      return { pr: true };
+      return { pr: true, prDoes: o.does ?? ['open'] };
     }
     case 'stack-push': {
       return { push: 'lease' };
     }
     case 'stack-submit': {
-      return { push: 'lease', pr: true };
+      return { push: 'lease', pr: true, prDoes: ['open'] };
     }
   }
 }

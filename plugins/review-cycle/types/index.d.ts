@@ -37,6 +37,7 @@ export type KeptGrant = Readonly<{
   push: 'none' | 'push' | 'lease' | 'bare';
   pushNamed: readonly string[];
   pr: boolean;
+  prDoes: readonly ('open' | 'ready' | 'revert')[];
   merge: boolean;
   mergeNamed: readonly string[];
   mergeStack: readonly string[];

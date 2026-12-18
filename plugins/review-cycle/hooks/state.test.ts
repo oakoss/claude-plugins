@@ -32,7 +32,7 @@ const SHIP_FIX = {
   id: 'old.1',
   record: '1-old.1',
   step: 'push-pr',
-  grant: { ...NO_GRANT_KEPT, push: 'push', pushNamed: ['fix/x'], pr: true },
+  grant: { ...NO_GRANT_KEPT, push: 'push', pushNamed: ['fix/x'], pr: true, prDoes: ['open'] },
   refs: ['refs/heads/fix/x'],
   targets: ['fix/x'],
   quote: 'ship it',
@@ -94,7 +94,7 @@ describe('a reload of the module', () => {
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({ done: true, counted: true, spawnedAt: NOW });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
-    expect(published?.shape).toBe('publish-7');
+    expect(published?.shape).toBe('publish-8');
     expect(published?.value.grants).toEqual([expect.objectContaining({ step: 'push' })]);
     expect(published?.value.mandate).toBeNull();
     await $.prompt.submit({

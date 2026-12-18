@@ -2626,6 +2626,14 @@ describe('the stop-before setting', () => {
     await asked($, question);
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
+  test('a yes to submit the stack is not spent on a bare pull request', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
+    expect(denied(await bash($, 'gh pr create --fill'), 'has not asked for a pull request')).toBe(
+      true,
+    );
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+  });
   test('a stack push or submit that reported an error is spent anyway', async ($, on) => {
     const w = fakeWorld(on, { git: github('fix/x'), bashFails: true });
     await asked($, 'Force-push the stack with a lease and open its pull requests?');
@@ -3460,8 +3468,27 @@ describe('the stop-before setting', () => {
     const mcpReady = await mcp($, 'mcp__github__update_pull_request', draft);
     expect(denied(mcpReady, 'has not asked for a pull request')).toBe(true);
     expect(ran(await bash($, 'gh pr ready 119 --undo'))).toBe(true);
-    await asked($, 'Open a pull request?');
+    await asked($, 'Mark the pull request ready for review?');
     expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
+  });
+  test('a yes to mark one ready runs it once, not for two pull requests in one command', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') } });
+    await asked($, 'Mark the pull request ready for review?');
+    const two = await bash($, 'gh pr ready 5 && gh pr ready 6');
+    expect(denied(two, 'Run each as its own command')).toBe(true);
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(true);
+    expect(ran(await bash($, 'gh pr ready 6'))).toBe(false);
+  });
+  test('a yes to opening a pull request does not mark one ready, and two grants do not join', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') } });
+    await asked($, 'Open a pull request?');
+    const ready = await bash($, 'gh pr ready 119');
+    expect(denied(ready, 'has not asked for a pull request')).toBe(true);
+    await asked($, 'Mark the pull request ready for review?');
+    const both = await bash($, 'gh pr ready 119 && gh pr create --fill');
+    expect(denied(both, 'has not asked for a pull request')).toBe(true);
+    expect(ran(await bash($, 'gh pr ready 119'))).toBe(true);
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
   });
   test('a subagent naming gh as data runs', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('never stop') } });
