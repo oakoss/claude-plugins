@@ -198,6 +198,10 @@ describe('a pull request grant covers only the actions its question named', () =
   ] as const)('%s fits: %s', (_, s, action, fit) => {
     expect(fits(s, { gh: [action as GhAction] })).toBe(fit);
   });
+  test('a grant runs each action once in a command', () => {
+    const twice: GhAction = { kind: 'pr', does: 'ready' };
+    expect(fits(ready, { gh: [twice, twice] })).toBe(false);
+  });
   test('only a grant to open one fits the push its branch needs', () => {
     expect(fits(open, updates('refs/heads/fix/x'))).toBe(true);
     expect(fits(ready, updates('refs/heads/fix/x'))).toBe(false);

@@ -206,8 +206,19 @@ export function fits(s: StandingGrant, use: Use): boolean {
       (r) => r.deletes === deleting(s) && s.refs.includes(r.ref) && toRemote(s, r, use.remotes),
     );
   }
-  return use.gh.length > 0 && use.gh.every((a) => actionFits(s, a, use));
+  return (
+    use.gh.length > 0 &&
+    (layered(s) || !repeatsPrAction(use.gh)) &&
+    use.gh.every((a) => actionFits(s, a, use))
+  );
 }
+
+// A yes names one pull request for each action, so a grant runs none twice in
+// a command; a ship's grant opens one for each layer it names.
+export const repeatsPrAction = (gh: readonly GhAction[]): boolean => {
+  const does = gh.flatMap((a) => (a.kind === 'pr' ? [a.does ?? 'open'] : []));
+  return new Set(does).size !== does.length;
+};
 
 // Judged by each grant that fits, newest first, then by the setting alone;
 // refused by all, the verdict is what the newest lacks. `grants` are as stored,

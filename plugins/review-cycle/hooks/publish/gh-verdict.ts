@@ -21,7 +21,7 @@ import {
   type Needs,
   type Unnamed,
 } from './push-verdict';
-import { grantable, mergedPull, pullKey } from './standing';
+import { grantable, mergedPull, pullKey, repeatsPrAction } from './standing';
 
 export type PullRequest = { cross: boolean; repo: string; branch: string };
 
@@ -78,6 +78,12 @@ function prRefusal(shown: string, ladder: InForce, does?: PrDoes): string {
   const to = does === undefined ? 'open one' : 'run it';
   return `${notAsked('pr', ladder)}, so nothing ran. To ${to}, ${askFor(offer, shown)}`;
 }
+
+const unreadRefusal = (a: { why: string; remedy?: string }, shown: string): string =>
+  `${a.why}, so the gate cannot tell which step it takes, and nothing ran. ${a.remedy ?? 'Run the gh command itself, written out.'} The command: ${shown}`;
+
+const repeatRefusal = (shown: string): string =>
+  `a grant runs each pull request action once in a command, and this command repeats one, so nothing ran. Run each as its own command. The command: ${shown}`;
 
 // One pr grant covers every pr action in a command, so the question names each.
 function prDoes(actions: readonly GhAction[]): PrDoes | undefined {
@@ -505,11 +511,12 @@ export async function judgeGh(
   const ran: Unasked[] = [];
   const notes: string[] = [];
   if (actions.length === 0) return { ran };
-  // No grant runs a stack step the gate cannot read, so nothing beside it is asked for.
+  // No grant runs what the gate cannot read, so nothing beside it is asked for.
   for (const a of actions) {
     if (a.kind === 'stack' && 'unread' in a.where) {
       return { deny: stackUnread(a.step, a.where.unread, shown, given.reviewOn) };
     }
+    if (a.kind === 'unread') return { deny: unreadRefusal(a, shown) };
   }
   const ladder = await lookups.ladder();
   const refuse = (
@@ -532,6 +539,7 @@ export async function judgeGh(
     switch (action.kind) {
       case 'pr': {
         if (!may.pr) {
+          if (repeatsPrAction(actions)) return { deny: repeatRefusal(shown) };
           const does = prDoes(actions);
           if (action.head === undefined && does === undefined && consent.layers !== undefined) {
             return { deny: layerRefusal(shown, consent.layers, ladder) };
@@ -547,10 +555,7 @@ export async function judgeGh(
         };
       }
       case 'unread': {
-        const remedy = action.remedy ?? 'Run the gh command itself, written out.';
-        return {
-          deny: `${action.why}, so the gate cannot tell which step it takes, and nothing ran. ${remedy} The command: ${shown}`,
-        };
+        return { deny: unreadRefusal(action, shown) };
       }
       case 'comment': {
         // A reply on a review thread follows prUpdates, which only the reply tool reads.

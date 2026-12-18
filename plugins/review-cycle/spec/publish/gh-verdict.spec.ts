@@ -6,7 +6,12 @@ import type { StackRead } from '../../hooks/base/shell/stack';
 import { stepAsked } from '../../hooks/fixtures';
 import { grantFor } from '../../hooks/publish/act-on';
 import { NO_GRANT, type Grant } from '../../hooks/publish/consent';
-import { judgeGh, parsePullRequest, type GhLookups } from '../../hooks/publish/gh-verdict';
+import {
+  judgeGh,
+  parsePullRequest,
+  type GhLookups,
+  type GhVerdict,
+} from '../../hooks/publish/gh-verdict';
 import type { InForce, StopBefore } from '../../hooks/publish/ladder';
 import { askThem, offerOf, type Offer } from '../../hooks/publish/offers';
 
@@ -172,10 +177,22 @@ describe('GitHub writes on the ladder', () => {
     );
   });
 
+  test('a command repeating a pull request action is run apart, not asked for', async () => {
+    const r: GhVerdict = await judge([READY, READY], world('open PR'));
+    const twice = 'deny' in r ? r.deny : '';
+    expect(twice).toContain('repeats one, so nothing ran. Run each as its own command');
+    expect(twice).not.toContain('mcp__review-cycle__act_on');
+  });
+
+  test('an unread gh action is refused before a pull request beside it is asked for', async () => {
+    const unread: GhAction = { kind: 'unread', why: 'its verb comes from a variable' };
+    const r = await judge([READY, unread], world('open PR'));
+    expect('deny' in r ? r.deny : '').toContain('its verb comes from a variable');
+  });
+
   test.each([
     [[READY, { kind: 'pr' }], 'mark the pull request ready for review and open a pull request'],
     [[{ kind: 'pr' }, READY], 'open a pull request and mark the pull request ready for review'],
-    [[READY, READY], 'mark the pull request ready for review'],
   ] satisfies [GhAction[], string][])(
     'a refusal of %j names every pull request action one grant runs',
     async (actions, what) => {
