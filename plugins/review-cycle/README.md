@@ -176,7 +176,7 @@ The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp_
 
 The gate and the findings ledger are a mod, which Claude Code loads by default from v2.1.287. Where mods do not load — an older Claude Code, a session started with `--bare`, `disableAllHooks` in your settings, or an organization policy that stops user-installed mods — nothing is gated: the review skill still runs, and says in its summary that no gate is active. `/review-cycle:init` checks whether the gate loaded, and `/plugin` names the mods a session loaded. `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`, which turned mods on during early access, no longer does anything; remove it from your settings.
 
-Before v2.1.288, Bash inside an `isolation: "worktree"` subagent is refused while the gate is loaded (anthropics/claude-code#92533).
+Before v2.1.288, Bash inside an `isolation: "worktree"` subagent is refused while the gate is loaded ([anthropics/claude-code#92533](https://github.com/anthropics/claude-code/issues/92533)).
 
 ## Optional: the Codex review leg
 
