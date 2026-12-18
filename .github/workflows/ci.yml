@@ -192,7 +192,7 @@ jobs:
       # skips; named here at the CLI's own version, a missing binary fails
       # this step. --global keeps `npm view` from checking the repository's
       # devEngines Node against the runner's.
-      # jactionlint ignore=adhoc-packages
+      # arbitre ignore=adhoc-packages
       - name: Install Claude Code CLI
         run: |
           v=$(npm view --global @anthropic-ai/claude-code version)
@@ -223,7 +223,7 @@ jobs:
 
       # Unpinned, on the runner's Node and with the binary named, as in Plugin
       # manifests.
-      # jactionlint ignore=adhoc-packages
+      # arbitre ignore=adhoc-packages
       - name: Install Claude Code CLI
         run: |
           v=$(npm view --global @anthropic-ai/claude-code version)
@@ -293,10 +293,10 @@ jobs:
           printf 'checking %d files\n' "${#files[@]}"
           shellcheck --external-sources --severity=warning "${files[@]}"
 
-  # jactionlint, a maintained fork of actionlint: it reads `$/` action
+  # arbitre, a maintained fork of actionlint: it reads `$/` action
   # references (and checks their inputs) and lints the composite actions in
   # `.github/actions/` too. It runs the default profile, security rules included.
-  jactionlint:
+  arbitre:
     name: Workflows
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -310,28 +310,28 @@ jobs:
       # no `customManagers` — so this pin ages until someone moves it
       # deliberately. The version and the checksum move together; bumping one
       # alone fails the step rather than installing something unverified.
-      - name: Install jactionlint
+      - name: Install arbitre
         env:
-          JACTIONLINT_VERSION: 2.2.0
-          JACTIONLINT_SHA256: 8137d5bfe266dd5e48d2af2306827785ce07c6988e04b1c3d6ad4776e97d27d2
+          ARBITRE_VERSION: 3.0.0
+          ARBITRE_SHA256: 044b6c032ca208eb68f1a0d2f811ccf212d9cc1b7579ea1b850db130bf358a6d
         run: |
-          tarball="$RUNNER_TEMP/jactionlint.tar.gz"
+          tarball="$RUNNER_TEMP/arbitre.tar.gz"
           curl -fsSL -o "$tarball" \
-            "https://github.com/jdx/jactionlint/releases/download/v${JACTIONLINT_VERSION}/jactionlint_${JACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          echo "$JACTIONLINT_SHA256  $tarball" | sha256sum -c -
-          tar -xzf "$tarball" -C "$RUNNER_TEMP" jactionlint
-          sudo install "$RUNNER_TEMP/jactionlint" /usr/local/bin/jactionlint
+            "https://github.com/jdx/arbitre/releases/download/v${ARBITRE_VERSION}/arbitre_${ARBITRE_VERSION}_linux_amd64.tar.gz"
+          echo "$ARBITRE_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP" arbitre
+          sudo install "$RUNNER_TEMP/arbitre" /usr/local/bin/arbitre
           # The checksum covers the tarball, not what the next step resolves.
-          # A jactionlint earlier on PATH would lint in its place, and a bare
+          # An arbitre earlier on PATH would lint in its place, and a bare
           # `--version` reads as a check while asserting nothing.
-          installed="$(jactionlint --version | head -1)"
-          if [ "$installed" != "$JACTIONLINT_VERSION" ]; then
-            echo "jactionlint on PATH is $installed, expected $JACTIONLINT_VERSION" >&2
+          installed="$(arbitre --version | head -1)"
+          if [ "$installed" != "$ARBITRE_VERSION" ]; then
+            echo "arbitre on PATH is $installed, expected $ARBITRE_VERSION" >&2
             exit 1
           fi
 
-      # jactionlint skips `run:` blocks when shellcheck is missing from PATH,
-      # with a note on stderr and exit 0 (measured on 2.2.0), so without this
+      # arbitre skips `run:` blocks when shellcheck is missing from PATH,
+      # with a note on stderr and exit 0 (measured on 3.0.0), so without this
       # the job would pass while checking far less than its name implies.
       - name: Verify shellcheck is present
         run: shellcheck --version
@@ -341,9 +341,9 @@ jobs:
       # `run:` blocks are held to a stricter bar than the ShellCheck job holds
       # `*.sh` (`--severity=warning`): an info-level finding fails the build.
       # Deliberate — a gate is the wrong place to be lenient. shellcheck's own
-      # version floats with the runner image, unlike jactionlint, pinned above.
+      # version floats with the runner image, unlike arbitre, pinned above.
       - name: Lint workflows
-        run: jactionlint --pyflakes= --format github
+        run: arbitre --pyflakes= --format github
 
   # The single required check: the branch ruleset gates on this job alone, so
   # adding or renaming jobs never needs a ruleset edit. Every job above must be
@@ -355,7 +355,7 @@ jobs:
     # always(), not !cancelled(): a skipped required check counts as
     # satisfied, so cancellation must yield a red X here, not a skip.
     if: always()
-    needs: [changes, bump-files, lint, validate, hook-tests, typescript, shellcheck, jactionlint]
+    needs: [changes, bump-files, lint, validate, hook-tests, typescript, shellcheck, arbitre]
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

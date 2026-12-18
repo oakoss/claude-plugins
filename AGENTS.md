@@ -77,7 +77,7 @@ A rule here that a check enforces names the check; prose stays only where nothin
 | Plugin structure; no vitest spec in a plugin's `hooks/` or `tests/`; `$` passed past an import only into a function declaration | `claude plugin validate --strict` (CI `Plugin manifests`) |
 | Conventional commit messages | commitlint (lefthook `commit-msg`) |
 | Types of the hooks modules and their specs (not `spec/node/`); lint and format of TypeScript, and of JSON at commit | lefthook pre-commit, CI |
-| Markdown style; shell scripts; workflows | markdownlint-cli2 (lefthook `lint-md`, CI `Markdown`); ShellCheck (lefthook, CI `ShellCheck`); jactionlint (CI `Workflows`) |
+| Markdown style; shell scripts; workflows | markdownlint-cli2 (lefthook `lint-md`, CI `Markdown`); ShellCheck (lefthook, CI `ShellCheck`); arbitre (CI `Workflows`) |
 | No `any` outside test code; hooks narrow `unknown` rather than use an `any`; a switch over a union names every case | `oxlint.config.ts` (`pnpm lint`) |
 | Hooks add no unchecked cast | `tests/casts.spec.ts` (`pnpm test`) |
 | Issue labels, parents and priorities | prose only |
