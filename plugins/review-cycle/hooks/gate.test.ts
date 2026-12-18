@@ -2626,6 +2626,14 @@ describe('the stop-before setting', () => {
     await asked($, question);
     expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
   });
+  test('a yes to submit the stack is not spent on a bare pull request', async ($, on) => {
+    fakeWorld(on, { git: github('fix/x') });
+    await asked($, 'Force-push the stack with a lease and open its pull requests?');
+    expect(denied(await bash($, 'gh pr create --fill'), 'has not asked for a pull request')).toBe(
+      true,
+    );
+    expect(ran(await bash($, 'gh stack submit --auto'))).toBe(true);
+  });
   test('a stack push or submit that reported an error is spent anyway', async ($, on) => {
     const w = fakeWorld(on, { git: github('fix/x'), bashFails: true });
     await asked($, 'Force-push the stack with a lease and open its pull requests?');

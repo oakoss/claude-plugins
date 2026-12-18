@@ -243,10 +243,10 @@ describe('a stack submit grant naming its new layers', () => {
     expect(shipHasPushed([{ ...pushed, held: true }])).toBe(false);
     expect(shipHasPushed([{ ...standing({ step: 'stack-submit' }), pushed: true }])).toBe(false);
   });
-  test('without layers, a stack submit grant fits any pull request and spends on it', () => {
+  test('without layers, a stack submit grant opens pull requests only through the submit', () => {
     const plain = standing({ step: 'stack-submit' });
-    expect(fits(plain, { gh: [create()] })).toBe(true);
-    expect(spent(plain, { gh: [create()] }).grant.pr).toBe(false);
+    expect(fits(plain, { gh: [create()] })).toBe(false);
+    expect(fits(plain, { gh: [stack('submit')] })).toBe(true);
     expect(spent(plain, { gh: [stack('push')] }).grant.push).toBe('none');
   });
 });

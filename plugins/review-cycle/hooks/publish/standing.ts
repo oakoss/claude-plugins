@@ -148,6 +148,8 @@ function actionFits(s: StandingGrant, a: GhAction, where: Where): boolean {
   switch (a.kind) {
     case 'pr': {
       if (layered(s)) return a.head !== undefined && s.targets.includes(a.head);
+      // A yes to submit the stack opens its pull requests through gh stack submit.
+      if (s.step === 'stack-submit') return false;
       return coversPr(g, a.does ?? 'open');
     }
     // Merging the version pull request is a release, so a release grant is judged for it.
