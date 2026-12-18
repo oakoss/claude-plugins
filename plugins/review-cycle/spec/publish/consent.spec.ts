@@ -34,6 +34,8 @@ describe('isGrant', () => {
     ['names that are not a list', { ...NO_GRANT, mergeNamed: '47' }],
     ['an unknown push level', { ...NO_GRANT, push: 'force' }],
     ['a field left out', { ...NO_GRANT, comment: undefined }],
+    ['an unknown pull request action', { ...NO_GRANT, prDoes: ['merge'] }],
+    ['pull request actions left out', { ...NO_GRANT, prDoes: undefined }],
   ])('refuses %s', (_, x) => {
     expect(isGrant(x)).toBe(false);
   });

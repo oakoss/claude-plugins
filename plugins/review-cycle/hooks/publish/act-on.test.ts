@@ -325,6 +325,17 @@ describe('act_on', () => {
     expect(ran(await bash($, 'gh pr ready 5'))).toBe(true);
     expect(ran(await bash($, 'gh pr ready 5'))).toBe(false);
   });
+  test('a call naming an action that ran names its grant, though another still stands', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
+    const quote = 'open a pull request and mark the pull request ready';
+    await say($, quote);
+    await actOn($, { step: 'pr', quote });
+    const ready = /\(([\w.]+)\)/.exec(await actOn($, { step: 'pr', does: ['ready'], quote }))?.[1];
+    expect(ran(await bash($, 'gh pr ready 5'))).toBe(true);
+    expect(await actOn($, { step: 'pr', does: ['open', 'ready'], quote })).toContain(
+      `${ready} was granted on this message and has run`,
+    );
+  });
   test('a wider pull request grant does not renew an action that ran', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     const quote = 'open a pull request and mark the pull request ready';

@@ -167,6 +167,10 @@ describe('a stack submit naming its new layers', () => {
     [{ step: 'stack-submit', branches: ['-x'] }, 'distinct branch names'],
     [{ step: 'pr', branches: ['three'] }, 'branches is for stack-submit'],
     [{ step: 'pr', does: [] }, 'does must be'],
+    [{ step: 'pr', does: ['merge'] }, 'does must be'],
+    [{ step: 'pr', does: ['ready', 'ready'] }, 'does must be'],
+    [{ step: 'pr', does: 'ready' }, 'does must be'],
+    [{ step: 'merge', pulls: ['1'], does: ['ready'] }, 'does is for pr'],
   ])('%o is refused', (input, error) => {
     expect(offerOf(input)).toEqual({ error: expect.stringContaining(error) });
   });

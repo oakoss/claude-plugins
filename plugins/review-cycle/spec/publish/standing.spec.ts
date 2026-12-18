@@ -189,6 +189,12 @@ describe('a pull request grant covers only the actions its question named', () =
     ['opening one, under an open grant', open, create(), true],
     ['linking a stack, under an open grant', open, stack('link'), true],
     ['marking it ready, under an open grant', open, { kind: 'pr', does: 'ready' }, false],
+    [
+      'reverting one, under a revert grant',
+      standing({ step: 'pr', does: ['revert'] }),
+      { kind: 'pr', does: 'revert' },
+      true,
+    ],
   ] as const)('%s fits: %s', (_, s, action, fit) => {
     expect(fits(s, { gh: [action as GhAction] })).toBe(fit);
   });
