@@ -4,6 +4,18 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.50.2 (2026-12-18)
+
+### Fixed
+
+When act_on refuses a step that cannot be undone because the user's words name a different target, such as "release v1" for `v1.2.0` or "force push feat/y" for `fix/x`, the refusal now also hands over the question that grants the step it was asked for (``Release `v1.2.0`?``), as act_on's other refusals of these steps already did. The agent can still act on what the user named, or end its reply on that question so a plain yes grants it.
+
+A pull request grant now covers only the actions its question named. A yes to "Mark the pull request ready for review?" no longer lets the agent open a pull request, push a branch for one, or link a gh-stack stack on the same grant, and a yes to open a pull request no longer marks one ready or reverts one. act_on takes the actions a refusal names (`does`) and keeps them on the grant; a step that opens pull requests, such as pushing and opening one or submitting a stack, grants opening alone. Each action is spent once it runs, so a yes to open a pull request and mark it ready covers both whether the agent runs them in one command or two. One message grants each action of the pull request step once, and a grant runs each action once in a command, so marking two pull requests ready takes two commands. When a command holds a gh step the gate cannot read beside a pull request action, the unreadable step is refused first, since no grant can run it. A yes to submit a stack opens its pull requests through `gh stack submit` alone, so a bare `gh pr create` no longer spends it. The gate's saved grants change shape, so a session reloaded after this update starts with none standing, once.
+
+A merge refused because GitHub was too slow to say which pull request it merges, whether that is this branch's, or which pull requests a `gh stack merge` reaches, now tells the agent that the command it may hand the user can merge oakum's version pull request, which releases, as the refusal for a slow release lookup already did.
+
+A `gh stack merge` whose layers the user named with their repository (`Merge up to o/r#3?`) is no longer refused as if the user had named too few when the gate could not read which repository this is: the refusal says GitHub could not be read, and to run it again or check `gh auth status`, instead of having the agent ask the user again.
+
 ## 0.50.1 (2026-12-16)
 
 ### Fixed
