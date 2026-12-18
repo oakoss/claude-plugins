@@ -54,6 +54,8 @@ export type Activity = {
   // A review's opening line, when it has a body and is not clean: Pullfrog
   // approves with findings under it, so an approval alone says nothing.
   notes?: string;
+  // The commit a review was given on.
+  commit?: string;
 };
 
 export type Pull = {
