@@ -54,7 +54,7 @@ jobs:
           changed=$(git diff --name-only "$base" HEAD)
           printf 'changed files:\n%s\n' "$changed"
           shell=false
-          if printf '%s\n' "$changed" | grep -qE '\.(sh|bash)$'; then
+          if grep -qE '\.(sh|bash)$' <<<"$changed"; then
             shell=true
           fi
           echo "shell=$shell" >> "$GITHUB_OUTPUT"
