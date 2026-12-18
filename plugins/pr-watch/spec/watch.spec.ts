@@ -18,6 +18,7 @@ import {
   needsTrunk,
   isCleared,
   askOf,
+  notedReview,
   clearedConflicts,
   heldNewsOf,
   isRefused,
@@ -741,6 +742,32 @@ const said = (author: string, at: string, did = 'commented on', isBot = false) =
   isReview: did !== 'commented on',
   isNotice: false,
   isClean: false,
+});
+
+const noted = (commit: string | null): Activity => ({
+  ...said('pullfrog', minute(1), 'approved', true),
+  notes: 'one finding',
+  ...(commit !== null && { commit }),
+});
+
+const earlierOf = (commit: string | null, headOid: string | null) =>
+  notedReview(pull([], { activity: [noted(commit)], ...(headOid !== null && { headOid }) }))
+    ?.earlier;
+
+describe('notedReview', () => {
+  test('is earlier only when the review and the head commit are both known and differ', () => {
+    expect(earlierOf('z9', 'a1')).toBe(true);
+    expect(earlierOf('a1', 'a1')).toBe(false);
+    expect(earlierOf(null, 'a1')).toBe(false);
+    expect(earlierOf('z9', null)).toBe(false);
+  });
+
+  test('names no review whose latest bot review has no notes', () => {
+    const clean = { ...noted('a1'), notes: undefined };
+    expect(notedReview(pull([], { activity: [noted('z9'), clean], headOid: 'a1' }))).toBe(
+      undefined,
+    );
+  });
 });
 
 describe('isQuotaLow', () => {

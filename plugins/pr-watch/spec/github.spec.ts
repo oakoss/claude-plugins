@@ -149,6 +149,21 @@ const run = (databaseId: number, status: string, conclusion: string | null) => (
 });
 const shown = (suites: unknown[]) => parsePull(prOutput(suites)).workflows;
 
+const FINDING = '> ℹ️ No blocking issues — one non-blocking finding below.';
+const botReview = (
+  state: string,
+  commit: { oid: string } | null,
+  i: number,
+  body: string = FINDING,
+) => ({
+  author: { login: 'pullfrog', __typename: 'Bot' },
+  submittedAt: `2026-10-03T21:1${i}:00Z`,
+  state,
+  url: `r/${i}`,
+  body,
+  commit,
+});
+
 describe('parsePull', () => {
   test('reads the branch and repository it merges from, when GitHub says both', () => {
     const head = { headRefName: 'feat/x', headRepository: { nameWithOwner: 'me/r' } };
@@ -501,6 +516,28 @@ describe('parsePull', () => {
       false,
     ]);
     expect(queryOf(pullArgs('github.com', 'o/r', 1))).toContain('submittedAt state url body');
+  });
+
+  test('reads the commit a review was given on, and a dismissed clean review as clean', () => {
+    const body = JSON.parse(
+      prOutput([], {
+        comments: { nodes: [] },
+        reviews: {
+          nodes: [
+            botReview('APPROVED', { oid: 'z9' }, 0),
+            botReview('APPROVED', null, 1),
+            botReview('DISMISSED', { oid: 'z9' }, 2),
+            botReview('DISMISSED', { oid: 'z9' }, 3, '> ✅ No new issues found.'),
+          ],
+        },
+      }),
+    );
+    body.data.viewer = { login: 'me' };
+    const activity = parsePull(JSON.stringify(body)).activity ?? [];
+    expect(activity.map((a) => a.commit)).toEqual(['z9', undefined, 'z9', 'z9']);
+    expect(activity.map((a) => a.notes !== undefined)).toEqual([true, true, true, false]);
+    expect(activity.map((a) => a.isClean)).toEqual([false, false, false, true]);
+    expect(queryOf(pullArgs('github.com', 'o/r', 1))).toContain('url body commit { oid } }');
   });
 
   test('reads a review only in a state GitHub gives one, not a key every object inherits', () => {

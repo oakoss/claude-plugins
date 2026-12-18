@@ -450,7 +450,10 @@ function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
     const url = str(at(r, 'url')) ?? '';
     const bot = isBot(at(r, 'author'));
     const body = str(at(r, 'body')) ?? '';
-    const isClean = bot && (state === 'COMMENTED' || state === 'APPROVED') && CLEAN.test(body);
+    const isClean =
+      bot &&
+      (state === 'COMMENTED' || state === 'APPROVED' || state === 'DISMISSED') &&
+      CLEAN.test(body);
     const notes = isClean ? '' : openingOf(body);
     const commit = str(at(r, 'commit', 'oid'));
     found.push({
