@@ -42,7 +42,7 @@ const pullQuery = (isMerged: boolean) => `query($o: String!, $r: String!, $n: In
         : `commits(last: 1) { nodes { commit { oid ${suites('isRequired(pullRequestNumber: $n)')} } } }`
     }
     comments(last: 10) { nodes { author { login __typename } createdAt url body } }
-    reviews(last: 10) { nodes { author { login __typename } submittedAt state url body } }
+    reviews(last: 10) { nodes { author { login __typename } submittedAt state url body commit { oid } } }
   } }
 }`;
 
@@ -450,8 +450,12 @@ function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
     const url = str(at(r, 'url')) ?? '';
     const bot = isBot(at(r, 'author'));
     const body = str(at(r, 'body')) ?? '';
-    const isClean = bot && (state === 'COMMENTED' || state === 'APPROVED') && CLEAN.test(body);
+    const isClean =
+      bot &&
+      (state === 'COMMENTED' || state === 'APPROVED' || state === 'DISMISSED') &&
+      CLEAN.test(body);
     const notes = isClean ? '' : openingOf(body);
+    const commit = str(at(r, 'commit', 'oid'));
     found.push({
       author,
       at: submittedAt,
@@ -462,6 +466,7 @@ function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
       isNotice: false,
       isClean,
       ...(notes !== '' && { notes }),
+      ...(commit !== null && { commit }),
     });
   }
   return found.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));

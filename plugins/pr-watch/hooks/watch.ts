@@ -968,15 +968,20 @@ export const isAskable = (pull: Pull) => stillRunning(pull).length === 0 && isSo
 // WAKE_RULES finds the ask and its stack step by these phrases.
 const ASK_NEWS = 'nothing is still running on it';
 const STACK_NEWS = 'it merges with the layers below it';
-export const askOf = (name: string, step: 'merge' | 'stack' = 'merge', noted?: Activity) =>
-  `${name} is ready to merge and ${ASK_NEWS}${step === 'stack' ? `; ${STACK_NEWS}` : ''}${noted ? `; @${noted.author}[bot]'s latest review has notes: ${noted.url}` : ''}.`;
+export type Noted = Readonly<{ author: string; url: string; earlier: boolean }>;
+export const askOf = (name: string, step: 'merge' | 'stack' = 'merge', noted?: Noted) =>
+  `${name} is ready to merge and ${ASK_NEWS}${step === 'stack' ? `; ${STACK_NEWS}` : ''}${noted ? `; @${noted.author}[bot]'s latest review${noted.earlier ? ', given on an earlier commit,' : ''} has notes: ${noted.url}` : ''}.`;
 
 // The newest review by a bot, when it has notes: the merge question comes with
 // them in view, whatever botComments tells, since it is the last stop before a merge.
-export function notedReview(pull: Pull): Activity | undefined {
+// A push since may have answered them, so a review of another commit says so.
+export function notedReview(pull: Pull): Noted | undefined {
   const reviews = (pull.activity ?? []).filter((a) => a.isReview && a.isBot);
   const latest = reviews.at(-1);
-  return latest?.notes === undefined ? undefined : latest;
+  if (latest?.notes === undefined) return undefined;
+  const earlier =
+    latest.commit !== undefined && pull.headOid !== undefined && latest.commit !== pull.headOid;
+  return { author: latest.author, url: latest.url, earlier };
 }
 
 export const isToldReady = (watch: Who & Pick<Watch, 'told'>) =>

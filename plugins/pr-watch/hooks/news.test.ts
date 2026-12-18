@@ -864,25 +864,41 @@ describe('asking about a merge', () => {
   const OPEN = JSON.stringify({ url: URL, state: 'OPEN', mergedAt: null });
   const ASK = 'nothing is still running on it';
 
-  test("the merge question names a bot's latest review when it has notes", async ($, on) => {
-    const frog = { login: 'pullfrog', __typename: 'Bot' };
+  const notedOn = (commit: string | null): Gh => {
     const noted = {
-      author: frog,
+      author: { login: 'pullfrog', __typename: 'Bot' },
       submittedAt: '2026-10-03T21:59:00Z',
       state: 'APPROVED',
       url: 'r/noted',
       body: '> ℹ️ No blocking issues — one non-blocking finding below.',
+      commit: commit === null ? null : { oid: commit },
     };
     const body = JSON.parse(
       headJson('a1', [PASSED_CI], { comments: { nodes: [] }, reviews: { nodes: [noted] } }),
     );
     body.data.viewer = { login: 'me' };
-    const gh: Gh = { pr: JSON.stringify(body), view: OPEN, stopBefore: {} };
-    const { seen } = await readyIn($, on, gh);
+    return { pr: JSON.stringify(body), view: OPEN, stopBefore: {} };
+  };
+
+  test("the merge question names a bot's latest review when it has notes", async ($, on) => {
+    const { seen } = await readyIn($, on, notedOn('a1'));
     expect(seen.wakes).toHaveLength(1);
     expect(seen.wakes[0]).toContain(
       `o/r#128 is ready to merge and nothing is still running on it; @pullfrog[bot]'s latest review has notes: r/noted.`,
     );
+  });
+
+  test('a noted review of an earlier commit says so, since a push may have answered it', async ($, on) => {
+    const { seen } = await readyIn($, on, notedOn('z9'));
+    expect(seen.wakes).toHaveLength(1);
+    expect(seen.wakes[0]).toContain(
+      `; @pullfrog[bot]'s latest review, given on an earlier commit, has notes: r/noted.`,
+    );
+  });
+
+  test('a noted review GitHub gives no commit for is not called earlier', async ($, on) => {
+    const { seen } = await readyIn($, on, notedOn(null));
+    expect(seen.wakes[0]).toContain(`; @pullfrog[bot]'s latest review has notes: r/noted.`);
   });
 
   test('wakes Claude once to ask, for a pull request it opened, in place of the ready line', async ($, on) => {
