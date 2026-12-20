@@ -4,14 +4,19 @@ A pull-request workflow toolkit for Claude Code with a read-only feedback reader
 
 ## Codex
 
-From the root of a local checkout of this marketplace, run:
+Build the portable marketplace from the repository root. It contains only the shared feedback reader. Some hosts discover every skill directory in the original Claude package, including `ship` and `merge`.
+
+If you previously installed `pr-kit@oakoss` in Codex, remove that copy with `codex plugin remove pr-kit@oakoss` before switching. Keep the generated directory available to Codex. Choose a fresh path for each build so removed skills cannot linger.
 
 ```sh
-codex plugin marketplace add "$PWD"
-codex plugin add pr-kit@oakoss
+pnpm pack:openai "$HOME/oakoss-portable"
+codex plugin marketplace add "$HOME/oakoss-portable"
+codex plugin add pr-kit@oakoss-portable
 ```
 
-In a new Codex session with GitHub CLI access, ask "What feedback is still open on this PR?" or supply a GitHub PR URL. Only `pr-kit:get-pr-comments` is exposed to Codex. The other commands below use Claude Code.
+In a new Codex session with GitHub CLI access, ask "What feedback is still open on this PR?" or supply a GitHub PR URL. The reader uses your existing GitHub permissions. The remaining commands below require Claude Code.
+
+With both CLIs installed, run `pnpm test:discovery` to check the Claude manifests and the skills and hooks Codex discovers in a temporary installation. This check runs without a model turn. ChatGPT discovery still needs verification in a fresh session.
 
 ## What it does
 

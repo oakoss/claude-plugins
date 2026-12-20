@@ -1,0 +1,142 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { expect, test } from 'vitest';
+
+const root = resolve(import.meta.dirname, '..');
+const source = join(root, 'plugins/pr-kit');
+const reader = 'skills/get-pr-comments/SKILL.md';
+const claudeSkills = [
+  'do-epic',
+  'fix-ci',
+  'fix-merge-conflicts',
+  'get-pr-comments',
+  'make-pr-easy-to-review',
+  'merge',
+  'release-check',
+  'ship',
+];
+
+test('PR Kit retains the full Claude skill inventory', () => {
+  expect(readdirSync(join(source, 'skills')).toSorted()).toEqual(claudeSkills);
+});
+
+function build(onTestFinished: (cleanup: () => void) => void) {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'oakoss discovery-')));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const catalog = join(cwd, 'marketplace');
+  function pack() {
+    execFileSync(process.execPath, [join(root, 'scripts/pack-openai.mjs'), catalog], {
+      cwd,
+      stdio: 'pipe',
+    });
+  }
+  pack();
+  return { cwd, catalog, pack };
+}
+
+test('the portable marketplace contains exactly the shared feedback reader', ({
+  onTestFinished,
+}) => {
+  const { catalog, pack } = build(onTestFinished);
+  const files = readdirSync(catalog, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name).slice(catalog.length + 1))
+    .toSorted();
+  expect(files).toEqual([
+    '.agents/plugins/marketplace.json',
+    'plugins/pr-kit/LICENSE',
+    'plugins/pr-kit/plugin.json',
+    `plugins/pr-kit/${reader}`,
+  ]);
+  const pkg = join(catalog, 'plugins/pr-kit');
+  for (const file of [reader, 'LICENSE'])
+    expect(readFileSync(join(pkg, file), 'utf8')).toBe(readFileSync(join(source, file), 'utf8'));
+  const manifest = JSON.parse(readFileSync(join(pkg, 'plugin.json'), 'utf8'));
+  expect(manifest).toEqual({
+    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+    name: 'pr-kit',
+    version: JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')).version,
+    description: expect.any(String),
+  });
+  expect(
+    JSON.parse(readFileSync(join(catalog, '.agents/plugins/marketplace.json'), 'utf8')),
+  ).toMatchObject({
+    name: 'oakoss-portable',
+    plugins: [{ name: 'pr-kit', source: { source: 'local', path: './plugins/pr-kit' } }],
+  });
+  expect(pack).toThrow(/EEXIST/);
+});
+
+// A manifest path alone cannot prove what a host actually exposes.
+test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
+  'installed Codex and Claude skill inventories',
+  async ({ onTestFinished }) => {
+    const { cwd, catalog } = build(onTestFinished);
+    const home = join(cwd, 'codex');
+    mkdirSync(home);
+    const env = {
+      ...process.env,
+      HOME: cwd,
+      CODEX_HOME: home,
+      CLAUDE_CONFIG_DIR: join(cwd, 'claude'),
+      CLAUDE_CODE_PLUGIN_DIRS: '',
+    };
+    function run(command: string, ...args: string[]) {
+      return execFileSync(command, args, { cwd, env, encoding: 'utf8', timeout: 15_000 });
+    }
+    run('claude', 'plugin', 'validate', root, '--strict');
+    const claude = run('claude', 'plugin', 'validate', source, '--strict');
+    expect(
+      [...claude.matchAll(/skills: pr-kit:([\w-]+)/g)]
+        .map((match) => match[1] ?? '')
+        .toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual(claudeSkills);
+    run('codex', 'plugin', 'marketplace', 'add', catalog);
+    run('codex', 'plugin', 'add', 'pr-kit@oakoss-portable');
+    const server = spawn('codex', ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] });
+    const lines = createInterface({ input: server.stdout });
+    const replies = lines[Symbol.asyncIterator]();
+    const timer = setTimeout(() => server.kill(), 15_000);
+    try {
+      async function request(id: number, method: string, params: object) {
+        server.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
+        for (;;) {
+          const line = await replies.next();
+          if (line.done) throw new Error(`App Server stopped during ${method}`);
+          const reply = JSON.parse(line.value);
+          if (reply.id !== id) continue;
+          if (reply.error) throw new Error(JSON.stringify(reply.error));
+          return reply.result;
+        }
+      }
+      await request(1, 'initialize', {
+        clientInfo: { name: 'oakoss_discovery', version: '1' },
+        capabilities: { experimentalApi: true },
+      });
+      server.stdin.write('{"method":"initialized"}\n');
+      const skills = await request(2, 'skills/list', { cwds: [cwd], forceReload: true });
+      expect(skills.data).toHaveLength(1);
+      const [entry] = skills.data;
+      expect(entry.errors).toEqual([]);
+      const installed = entry.skills.filter(
+        (skill: { name: string; path: string }) =>
+          skill.name.startsWith('pr-kit:') || skill.path.includes('/oakoss-portable/'),
+      );
+      expect(installed).toMatchObject([{ name: 'pr-kit:get-pr-comments', enabled: true }]);
+      expect(installed[0].path).toContain(join(home, 'plugins/cache/oakoss-portable/pr-kit/'));
+      expect(readFileSync(installed[0].path, 'utf8')).toBe(
+        readFileSync(join(source, reader), 'utf8'),
+      );
+      const hooks = await request(3, 'hooks/list', { cwds: [cwd] });
+      expect(hooks.data).toMatchObject([{ hooks: [], warnings: [], errors: [] }]);
+    } finally {
+      clearTimeout(timer);
+      lines.close();
+      server.kill();
+    }
+  },
+);

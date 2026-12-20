@@ -7,7 +7,9 @@
     "format:check": "oxfmt --check 'plugins/**/*.{ts,tsx}' 'scripts/**/*.ts' 'tests/**/*.ts' '*.config.ts'",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "pack:openai": "node scripts/pack-openai.mjs",
     "test": "vitest run",
+    "test:discovery": "OAKOSS_DISCOVERY=1 vitest run tests/portable.spec.ts",
     "test:hooks": "node scripts/test-hooks.mjs",
     "test:mutation": "node scripts/mutation.mjs",
     "typecheck": "tsc -p plugins/review-cycle && tsc -p plugins/pr-watch && tsc -p plugins/session && tsc -p plugins/comment-check"
