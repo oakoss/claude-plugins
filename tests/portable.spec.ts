@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 
 import { expect, test } from 'vitest';
 
-import { fixture, pagination, scenarios } from './pr-status';
+import { checkStatus, fixture, scenarios } from './pr-status';
 
 const root = resolve(import.meta.dirname, '..');
 const source = join(root, 'plugins/pr-kit');
@@ -117,15 +117,14 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
   expect(pack).toThrow(/EEXIST/);
 });
 
-test('one-shot status outside the checkout', ({ onTestFinished }) => {
-  const { cwd, catalog } = build(onTestFinished);
-  scenarios(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs'));
-}, 15_000);
-
-test('pagination rejects stale and incomplete check data', ({ onTestFinished }) => {
-  const { cwd, catalog } = build(onTestFinished);
-  pagination(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs'));
-}, 30_000);
+test.for(Object.entries(scenarios))(
+  'one-shot status outside the checkout — %s',
+  ([, check], { onTestFinished }) => {
+    const { cwd, catalog } = build(onTestFinished);
+    check(fixture(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs')));
+  },
+  15_000,
+);
 
 // A manifest path alone cannot prove what a host actually exposes.
 test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
@@ -196,7 +195,7 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
       expect(readFileSync(installed[0].path, 'utf8')).toBe(
         readFileSync(join(catalog, 'plugins/pr-kit', reader), 'utf8'),
       );
-      fixture(cwd, join(dirname(installed[1].path), 'status.mjs'));
+      checkStatus(fixture(cwd, join(dirname(installed[1].path), 'status.mjs')));
       const hooks = await request(3, 'hooks/list', { cwds: [cwd] });
       expect(hooks.data).toMatchObject([{ hooks: [], warnings: [], errors: [] }]);
     } finally {

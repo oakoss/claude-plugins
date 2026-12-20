@@ -83,6 +83,7 @@ else if(args[0]==='api'&&args[1]==='graphql'){
         FAIL: fail,
       },
     });
+    expect(result.error).toBeUndefined();
     expect(result.stderr).toBe('');
     const output = JSON.parse(result.stdout);
     expect(result.status).toBe(output.kind === 'status' ? 0 : 1);
@@ -99,6 +100,19 @@ else if(args[0]==='api'&&args[1]==='graphql'){
     }
     return { output, calls };
   }
+  const status = (fields: object) => run(data({ ...pr, ...fields })).output;
+  function reject(pages: object[], kind = 'unavailable', initial: object = view) {
+    const { output } = run(pages, initial);
+    expect(output).toMatchObject({ kind });
+    expect(output).not.toHaveProperty('summary');
+    expect(output).not.toHaveProperty('verdict');
+  }
+  return { run, status, reject };
+}
+
+type Fixture = ReturnType<typeof fixture>;
+
+export function checkStatus({ run }: Fixture) {
   const { output, calls } = run(data(pr));
   expect(calls[0]).toEqual([
     'pr',
@@ -131,7 +145,6 @@ else if(args[0]==='api'&&args[1]==='graphql'){
   }
   expect(pages[3]).toContain('suite=late');
   expect(pages[3].join(' ')).toContain('node(id: $suite)');
-  return run;
 }
 
 const onCommit = (fields: object) => ({
@@ -181,15 +194,9 @@ const runPage = (fields = {}) => ({
 });
 const lastPage = slice(undefined, page([lastGate], 101));
 
-export function pagination(cwd: string, script: string) {
-  const run = fixture(cwd, script);
-  const changed = 'd'.repeat(40);
-  function reject(pages: object[], kind = 'unavailable', initial: object = view) {
-    const { output } = run(pages, initial);
-    expect(output).toMatchObject({ kind });
-    expect(output).not.toHaveProperty('summary');
-    expect(output).not.toHaveProperty('verdict');
-  }
+const changed = 'd'.repeat(40);
+
+function stalePages({ reject }: Fixture) {
   for (const fields of [
     { headRefOid: changed },
     { baseRefOid: changed },
@@ -197,6 +204,9 @@ export function pagination(cwd: string, script: string) {
     onCommit({ oid: changed }),
   ])
     reject([firstPage, slice(page([lateSuite], 101), undefined, fields)], 'stale');
+}
+
+function suitePages({ reject }: Fixture) {
   reject([firstPage, { ...secondPage, errors: [{ message: 'partial' }] }]);
   reject([firstPage, { errors: [{ type: 'RATE_LIMITED' }] }], 'rate-limited');
   reject([firstPage, slice(page([], 101))]);
@@ -207,6 +217,9 @@ export function pagination(cwd: string, script: string) {
     slice(page([suites[0]], 3, 'again'), page(jobs, 101, 'next')),
     slice(page([suites[1]], 3, 'again')),
   ]);
+}
+
+function runPages({ reject }: Fixture) {
   for (const fields of [
     { id: 'wrong' },
     { updatedAt: '2026-01-02T00:00:00Z' },
@@ -215,6 +228,9 @@ export function pagination(cwd: string, script: string) {
     { checkRuns: page([jobs[0]], 101) },
   ])
     reject([firstPage, secondPage, runPage(fields)]);
+}
+
+function contextPages({ reject }: Fixture) {
   for (const contexts of [
     page([], 101),
     page([jobs[0]], 101),
@@ -222,6 +238,9 @@ export function pagination(cwd: string, script: string) {
     page([gate], 101),
   ])
     reject([firstPage, secondPage, runPage(), slice(undefined, contexts)]);
+}
+
+function mergePages({ run, reject }: Fixture) {
   const merged = { ...pr, state: 'MERGED', mergedAt: updatedAt };
   const mergePage = (oid: string, checkSuites: object) =>
     data({ ...merged, mergeCommit: { oid, checkSuites } });
@@ -234,16 +253,15 @@ export function pagination(cwd: string, script: string) {
   });
 }
 
-export function scenarios(cwd: string, script: string) {
-  const run = fixture(cwd, script);
-  const status = (fields: object) => run(data({ ...pr, ...fields })).output;
+const app = {
+  name: 'Pullfrog verdict',
+  isRequired: true,
+  status: 'IN_PROGRESS',
+  conclusion: null,
+};
+
+function verdicts({ status }: Fixture) {
   const legacy = { context: 'legacy', isRequired: true, state: 'FAILURE' };
-  const app = {
-    name: 'Pullfrog verdict',
-    isRequired: true,
-    status: 'IN_PROGRESS',
-    conclusion: null,
-  };
   const optional = {
     ...suite,
     conclusion: 'FAILURE',
@@ -288,6 +306,9 @@ export function scenarios(cwd: string, script: string) {
       }),
     }),
   ).toMatchObject({ verdict: 'failing', required: [{ name: 'CI Summary', result: 'FAILURE' }] });
+}
+
+function revisions({ run, status }: Fixture) {
   const newHead = 'b'.repeat(40);
   for (const fields of [{ headRefOid: newHead }, onCommit({ oid: newHead }), { state: 'CLOSED' }]) {
     const result = status(fields);
@@ -306,6 +327,9 @@ export function scenarios(cwd: string, script: string) {
     required: null,
     verdict: 'merged-passed',
   });
+}
+
+function incomplete({ status }: Fixture) {
   const truncated = { nodes: [], pageInfo: { hasNextPage: true } };
   for (const fields of [
     { reviewDecision: undefined },
@@ -324,6 +348,9 @@ export function scenarios(cwd: string, script: string) {
   ]) {
     expect(status(fields).kind).toBe('unavailable');
   }
+}
+
+function failures({ run }: Fixture) {
   expect(run({ ...data(pr), errors: [{ message: 'partial data' }] }).output.kind).toBe(
     'unavailable',
   );
@@ -338,3 +365,16 @@ export function scenarios(cwd: string, script: string) {
     }).output,
   ).toMatchObject({ kind: 'rate-limited', retryAfter: resetAt });
 }
+
+export const scenarios = {
+  'ready and paginated required checks': checkStatus,
+  'review and check verdicts': verdicts,
+  'changed heads and merge commits': revisions,
+  'incomplete check data': incomplete,
+  'API failures and rate limits': failures,
+  'stale pagination': stalePages,
+  'suite pagination': suitePages,
+  'run pagination': runPages,
+  'context pagination': contextPages,
+  'merge pagination': mergePages,
+};
