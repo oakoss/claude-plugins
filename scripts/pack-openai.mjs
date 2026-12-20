@@ -30,6 +30,7 @@ function pack(name, files, description, events) {
     });
   }
   for (const file of ['LICENSE', ...files]) {
+    mkdirSync(dirname(join(plugin, file)), { recursive: true });
     copyFileSync(join(source, file), join(plugin, file));
   }
   const native = Boolean(events);
@@ -70,11 +71,30 @@ writeFileSync(
 );
 const description =
   'Summarize GitHub pull request feedback in Codex without posting replies or changing the branch.';
+const status = join(destination, 'plugins/pr-watch/skills/pr-status');
+mkdirSync(join(status, 'hooks'), { recursive: true });
+const watch = resolve(import.meta.dirname, '../plugins/pr-watch');
+for (const file of ['SKILL.md', 'status.mjs'])
+  copyFileSync(join(watch, 'portable', file), join(status, file));
+// Node needs explicit extensions for the shared modules Claude resolves by basename.
+for (const name of ['read', 'github', 'watch']) {
+  const file = `${name}.ts`;
+  const code = readFileSync(join(watch, 'hooks', file), 'utf8');
+  writeFileSync(
+    join(status, 'hooks', file),
+    code.replaceAll(/from '(\.\/(?:read|github))'/g, "from '$1.ts'"),
+  );
+}
 mkdirSync(join(destination, '.agents/plugins'), { recursive: true });
 writeJson(join(destination, '.agents/plugins/marketplace.json'), {
   name: 'oakoss-portable',
   plugins: [
     pack('pr-kit', [], description),
+    pack(
+      'pr-watch',
+      [],
+      'Read a GitHub pull request’s status once, including required checks and review blockers.',
+    ),
     pack(
       'comment-check',
       ['hooks/slop.ts', 'comment-check.mjs'],

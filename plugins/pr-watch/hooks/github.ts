@@ -15,17 +15,20 @@ import { at, id, isTime, list, str } from './read';
 
 // Whether a check is required is asked only of the head commit: the base
 // branch's runs after a merge gate nothing.
-const suites = (required: string, first = 100) => `checkSuites(first: ${first}) {
+const suites = (required: string, first = 100, pages = false) => `checkSuites(first: ${first}) {
       pageInfo { hasNextPage }
       nodes {
         status conclusion app { databaseId }
         workflowRun { databaseId runAttempt createdAt url workflow { databaseId name } }
-        checkRuns(first: 100) { nodes { name status conclusion detailsUrl startedAt completedAt ${required} } }
+        checkRuns(first: 100) { ${pages ? 'pageInfo { hasNextPage } ' : ''}nodes { name status conclusion detailsUrl startedAt completedAt ${required} } }
       }
     }`;
 
 // The quota every query reports, shared with every other gh call the user makes.
 const RATE = 'rateLimit { cost remaining limit resetAt }';
+
+const pullFields =
+  'number title url state isDraft mergeStateStatus reviewDecision baseRefName mergedAt';
 
 // An open pull request reads its head commit's runs, a merged one its merge
 // commit's: each costs 1 point, both together 2. The latest comments and
@@ -34,7 +37,7 @@ const pullQuery = (isMerged: boolean) => `query($o: String!, $r: String!, $n: In
   ${RATE}
   viewer { login }
   repository(owner: $o, name: $r) { pullRequest(number: $n) {
-    number title url state isDraft mergeStateStatus reviewDecision baseRefName mergedAt
+    ${pullFields}
     headRefName headRepository { nameWithOwner }
     ${
       isMerged
@@ -73,6 +76,40 @@ function onHost(host: string): string[] {
 }
 
 export function pullArgs(host: string, repo: string, number: number, isMerged = false): string[] {
+  return queryArgs(host, repo, number, pullQuery(isMerged));
+}
+
+// A snapshot needs the current required contexts (including legacy statuses), not activity bodies.
+export function statusArgs(
+  host: string,
+  repo: string,
+  number: number,
+  isMerged: boolean,
+): string[] {
+  const required = 'isRequired(pullRequestNumber: $n)';
+  const commit = isMerged
+    ? `mergeCommit { oid ${suites('', 100, true)} }`
+    : `commits(last: 1) { nodes { commit {
+    oid ${suites(required, 100, true)}
+    statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
+      ... on CheckRun { name status conclusion ${required} }
+      ... on StatusContext { context state ${required} }
+    } } }
+  } } }`;
+  return queryArgs(
+    host,
+    repo,
+    number,
+    `query($o: String!, $r: String!, $n: Int!) {
+    ${RATE}
+    repository(owner: $o, name: $r) { pullRequest(number: $n) {
+      ${pullFields} headRefOid ${commit}
+    } }
+  }`,
+  );
+}
+
+function queryArgs(host: string, repo: string, number: number, query: string): string[] {
   const [owner = '', name = ''] = repo.split('/');
   return [
     'gh',
@@ -80,7 +117,7 @@ export function pullArgs(host: string, repo: string, number: number, isMerged = 
     'graphql',
     ...onHost(host),
     '-f',
-    `query=${pullQuery(isMerged)}`,
+    `query=${query}`,
     '-f',
     `o=${owner}`,
     '-f',
@@ -92,15 +129,15 @@ export function pullArgs(host: string, repo: string, number: number, isMerged = 
 
 // A pull request's URL, state and merge time, as gh resolves a number, URL or
 // branch.
-export function viewArgs(pull: string, repo: string | null): string[] {
+export function viewArgs(pull: string | null, repo: string | null, withHead = false): string[] {
   return [
     'gh',
     'pr',
     'view',
-    pull,
+    ...(pull === null ? [] : [pull]),
     ...(repo === null ? [] : ['--repo', repo]),
     '--json',
-    'url,state,mergedAt',
+    withHead ? 'url,state,mergedAt,headRefOid' : 'url,state,mergedAt',
   ];
 }
 
