@@ -1,7 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { parsePull, parseQuota, PASSED, statusArgs, viewArgs } from './hooks/github.ts';
 import {
+  delayOf,
   isDraftPassed,
   isNetworkError,
   isRateLimited,
@@ -16,26 +18,31 @@ function unavailable(reason) {
   throw new Error(reason);
 }
 
-function gh([command, ...args], host) {
-  const { status, stdout, stderr, error } = spawnSync(command, args, {
+const execute = promisify(execFile);
+
+async function gh([command, ...args], host, signal) {
+  signal?.throwIfAborted();
+  const result = await execute(command, args, {
+    signal,
     encoding: 'utf8',
     timeout: 30_000,
     maxBuffer: 16_000_000,
     env: { ...process.env, GH_PROMPT_DISABLED: '1', ...(host ? { GH_HOST: host } : {}) },
-  });
+  }).catch((error) => ({ error, stdout: error.stdout, stderr: error.stderr }));
+  signal?.throwIfAborted();
+  const { stdout, stderr, error } = result;
   if (isRateLimited(stdout ?? '', stderr ?? '')) {
     const quota = parseQuota(stdout);
     const { until } = pauseOf(quota ?? undefined, undefined, Date.now());
     throw Object.assign(new Error('rate-limited'), { retryAfter: new Date(until).toISOString() });
   }
   if (error?.code === 'ENOENT') unavailable('gh not installed');
-  if (error?.code === 'ETIMEDOUT' || isNetworkError(stderr ?? ''))
-    unavailable('GitHub unreachable');
-  if (status !== 0) unavailable('GitHub read failed');
+  if (error?.killed || isNetworkError(stderr ?? '')) unavailable('GitHub unreachable');
+  if (error) unavailable('GitHub read failed');
   return stdout;
 }
 
-function complete(connection, next, ids = new Set()) {
+async function complete(connection, next, ids = new Set()) {
   const total = connection?.totalCount;
   if (!Number.isSafeInteger(total) || total < 0) unavailable('Missing check count');
   const nodes = [];
@@ -67,7 +74,7 @@ function complete(connection, next, ids = new Set()) {
     )
       unavailable('Incomplete check cursor');
     cursors.add(endCursor);
-    page = next(endCursor);
+    page = await next(endCursor);
   }
 }
 
@@ -78,13 +85,13 @@ class Stale extends Error {
   }
 }
 
-function collect(target, state, head) {
+async function collect(target, state, head, signal) {
   const { host, repo, number, url } = target;
   const merged = state === 'MERGED';
   let identity;
   let quota;
-  function read(page) {
-    const stdout = gh(statusArgs(host, repo, number, merged, page), host);
+  async function read(page) {
+    const stdout = await gh(statusArgs(host, repo, number, merged, page), host, signal);
     const body = JSON.parse(stdout);
     const pr = body.data?.repository?.pullRequest;
     if (
@@ -122,10 +129,10 @@ function collect(target, state, head) {
     quota = parseQuota(stdout);
     return { body, commit };
   }
-  const first = read();
+  const first = await read();
   const { commit } = first;
-  function more(page) {
-    const result = read(page);
+  async function more(page) {
+    const result = await read(page);
     if (
       result.commit.checkSuites?.totalCount !== commit.checkSuites.totalCount ||
       (!merged &&
@@ -135,13 +142,17 @@ function collect(target, state, head) {
       unavailable('Check counts changed during read');
     return result;
   }
-  complete(commit.checkSuites, (after) => more({ kind: 'suites', after }).commit.checkSuites);
+  await complete(commit.checkSuites, async (after) => {
+    const page = await more({ kind: 'suites', after });
+    return page.commit.checkSuites;
+  });
   const ids = new Set();
   for (const suite of commit.checkSuites.nodes) {
-    complete(
+    await complete(
       suite.checkRuns,
-      (after) => {
-        const { node } = more({ kind: 'runs', suite: suite.id, after }).body.data;
+      async (after) => {
+        const page = await more({ kind: 'runs', suite: suite.id, after });
+        const { node } = page.body.data;
         if (
           node?.id !== suite.id ||
           node.commit?.oid !== commit.oid ||
@@ -155,10 +166,10 @@ function collect(target, state, head) {
     );
   }
   if (!merged && commit.statusCheckRollup !== null)
-    complete(
-      commit.statusCheckRollup?.contexts,
-      (after) => more({ kind: 'contexts', after }).commit.statusCheckRollup?.contexts,
-    );
+    await complete(commit.statusCheckRollup?.contexts, async (after) => {
+      const page = await more({ kind: 'contexts', after });
+      return page.commit.statusCheckRollup?.contexts;
+    });
   return { ...first, quota };
 }
 
@@ -180,7 +191,7 @@ function requiredOf(commit) {
   });
 }
 
-function snapshot([input, repo, ...extra]) {
+export async function snapshot([input, repo, ...extra], signal) {
   if (
     extra.length > 0 ||
     input?.startsWith('-') ||
@@ -191,7 +202,7 @@ function snapshot([input, repo, ...extra]) {
   const pull = input?.replace(/^#(?=\d+$)/, '');
   const url = pull?.includes('://') ? pullAt(pull) : null;
   if (pull?.includes('://') && (!url || repo)) unavailable('Invalid PR URL');
-  const view = gh(viewArgs(pull ?? null, repo ?? null, true), url?.host);
+  const view = await gh(viewArgs(pull ?? null, repo ?? null, true), url?.host, signal);
   const resolved = viewedPull(view);
   if (!resolved) unavailable('PR unavailable');
   const { target, state } = resolved;
@@ -206,7 +217,7 @@ function snapshot([input, repo, ...extra]) {
   )
     unavailable('Wrong pull request');
   const merged = state === 'MERGED';
-  const { body, commit, quota } = collect(target, state, head);
+  const { body, commit, quota } = await collect(target, state, head, signal);
   const parsed = parsePull(JSON.stringify(body));
   if (merged && !parsed.mergedAt) unavailable('Missing merge time');
   const required = merged ? null : requiredOf(commit);
@@ -258,31 +269,34 @@ function snapshot([input, repo, ...extra]) {
     .map((part) => part.text)
     .join('');
   return {
-    kind: 'status',
-    url: target.url,
-    state,
-    head,
-    checkedCommit: commit.oid,
-    checkedAt: new Date(now).toISOString(),
-    draft: parsed.isDraft,
-    merge: parsed.merge,
-    reviewDecision: parsed.review,
-    required,
-    verdict: verdict.kind,
-    summary,
-    quota,
+    delay: delayOf(verdict, parsed, now),
+    status: {
+      kind: 'status',
+      url: target.url,
+      state,
+      head,
+      checkedCommit: commit.oid,
+      checkedAt: new Date(now).toISOString(),
+      draft: parsed.isDraft,
+      merge: parsed.merge,
+      reviewDecision: parsed.review,
+      required,
+      verdict: verdict.kind,
+      summary,
+      quota,
+    },
   };
 }
 
-try {
-  const result = snapshot(process.argv.slice(2));
-  process.stdout.write(`${JSON.stringify(result)}\n`);
-  if (result.kind !== 'status') process.exitCode = 1;
-} catch (error) {
-  const kind = error.retryAfter ? 'rate-limited' : 'unavailable';
-  const reason = error.constructor === Error ? error.message : 'Invalid GitHub response';
-  process.stdout.write(
-    `${JSON.stringify(error instanceof Stale ? error.result : { kind, reason, retryAfter: error.retryAfter })}\n`,
-  );
-  process.exitCode = 1;
-}
+if (import.meta.main)
+  try {
+    const { status: result } = await snapshot(process.argv.slice(2));
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+  } catch (error) {
+    const kind = error.retryAfter ? 'rate-limited' : 'unavailable';
+    const reason = error.constructor === Error ? error.message : 'Invalid GitHub response';
+    process.stdout.write(
+      `${JSON.stringify(error instanceof Stale ? error.result : { kind, reason, retryAfter: error.retryAfter })}\n`,
+    );
+    process.exitCode = 1;
+  }
