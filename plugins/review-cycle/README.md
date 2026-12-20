@@ -172,6 +172,35 @@ The review skill keeps a per-repository ledger of the findings a cycle settled w
 
 The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp__review-cycle__ledger_record` tools, also while the gate is switched off. It lives in the plugin's own store under your Claude Code configuration directory, not in the repository, so it needs no gitignore entry and never shows up as a change. Worktrees of one repository share it. It keeps the newest entries that fit in 384 KiB per repository (several hundred at a typical 470 bytes each), and ledgers for the 10 repositories recorded to most recently; to drop an entry sooner, ask the agent to resolve it by id. A carried entry whose file is gone is dropped. When the code an entry cites moved to another file, ask the agent to move the entry to that path: it keeps its date and comes back on reviews of the new file instead of the old one. Stored entries this version cannot read, such as ones a newer version wrote, are dropped by the next record, which says how many.
 
+## Codex publication service
+
+`publicationGate` in `hooks/codex-publication.ts` is for a trusted host that owns
+the write credentials. The Claude plugin does not install this service or
+intercept Codex tools. Keep raw shell, GitHub CLI and direct MCP writes
+unavailable to the agent. A hook alone cannot protect a call that skips it.
+
+The host supplies the live session, turn and tool call, the pinned review
+request and coordinator receipts, the resolved GitHub destination, an isolated
+approval channel and a conditional writer. Only a normal branch push or opening
+a PR from a published branch is supported. The host must bind the selected
+base branch to the review plan. Use the full push URL's repository and the
+expected target tip (`null` for a new branch).
+
+1. Keep `prepare()` and its result inside the trusted UI. Show the exact write
+   and review identity. Only a human control may invoke `confirm()`. Never
+   expose that callback to a model, a queue or a tool.
+2. Pass its original in-memory response to `publish`. Each attempt consumes
+   the decision. The gate reads the remote tips, checks the committed tree and
+   rebuilds the review request. The plan must require at least one reviewer
+   and one check. Every required leg needs current evidence, every planned
+   check needs an observed pass, and critical or important findings block the write.
+3. Implement `inspect` against the destination and `commitIfUnchanged` with
+   atomic ref checks and durable deduplication by operation key. Refuse writes
+   if that guarantee is unavailable. Only a confirmed readback yields
+   `published`. On interruption call `cancel()`, reconcile the destination
+   and require fresh approval before retrying. Never retry an unknown outcome
+   automatically.
+
 ## Requirements
 
 The gate and the findings ledger are a mod, which Claude Code loads by default from v2.1.287. Where mods do not load — an older Claude Code, a session started with `--bare`, `disableAllHooks` in your settings, or an organization policy that stops user-installed mods — nothing is gated: the review skill still runs, and says in its summary that no gate is active. `/review-cycle:init` checks whether the gate loaded, and `/plugin` names the mods a session loaded. `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`, which turned mods on during early access, no longer does anything; remove it from your settings.

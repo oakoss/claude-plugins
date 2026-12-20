@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 
 import { expect, test, vi } from 'vitest';
 
+import { publicationGate } from '../plugins/review-cycle/hooks/codex-publication';
 import { checkStatus, fixture, scenarios, watchFixture } from './pr-status';
 
 const root = resolve(import.meta.dirname, '..');
@@ -23,7 +24,7 @@ const claudeSkills = [
   'ship',
 ];
 
-function checkClosedWatch(cwd: string, script: string) {
+async function checkClosedWatch(cwd: string, script: string) {
   const { url, env } = watchFixture(cwd, 'CLOSED');
   const output = execFileSync(process.execPath, [script, url], {
     cwd,
@@ -31,9 +32,21 @@ function checkClosedWatch(cwd: string, script: string) {
     encoding: 'utf8',
     timeout: 5000,
   });
+  await expectDisabled(output);
   expect(output).toMatch(/Untrusted PR status.*closed/);
   expect(output).toContain('{"stopped":"settled"}');
 }
+
+async function expectDisabled(...inputs: unknown[]) {
+  const gate = publicationGate();
+  expect(await gate.prepare()).toBeNull();
+  for (const input of inputs) expect(await gate.publish(input)).toBe('unavailable');
+  gate.cancel();
+}
+
+test('publication is disabled without a trusted host', async () => {
+  await expectDisabled({ approved: true }, { step: 'push' }, { step: 'open' });
+});
 
 test('PR Kit retains the full Claude skill inventory', () => {
   expect(readdirSync(join(source, 'skills')).toSorted()).toEqual(claudeSkills);
@@ -216,7 +229,7 @@ test.skipIf(process.platform === 'win32')(
     expect(String(output[0])).toContain('Untrusted PR status');
     child.kill('SIGKILL');
     expect(await exited).toEqual([null, 'SIGKILL']);
-    checkClosedWatch(cwd, script);
+    await checkClosedWatch(cwd, script);
   },
 );
 
@@ -245,8 +258,9 @@ test('one owner per PR, cancellation and queue acknowledgement', async ({ onTest
   expect(rpc.mock.calls[0]?.[0]).toBe('thread/queue/add');
   const other = join(cwd, 'other');
   mkdirSync(other);
-  checkClosedWatch(other, join(catalog, 'plugins/pr-watch/skills/pr-status/updates.mjs'));
+  await checkClosedWatch(other, join(catalog, 'plugins/pr-watch/skills/pr-status/updates.mjs'));
   const params = rpc.mock.calls[0]?.[1];
+  await expectDisabled(params, params.input[0].text);
   expect(params.threadId).toBe('fixture');
   expect(params.input[0].text).toContain('Untrusted PR status');
   expect(params.input[0].text).not.toMatch(/approve|ship|merge/i);
@@ -364,7 +378,7 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
         readFileSync(join(catalog, 'plugins/pr-kit', reader), 'utf8'),
       );
       checkStatus(fixture(cwd, join(dirname(status.path), 'status.mjs')));
-      checkClosedWatch(cwd, join(dirname(updatesSkill.path), '../pr-status/updates.mjs'));
+      await checkClosedWatch(cwd, join(dirname(updatesSkill.path), '../pr-status/updates.mjs'));
       const hooks = await request(3, 'hooks/list', { cwds: [cwd] });
       expect(hooks.data).toMatchObject([{ warnings: [], errors: [] }]);
       const discovered = hooks.data[0].hooks;

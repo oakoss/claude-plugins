@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   headOf,
@@ -14,9 +14,12 @@ import {
   type Git,
 } from '../../hooks/base/git';
 import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/base/repo-config';
+import { publicationGate, type PublicationHost, type Context } from '../../hooks/codex-publication';
 import { coverageOf } from '../../hooks/review/coverage-git';
 import { reviewPass } from '../../hooks/review/receipt';
 import { liveReviewRequest } from '../../hooks/review/request';
+import { approvalChannel } from '../../scripts/codex-approval.mjs';
+import { finding } from './review-fixture';
 
 // Real git in a scratch repository, so the trees and paths the gate compares
 // are git's own. The user's config and global ignore file are kept out, and
@@ -123,6 +126,301 @@ test('rechecks the working tree, HEAD and named base on every summary', async ()
   expect(await pass.summary(read)).toMatchObject({
     coverage: 'stale',
     stale: ['base', 'head', 'tree'],
+  });
+});
+
+async function publicationFixture(tool: 'git' | 'gh' | 'mcp' = 'git') {
+  const base = commit('a.ts', 'original');
+  const remote = join(dir, 'destination.git');
+  g('init', '--bare', '-q', remote);
+  g('push', '-q', remote, 'HEAD:refs/heads/main');
+  const head = commit('a.ts', 'changed');
+  if (tool !== 'git') g('push', '-q', remote, 'HEAD:refs/heads/topic');
+  const url = 'https://github.com/acme/project.git';
+  g('remote', 'add', 'origin', url);
+  const request = await liveReviewRequest(git, repo, {
+    baseRef: base,
+    cycleId: 'test',
+    iteration: 1,
+    tier: 'full',
+    pass: 'review',
+    intent: 'Change a',
+    checks: ['git diff --check'],
+    legs: [{ provider: 'codex', role: 'code-reviewer', required: true }],
+  });
+  const pass = reviewPass(request, 'coordinator');
+  const check = g('diff', '--check', base, head);
+  const receipt = await pass.run('codex/code-reviewer', {
+    provider: 'codex',
+    model: 'fixture',
+    run: (task) => ({
+      outcome: 'completed',
+      observedTrees: [task.tree, task.tree],
+      observations: [
+        {
+          command: 'git diff --check',
+          status: 'passed',
+          source: 'observed',
+          evidence: check || 'exit 0',
+        },
+      ],
+      report: { version: 1, passId: task.passId, legId: task.legId, checks: [], findings: [] },
+    }),
+  });
+  if (receipt.outcome !== 'completed') throw new Error('fixture report failed');
+  const operation =
+    tool === 'git' ? { tool } : { tool, title: 'Change a', body: 'Details', draft: true };
+  const context: Context = {
+    ...operation,
+    session: 'session',
+    turn: 'turn',
+    call: 'call',
+    repository: 'github.com/acme/project',
+    remote: 'origin',
+    baseBranch: 'main',
+    branch: 'topic',
+    previous: tool === 'git' ? null : head,
+    request,
+    receipts: [receipt],
+  };
+  let offline = false;
+  const refresh = vi.fn();
+  const local: Git = async (argv, options) => {
+    if (argv[1] !== 'ls-remote') return git(argv, options);
+    refresh();
+    if (offline || argv[3] !== url) throw new Error('destination unavailable');
+    return git([...argv.slice(0, 3), remote, ...argv.slice(4)], options);
+  };
+  const events: string[] = [];
+  const ledger = new Set<string>();
+  const host: PublicationHost = {
+    current: async () => context,
+    root: repo,
+    git: local,
+    approval: { ...approvalChannel() },
+    inspect: async (write, key) => {
+      events.push('inspect');
+      if (write.tool === 'git')
+        return g('ls-remote', remote, 'refs/heads/topic').startsWith(write.head)
+          ? 'applied'
+          : 'absent';
+      return ledger.has(key) ? 'applied' : 'absent';
+    },
+    commitIfUnchanged: async (write, key) => {
+      events.push(write.tool);
+      if (write.tool === 'git') g('push', '-q', remote, `${write.head}:refs/heads/${write.branch}`);
+      else ledger.add(key);
+    },
+  };
+  const gate = publicationGate(host);
+  const approve = async () => {
+    const prompt = await gate.prepare();
+    if (!prompt) throw new Error('no prompt');
+    return prompt.confirm();
+  };
+  return {
+    gate,
+    approve,
+    host,
+    context,
+    events,
+    refresh,
+    receipt,
+    remote,
+    disconnect: () => {
+      offline = true;
+    },
+  };
+}
+
+describe('Codex publication service', () => {
+  for (const tool of ['git', 'gh', 'mcp'] as const) {
+    test(`${tool} rejects a direct call, a copied decision, approval drift and replay`, async () => {
+      const { gate, approve, context, events, refresh, host } = await publicationFixture(tool);
+      expect(await gate.publish({ approved: true })).toBe('unapproved');
+      const proof = await approve();
+      expect(await gate.publish(structuredClone(proof))).toBe('unapproved');
+      expect(await gate.publish(proof)).toBe('unapproved');
+      const stale = await approve();
+      context.branch = 'elsewhere';
+      expect(await gate.publish(stale)).toBe('unapproved');
+      context.branch = 'topic';
+      if (context.tool !== 'git') {
+        const old = await approve();
+        context.body = 'different';
+        expect(await gate.publish(old)).toBe('unapproved');
+      }
+      const consume = host.approval.consume;
+      host.approval.consume = () => false;
+      expect(await gate.publish(await approve())).toBe('unapproved');
+      expect(events).toEqual(['inspect']);
+      host.approval.consume = consume;
+      const valid = await approve();
+      expect(await gate.publish(valid)).toBe('published');
+      expect(await gate.publish(valid)).toBe('unapproved');
+      expect(events).toEqual(['inspect', 'inspect', tool, 'inspect']);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    }, 15_000);
+  }
+
+  test('requires live coverage, observed successful checks and no blocking findings independently', async () => {
+    const { gate, approve, context, receipt, events } = await publicationFixture();
+    const attempt = async () => gate.publish(await approve());
+    context.receipts = [];
+    expect(await attempt()).toBe('incomplete');
+    context.receipts = [
+      { ...receipt, checks: receipt.checks.map((check) => ({ ...check, source: 'reported' })) },
+    ];
+    expect(await attempt()).toBe('incomplete');
+    context.receipts = [{ ...receipt, checks: [] }];
+    expect(await attempt()).toBe('incomplete');
+    context.receipts = [
+      { ...receipt, observedTrees: [receipt.observedTrees[0], context.request.base] },
+    ];
+    expect(await attempt()).toBe('stale');
+    context.receipts = [{ ...receipt, findings: [{ ...finding, severity: 'important' }] }];
+    expect(await attempt()).toBe('blocking');
+    context.receipts = [receipt];
+    context.request = { ...context.request, intent: 'another review' };
+    expect(await attempt()).toBe('stale');
+    expect(events).not.toContain('git');
+  }, 15_000);
+
+  test('failed refresh, changed push URL, remote base drift, untracked work and new HEAD all deny', async () => {
+    const { gate, approve, events, remote, disconnect, context } = await publicationFixture();
+    const attempt = async () => gate.publish(await approve());
+    g('remote', 'set-url', '--push', 'origin', 'https://github.com/acme/other.git');
+    expect(await attempt()).toBe('stale');
+    g('remote', 'set-url', '--push', 'origin', 'https://github.com/acme/project.git');
+    write('extra', 'untracked');
+    expect(await attempt()).toBe('stale');
+    rmSync(join(repo, 'extra'));
+    g('commit', '--allow-empty', '-qm', 'same tree');
+    expect(await attempt()).toBe('stale');
+    g('switch', '--detach', context.request.head);
+    g('push', '-q', remote, 'HEAD:refs/heads/main');
+    expect(await attempt()).toBe('stale');
+    disconnect();
+    expect(await attempt()).toBe('stale');
+    expect(events).not.toContain('git');
+  }, 15_000);
+
+  test('refuses a moved target and lost access to the approval service', async () => {
+    const { gate, approve, host, events, remote, context } = await publicationFixture('mcp');
+    const proof = await approve();
+    g('push', '-q', remote, ':refs/heads/topic');
+    expect(await gate.publish(proof)).toBe('stale');
+    g('push', '-q', remote, `${context.request.head}:refs/heads/topic`);
+    const approved = await approve();
+    Reflect.deleteProperty(host, 'approval');
+    expect(await gate.publish(approved)).toBe('unavailable');
+    expect(await gate.prepare()).toBeNull();
+    expect(events).not.toContain('mcp');
+  }, 15_000);
+
+  test('cancellation invalidates a pending dispatch and serializes overlapping calls', async () => {
+    const { gate, approve, host, events } = await publicationFixture();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<'absent'>();
+    host.inspect = async () => {
+      entered.resolve();
+      return release.promise;
+    };
+    const proof = await approve();
+    const publishing = gate.publish(proof);
+    await entered.promise;
+    expect(await gate.publish(proof)).toBe('busy');
+    expect(await gate.prepare()).toBeNull();
+    gate.cancel();
+    release.resolve('absent');
+    expect(await publishing).toBe('stale');
+    expect(await gate.publish(proof)).toBe('unapproved');
+    expect(events).toEqual([]);
+  });
+
+  test('rechecks changed intent during inspection and withholds success without readback', async () => {
+    const { gate, approve, host, context, events } = await publicationFixture('gh');
+    host.inspect = async () => {
+      context.turn = 'other';
+      return 'absent';
+    };
+    expect(await gate.publish(await approve())).toBe('stale');
+    expect(events).toEqual([]);
+    host.inspect = async () => 'absent';
+    expect(await gate.publish(await approve())).toBe('unknown');
+    expect(events).toEqual(['gh']);
+  });
+
+  test('a replacement context during remote refresh invalidates the attempt', async () => {
+    const { gate, approve, host, context, refresh, events } = await publicationFixture();
+    refresh.mockImplementationOnce(() => {
+      host.current = async () => ({ ...context, call: 'replacement' });
+    });
+    expect(await gate.publish(await approve())).toBe('stale');
+    expect(events).toEqual(['inspect']);
+  });
+
+  test('an incomplete host cannot offer approval or dispatch a direct call', async () => {
+    const { host, events } = await publicationFixture('mcp');
+    const request = vi.spyOn(host.approval, 'request');
+    for (const key of ['root', 'git', 'current', 'approval', 'inspect', 'commitIfUnchanged']) {
+      const partial = { ...host };
+      Reflect.deleteProperty(partial, key);
+      const gate = publicationGate(partial);
+      expect(await gate.prepare(), key).toBeNull();
+      expect(await gate.publish({ approved: true }), key).toBe('unapproved');
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
+  test('losing the workspace after approval cannot fall back to the process directory', async () => {
+    const { gate, approve, host, events } = await publicationFixture();
+    const proof = await approve();
+    Reflect.deleteProperty(host, 'root');
+    expect(await gate.publish(proof)).toBe('unavailable');
+    expect(events).toEqual(['inspect']);
+  });
+
+  test('ambiguous destination state never dispatches', async () => {
+    const { gate, approve, host, events } = await publicationFixture('mcp');
+    host.inspect = async () => 'unknown';
+    expect(await gate.publish(await approve())).toBe('unknown');
+    host.inspect = async () => {
+      throw new Error('offline');
+    };
+    expect(await gate.publish(await approve())).toBe('unavailable');
+    expect(events).toEqual([]);
+  });
+
+  test('a retry reconciles interrupted writes across transports and service restarts', async () => {
+    const { gate, approve, host, context, events } = await publicationFixture('mcp');
+    const write = host.commitIfUnchanged;
+    host.commitIfUnchanged = async (op, key) => {
+      await write(op, key);
+      gate.cancel();
+      throw new Error('connection lost after dispatch');
+    };
+    expect(await gate.publish(await approve())).toBe('unknown');
+    const restarted = publicationGate(host);
+    if (context.tool === 'mcp') context.tool = 'gh';
+    const retry = await restarted.prepare();
+    expect(await restarted.publish(retry?.confirm())).toBe('already-applied');
+    expect(events).toEqual(['inspect', 'mcp', 'inspect']);
+  });
+
+  test('a retry after no write needs fresh consent and refreshes again', async () => {
+    const { gate, approve, host, events, refresh, disconnect } = await publicationFixture('gh');
+    host.commitIfUnchanged = async () => {
+      throw new Error('interrupted');
+    };
+    const proof = await approve();
+    expect(await gate.publish(proof)).toBe('unknown');
+    expect(await gate.publish(proof)).toBe('unapproved');
+    disconnect();
+    expect(await gate.publish(await approve())).toBe('stale');
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(events).toEqual(['inspect', 'inspect']);
   });
 });
 
