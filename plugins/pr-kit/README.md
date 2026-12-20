@@ -1,6 +1,17 @@
 # pr-kit
 
-A pull-request workflow toolkit for Claude Code.
+A pull-request workflow toolkit for Claude Code with a read-only feedback reader for Codex.
+
+## Codex
+
+From the root of a local checkout of this marketplace, run:
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add pr-kit@oakoss
+```
+
+In a new Codex session with GitHub CLI access, ask "What feedback is still open on this PR?" or supply a GitHub PR URL. Only `pr-kit:get-pr-comments` is exposed to Codex. The other commands below use Claude Code.
 
 ## What it does
 

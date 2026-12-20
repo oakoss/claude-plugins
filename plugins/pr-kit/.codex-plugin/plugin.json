@@ -1,0 +1,6 @@
+{
+  "name": "pr-kit",
+  "version": "0.9.1",
+  "description": "Summarize GitHub pull request feedback in Codex without posting replies or changing the branch.",
+  "skills": "./skills/get-pr-comments"
+}
