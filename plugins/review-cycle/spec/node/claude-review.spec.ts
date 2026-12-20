@@ -17,8 +17,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { claudeReviewer } from '../../claude-review';
 import { reviewPass } from '../../hooks/review/receipt';
-import { reviewRequest } from '../../hooks/review/request';
 import { subscriptionSession } from '../../scripts/claude-billing';
+import { finding, seededReview } from './review-fixture';
 
 const cli = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async (load) => {
@@ -44,14 +44,7 @@ const login = {
 const statusScreen =
   'Version: 2.1.353\nEmail: review@example.org\nModel: sonnet (claude-sonnet-5-5)\nSetting sources: Command line arguments';
 const usage = `${statusScreen}\nCurrent week (all models)\nUsage credits are off · /usage-credits to turn them on`;
-const finding = {
-  path: 'total.js',
-  line: 1,
-  severity: 'important',
-  description: 'Subtracts the amount',
-  evidence: 'total(1, 2) is -1',
-  recommendation: 'Use addition',
-};
+
 const success = {
   type: 'result',
   subtype: 'success',
@@ -123,13 +116,10 @@ test.each([
 });
 const output = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
 let repo: string;
-function git(...args: string[]) {
-  return execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-}
 beforeEach(() => {
   cli.mockReset();
   repo = mkdtempSync(join(tmpdir(), 'claude fixture-'));
-  git('init', '-q');
+  execFileSync('git', ['init', '-q'], { cwd: repo });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -138,28 +128,9 @@ afterEach(() => {
 });
 
 async function review(runner = claudeReviewer(repo)) {
-  const base = execFileSync('git', ['mktree'], { cwd: repo, encoding: 'utf8', input: '' }).trim();
-  const path = join(repo, 'total.js');
-  writeFileSync(path, 'const total = (a, b) => a - b;');
-  git('add', 'total.js');
-  const tree = git('write-tree').trim();
-  const diff = git('diff', '--no-ext-diff', '--no-textconv', '--binary', base, tree, '--');
-  writeFileSync(path, 'private local edit');
-  const request = await reviewRequest({
-    cycleId: 'isolated',
-    iteration: 1,
-    tier: 'full',
-    pass: 'review',
-    base,
-    head: base,
-    tree,
-    scope: { uncommitted: true },
-    diff,
-    intent: 'Add the amounts',
-    paths: ['total.js'],
-    checks: ['pnpm test'],
-    legs: [{ provider: 'claude', role: 'general', required: true }],
-  });
+  const request = await seededReview(repo, [
+    { provider: 'claude', role: 'general', required: true },
+  ]);
   return reviewPass(request, 'coordinator').run('claude/general', runner);
 }
 

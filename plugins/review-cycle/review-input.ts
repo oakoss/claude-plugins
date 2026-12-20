@@ -51,6 +51,7 @@ function git(repo: string, args: string[], input?: string) {
 
 // Read blobs directly. A checkout can run filters, follow links or substitute local edits.
 export function copyTree(repo: string, tree: string, root: string, directories: Set<string>) {
+  directories.add(root);
   const entries = git(repo, ['ls-tree', '-rz', tree]).toString().split('\0').filter(Boolean);
   const files = entries.map((entry) => {
     const match = /^(100644|100755) blob ([a-f0-9]+)\t(.+)$/s.exec(entry);
@@ -117,7 +118,7 @@ export function prompt(repo: string, task: Task): string {
 
 export function reviewDirectory() {
   const root = mkdtempSync(join(tmpdir(), 'review-'));
-  const directories = new Set([root]);
+  const directories = new Set<string>();
   function dispose() {
     for (const dir of directories) chmodSync(dir, 0o700);
     rmSync(root, { recursive: true, force: true });
