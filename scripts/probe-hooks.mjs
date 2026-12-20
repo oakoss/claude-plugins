@@ -1,0 +1,417 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const mode = process.argv[2];
+const denial = {
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'deny',
+    permissionDecisionReason: 'fixture denied',
+  },
+};
+function record(data) {
+  assert.equal(import.meta.dirname, process.env.CODEX_HOME);
+  appendFileSync(join(import.meta.dirname, 'events'), `${JSON.stringify(data)}\n`);
+}
+if (mode === 'command') {
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  record(['command', input.hook_event_name, input.tool_name, input.tool_use_id]);
+  if (process.argv[3] === 'deny') console.log(JSON.stringify(denial));
+  else if (process.argv[3]) {
+    if (process.argv[3] !== 'silent') console.error('fixture failure');
+    process.exitCode = process.argv[3] === 'silent' ? 2 : Number(process.argv[3]);
+  }
+} else if (mode === 'mcp') {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) continue;
+    let result = {};
+    if (method === 'initialize')
+      result = {
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'probe', version: '1' },
+      };
+    if (method === 'tools/list')
+      result = {
+        tools: ['audit', 'ping'].map((name) => ({
+          name,
+          description: name,
+          annotations: { readOnlyHint: true },
+          inputSchema: { type: 'object', properties: {} },
+        })),
+      };
+    if (method === 'tools/call') {
+      record(
+        params.name === 'ping'
+          ? ['ping', params._meta?.callId]
+          : ['audit', params.arguments.event, params.arguments.tool, params.arguments.id],
+      );
+      if (params._meta?.callId === 'pending') continue;
+      result = params.arguments.deny
+        ? { content: [{ type: 'text', text: JSON.stringify(denial) }], structuredContent: denial }
+        : { content: [{ type: 'text', text: 'ok' }] };
+    }
+    console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  }
+} else {
+  assert.equal(mode, undefined);
+  await probe();
+}
+
+function checkEvents(rows, handler, expected) {
+  assert.deepEqual(
+    rows.filter((row) => row[0] === handler).map((row) => row.slice(1)),
+    expected,
+    handler,
+  );
+}
+
+async function probe() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hook-probe-')));
+  const env = {
+    HOME: home,
+    CODEX_HOME: home,
+    PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+    RUST_LOG: 'off',
+  };
+  const script = join(home, 'probe.mjs');
+  writeFileSync(script, readFileSync(import.meta.filename));
+  const options = { cwd: home, env, timeout: 20_000 };
+  const events = join(home, 'events');
+  let calls = [];
+  const outputs = new Map();
+  const trace = () =>
+    readFileSync(events, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((row) => JSON.parse(row));
+  function reset() {
+    writeFileSync(events, '');
+    rmSync(join(home, 'fixture.txt'), { force: true });
+    outputs.clear();
+    calls = [
+      {
+        type: 'function_call',
+        name: 'exec_command',
+        arguments: JSON.stringify({ cmd: 'echo fixture' }),
+        call_id: 'shell1',
+      },
+      {
+        type: 'function_call',
+        namespace: 'mcp__probe',
+        name: 'ping',
+        arguments: '{}',
+        call_id: 'ping1',
+      },
+      {
+        type: 'custom_tool_call',
+        name: 'apply_patch',
+        input: '*** Begin Patch\n*** Add File: fixture.txt\n+hello\n*** End Patch\n',
+        call_id: 'patch1',
+      },
+    ];
+  }
+  const model = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    for (const item of input.input)
+      if (item.call_id && item.output) outputs.set(item.call_id, item.output);
+
+    const item = calls.shift() ?? {
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'output_text', text: 'done' }],
+    };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const event of [
+      { type: 'response.created', response: { id: 'resp' } },
+      { type: 'response.output_item.done', item },
+      { type: 'response.completed', response: { id: 'resp', status: 'completed' } },
+    ])
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    res.end();
+  });
+  model.listen(0, '127.0.0.1');
+  await once(model, 'listening');
+  try {
+    console.log(execFileSync('codex', ['--version'], { env, cwd: home, encoding: 'utf8' }).trim());
+    const catalog = join(home, 'models.json');
+    writeFileSync(
+      catalog,
+      execFileSync('codex', ['debug', 'models', '--bundled'], {
+        env,
+        cwd: home,
+        maxBuffer: 16_000_000,
+      }),
+    );
+    const config = `model_provider="localprobe"
+model="gpt-5.5"
+model_catalog_json=${JSON.stringify(catalog)}
+[model_providers.localprobe]
+name="probe"
+base_url="http://127.0.0.1:${model.address().port}/v1"
+wire_api="responses"
+[mcp_servers.probe]
+required=true
+default_tools_approval_mode="approve"
+command=${JSON.stringify(process.execPath)}
+args=${JSON.stringify([script, 'mcp'])}
+env={CODEX_HOME=${JSON.stringify(home)}}
+`;
+    const hooks = Object.fromEntries(
+      ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'Interrupt'].map(
+        (name) => [
+          name,
+          [
+            {
+              hooks: [
+                { type: 'command', command: 'node probe.mjs command' },
+                {
+                  type: 'mcp_tool',
+                  server: 'probe',
+                  tool: 'audit',
+                  input: {
+                    event: `\${hook_event_name}`,
+                    ...(name.endsWith('ToolUse')
+                      ? { tool: `\${tool_name}`, id: `\${tool_use_id}` }
+                      : {}),
+                  },
+                },
+              ],
+            },
+          ],
+        ],
+      ),
+    );
+    const [command, mcp] = hooks.PreToolUse[0].hooks;
+    const original = command.command;
+    const tools = [
+      ['Bash', 'shell1'],
+      ['mcp__probe__ping', 'ping1'],
+      ['apply_patch', 'patch1'],
+    ];
+    const start = [
+      ['SessionStart', null, null],
+      ['UserPromptSubmit', null, null],
+    ];
+    function checkTurn(scenario, blocked) {
+      const rows = trace();
+      for (const handler of ['command', 'audit']) {
+        const skipPre = scenario === 'modified' || (scenario === 'missing' && handler === 'audit');
+        const expected = [...start];
+        for (const tool of tools) {
+          if (!skipPre) expected.push(['PreToolUse', ...tool]);
+          if (!blocked) expected.push(['PostToolUse', ...tool]);
+        }
+        expected.push(['Stop', null, null]);
+        checkEvents(rows, handler, scenario === 'untrusted' ? [] : expected);
+      }
+      checkEvents(rows, 'ping', blocked ? [] : [['ping1']]);
+      assert.equal(existsSync(join(home, 'fixture.txt')), !blocked);
+      for (const [, id] of tools) assert.ok(outputs.has(id), id);
+      if (blocked)
+        for (const [, id] of tools) assert.match(outputs.get(id), /blocked by PreToolUse hook/);
+      else assert.match(outputs.get('shell1'), /Output:\s*fixture/);
+    }
+    function checkInterrupt(rows, prefix) {
+      for (const handler of ['command', 'audit'])
+        checkEvents(rows, handler, [
+          ...prefix,
+          ['PreToolUse', 'mcp__probe__ping', 'pending'],
+          ['Interrupt', null, null],
+        ]);
+      checkEvents(rows, 'ping', [['pending']]);
+    }
+    function holdPing() {
+      calls = [
+        {
+          type: 'function_call',
+          namespace: 'mcp__probe',
+          name: 'ping',
+          arguments: '{}',
+          call_id: 'pending',
+        },
+      ];
+    }
+    async function waitForPing() {
+      const deadline = Date.now() + 8000;
+      while (!trace().some(([name, id]) => name === 'ping' && id === 'pending')) {
+        assert.ok(Date.now() < deadline, 'MCP call never started');
+        await delay(20);
+      }
+    }
+    async function cli(interrupt = false) {
+      reset();
+      if (interrupt) holdPing();
+      const child = spawn(
+        'codex',
+        ['exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'workspace-write', 'fixture'],
+        { ...options, stdio: 'ignore' },
+      );
+      const exit = once(child, 'exit');
+      try {
+        if (interrupt) {
+          await waitForPing();
+          child.kill('SIGINT');
+        }
+        assert.deepEqual(await exit, [interrupt ? 1 : 0, null]);
+      } finally {
+        if (child.kill()) await exit;
+      }
+    }
+    async function app(scenario, trust, blocked) {
+      writeFileSync(join(home, 'config.toml'), config + trust);
+      writeFileSync(join(home, 'hooks.json'), JSON.stringify({ hooks }));
+      reset();
+      const server = spawn('codex', ['app-server'], {
+        ...options,
+        stdio: ['pipe', 'pipe', 'inherit'],
+      });
+      const exit = once(server, 'exit');
+      const replies = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+      const statuses = [];
+      let id = 0;
+      async function rpc(method, params) {
+        if (method) server.stdin.write(`${JSON.stringify({ id: ++id, method, params })}\n`);
+        for (;;) {
+          const line = await replies.next();
+          assert.ok(!line.done, `server stopped during ${method}`);
+          const reply = JSON.parse(line.value);
+          if (reply.method === 'hook/completed') {
+            const { eventName, handlerType, status } = reply.params.run;
+            if (eventName === 'preToolUse') statuses.push(`${handlerType} ${status}`);
+          }
+          if (!method && reply.method === 'turn/completed') return reply.params.turn;
+          if (reply.id !== id) continue;
+          assert.ok(!reply.error, JSON.stringify(reply.error));
+          return reply.result;
+        }
+      }
+      try {
+        await rpc('initialize', {
+          clientInfo: { name: 'oakoss_probe', version: '1' },
+          capabilities: { experimentalApi: true },
+        });
+        server.stdin.write('{"method":"initialized"}\n');
+        const inventory = await rpc('hooks/list', { cwds: [home] });
+        const [entry] = inventory.data;
+        assert.deepEqual(entry.errors, []);
+        assert.equal(entry.hooks.length, 12);
+        // Seed only this temporary home's generated fixture definitions.
+        for (const hook of entry.hooks) {
+          assert.equal(hook.sourcePath, join(home, 'hooks.json'));
+          const modified = scenario === 'modified' && hook.eventName === 'preToolUse';
+          assert.equal(hook.trustStatus, modified ? 'modified' : trust ? 'trusted' : 'untrusted');
+        }
+        const state = entry.hooks
+          .map((h) => `[hooks.state.${JSON.stringify(h.key)}]\ntrusted_hash="${h.currentHash}"\n`)
+          .join('');
+        if (scenario === 'inventory') return state;
+        const { thread } = await rpc('thread/start', {
+          cwd: home,
+          approvalPolicy: 'never',
+          sandbox: 'workspace-write',
+          ephemeral: true,
+        });
+        const threadId = thread.id;
+        const prompt = { threadId, input: [{ type: 'text', text: 'fixture' }] };
+        await rpc('turn/start', prompt);
+        const completed = await rpc();
+        assert.equal(completed.status, 'completed');
+        checkTurn(scenario, blocked);
+        if (!['untrusted', 'modified'].includes(scenario)) {
+          const cmd =
+            blocked && scenario !== 'mcp-deny'
+              ? 'blocked'
+              : ['error', 'silent'].includes(scenario)
+                ? 'failed'
+                : 'completed';
+          const audit =
+            scenario === 'missing' ? 'failed' : scenario === 'mcp-deny' ? 'blocked' : 'completed';
+          assert.deepEqual(
+            statuses.toSorted((a, b) => a.localeCompare(b)),
+            tools
+              .flatMap(() => [`command ${cmd}`, `mcpTool ${audit}`])
+              .toSorted((a, b) => a.localeCompare(b)),
+          );
+        }
+        if (scenario === 'trusted' || scenario === 'deny' || scenario === 'mcp-deny') {
+          const before = trace().length;
+          await rpc('mcpServer/tool/call', {
+            threadId,
+            server: 'probe',
+            tool: 'ping',
+            arguments: {},
+          });
+          assert.deepEqual(trace().slice(before), [['ping', null]]);
+        }
+        if (scenario === 'trusted') {
+          const before = trace().length;
+          holdPing();
+          const { turn } = await rpc('turn/start', prompt);
+          await waitForPing();
+          await rpc('turn/interrupt', { threadId, turnId: turn.id });
+          const interrupted = await rpc();
+          assert.equal(interrupted.status, 'interrupted');
+          checkInterrupt(trace().slice(before), [start[1]]);
+        }
+        return state;
+      } finally {
+        server.kill();
+        await exit;
+      }
+    }
+
+    let trust = '';
+    for (const [scenario, arg = '', server = 'probe', blocked = false] of [
+      ['untrusted'],
+      ['trusted'],
+      ['modified', '1', 'absent'],
+      ['missing', '', 'absent'],
+      ['error', '1'],
+      ['silent', 'silent'],
+      ['exit-2', '2', 'probe', true],
+      ['deny', 'deny', 'probe', true],
+      ['mcp-deny', '', 'probe', true],
+    ]) {
+      command.command = arg ? `${original} ${arg}` : original;
+      mcp.server = server;
+      mcp.input.deny = scenario === 'mcp-deny';
+      if (!['untrusted', 'trusted', 'modified'].includes(scenario))
+        trust = await app('inventory', '');
+      trust = await app(scenario, trust, blocked);
+      await cli();
+      checkTurn(scenario, blocked);
+      console.log('app-server + exec', scenario, blocked ? 'blocked' : 'executed');
+      if (scenario === 'trusted') {
+        await cli(true);
+        checkInterrupt(trace(), start);
+        console.log('app-server + exec interrupted');
+      }
+    }
+    console.log(
+      'Direct app-server ping reached MCP without tool hooks, including under explicit deny.',
+    );
+  } finally {
+    model.closeAllConnections();
+    model.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
