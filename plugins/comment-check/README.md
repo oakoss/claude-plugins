@@ -24,3 +24,24 @@ claude plugin install comment-check@oakoss
 ## Requirements
 
 Claude Code with mods (2.1.287 or newer) and `git`.
+
+## Local Codex installation
+
+From this repository, use an unused directory for the marketplace. The hook needs
+`git` and Node with native TypeScript support on PATH. Tested with Codex CLI 0.179.0.
+
+```bash
+pnpm pack:openai ./local-marketplace
+codex plugin marketplace add "$PWD/local-marketplace"
+codex plugin add comment-check@oakoss-portable
+```
+
+Review the plugin hooks in `/hooks`. For local `apply_patch` calls, Comment Check
+compares each file with its pre-edit contents and reports new comments at their
+final line numbers. Moves use the original file as the baseline. A missing
+snapshot skips that file. The hook never edits files or blocks the patch.
+
+Temporary copies under `$CODEX_HOME/comment-check` are scoped to the workspace,
+session, turn and call. The post hook removes the call's copies. Stop and Interrupt
+clear the turn if a failed patch never returns a result. SessionEnd clears the
+session. A forced shutdown can leave copies behind.

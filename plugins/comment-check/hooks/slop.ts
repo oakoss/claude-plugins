@@ -147,14 +147,14 @@ function writtenLines(w: Written): { n: number; l: string }[] {
 }
 
 // Each finding as its label and up to three `line:text` matches.
-export function slopFindings(w: Written): string[] {
+export function slopFindings(w: Written, changed?: ReadonlySet<number>): string[] {
   if (skipsPath(w.path)) return [];
   const findings: string[] = [];
   if (!CONFIG.test(w.path)) {
     const dense = density(w);
     if (dense) findings.push(`High comment density in this edit:\n${dense}`);
   }
-  const written = writtenLines(w);
+  const written = writtenLines(w).filter(({ n }) => !changed || changed.has(n));
   for (const p of PATTERNS) {
     const hits = written
       .filter(({ l }) => p.line.test(l) && !p.unless?.test(l))
@@ -165,6 +165,6 @@ export function slopFindings(w: Written): string[] {
   return findings;
 }
 
-export function slopDirective(path: string, findings: string[]): string {
-  return `comment-check: comment slop detected in ${path}. Fix it NOW with a follow-up Edit, before continuing with the task — the comment policy is mandatory, not advisory. Remove every comment that restates WHAT the code does; keep a comment only when it states a non-obvious WHY the code cannot express, and compress kept comments to one or two lines — consequences the reader can derive, backstory, and before/after history go in the commit message, not the code. Do not wait to be asked.\n\n${findings.join('\n\n')}`;
+export function slopDirective(path: string, findings: string[], tool = 'Edit'): string {
+  return `comment-check: comment slop detected in ${path}. Fix it NOW with a follow-up ${tool}, before continuing with the task — the comment policy is mandatory, not advisory. Remove every comment that restates WHAT the code does; keep a comment only when it states a non-obvious WHY the code cannot express, and compress kept comments to one or two lines — consequences the reader can derive, backstory, and before/after history go in the commit message, not the code. Do not wait to be asked.\n\n${findings.join('\n\n')}`;
 }
