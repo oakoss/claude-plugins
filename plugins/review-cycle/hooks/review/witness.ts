@@ -21,16 +21,26 @@ const unmarked = (line: string): string =>
 
 // The two receipt lines, together, near the top of the report: a heading or a
 // sentence may come first, a receipt buried in the body does not count.
-export function hasReceipt(answer: string): boolean {
+export function receiptLines(answer: string): { execution: string; failed: string } | null {
   const lines = answer
     .split('\n')
     .map((l) => unmarked(l.trim()))
     .filter(Boolean)
     .slice(0, 6);
-  return lines.some(
-    (l, i) =>
-      l.startsWith('execution:') && (lines[i + 1] ?? '').startsWith('attempted-but-failed:'),
-  );
+  for (const [i, line] of lines.entries()) {
+    const next = lines[i + 1];
+    if (line.startsWith('execution:') && next?.startsWith('attempted-but-failed:')) {
+      return {
+        execution: line.slice('execution:'.length).trim(),
+        failed: next.slice('attempted-but-failed:'.length).trim(),
+      };
+    }
+  }
+  return null;
+}
+
+export function hasReceipt(answer: string): boolean {
+  return receiptLines(answer) !== null;
 }
 
 export type Review = {

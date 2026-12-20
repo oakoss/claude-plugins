@@ -465,7 +465,11 @@ export async function snapshotOf(
   const main = await git([...base, ...(await pathspecs(git, root, tree))], { cwd: root });
   const cfg = await git([...base, CONFIG_PATH], { cwd: root });
   if (main.exitCode !== 0 || cfg.exitCode !== 0) return null;
-  const bytes = new TextEncoder().encode(`${head}\n${main.stdout}${cfg.stdout}`);
+  return sha256(`${head}\n${main.stdout}${cfg.stdout}`);
+}
+
+export async function sha256(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
