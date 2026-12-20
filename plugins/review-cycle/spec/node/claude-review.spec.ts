@@ -59,7 +59,7 @@ const success = {
   structured_output: { findings: [finding] },
 };
 
-test('the terminal probe returns the refreshed screen without the cached credit setting', () => {
+function terminalProbe(initial: string, update: string, redraw: string) {
   const helper = fileURLToPath(new URL('../../scripts/claude-usage.py', import.meta.url));
   const fake = `
 import os, tty, time
@@ -73,20 +73,53 @@ print("Setting sources: Command line arguments\\nesc to close", flush=True)
 expect(b"\\x1b")
 print("Settings dialog dismissed", flush=True)
 expect(b"/usage\\r")
-print("Usage credits are off · /usage-credits to turn them on\\nRefreshing usage…\\nesc to close", flush=True)
-print("esc to close", flush=True)
+print(${JSON.stringify(initial)} + "\\nesc to close", flush=True)
+print(${JSON.stringify(update)} + "\\nesc to close", flush=True)
 while os.get_terminal_size().columns != 180:
     time.sleep(0.01)
-print("Current week (all models)\\nUsage credits are on\\nesc to close", flush=True)
+print(${JSON.stringify(redraw)} + "\\nesc to close", flush=True)
 time.sleep(3)
 `;
-  const screen = execFileSync(
+  return execFileSync(
     '/usr/bin/python3',
     ['-I', helper, 'usage', '/usr/bin/python3', '-I', '-c', fake],
     { encoding: 'utf8', timeout: 5000 },
   );
+}
+
+const loading = '✢ Loading usage data…';
+const off = 'Usage credits are off · /usage-credits to turn them on';
+const loaded = `Current week (all models)\n${off}`;
+
+test('the terminal probe returns the refreshed screen without the cached credit setting', () => {
+  const screen = terminalProbe(
+    `${off}\nRefreshing usage…`,
+    '',
+    'Current week (all models)\nUsage credits are on',
+  );
   expect(screen).toContain('Usage credits are on');
   expect(screen).not.toContain('Usage credits are off');
+});
+
+test('a cold usage dialog requires a completed load and a fresh redraw', () => {
+  expect(terminalProbe(loading, loaded, loaded)).toContain(off);
+});
+
+test.each([
+  [loaded, loaded, loaded],
+  [`${loading}\nRefreshing usage…`, loaded, loaded],
+  [loading, `${loaded}\n100% used`, loaded],
+  [loading, `${loaded}\nRefreshing usage…`, loaded],
+  [loading, 'Current week (all models)', loaded],
+  [loading, 'Usage credits are on', loaded],
+  [loading, 'Failed to fetch usage', loaded],
+  [loading, 'Loading usage data…', loaded],
+  [loading, loaded, `${loaded}\nLoading usage data…`],
+  [loading, loaded, off],
+])('refuses an inconclusive usage transition %#', (initial, update, redraw) => {
+  expect(() => terminalProbe(initial, update, redraw)).toThrow(
+    expect.objectContaining({ status: 1 }),
+  );
 });
 const output = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
 let repo: string;

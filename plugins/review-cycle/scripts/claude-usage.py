@@ -49,17 +49,28 @@ try:
         os.write(terminal, b"\x1b")
         read_until("Settings dialog dismissed")
         os.write(terminal, b"/usage\r")
-        usage = read_until("esc to close")
-        if "Refreshing usage" not in usage:
+        footer = "esc to close"
+        initial, _, update = read_until(footer).partition(footer)
+        loading = "Loading usage data…"
+        cold = loading in initial
+        if cold == ("Refreshing usage" in initial):
             raise SystemExit(1)
-        if usage.count("esc to close") == 1:
-            usage += read_until("esc to close")
-        if re.search(r"failed|unavailable|could not|error|usage credits are on", usage, re.I):
+        if footer not in update:
+            update += read_until(footer)
+        if re.search(r"failed|unavailable|could not|error|usage credits are on|100% used", initial + update, re.I):
+            raise SystemExit(1)
+        # A cold dialog must supply the usage data itself before we request a redraw.
+        if cold and (
+            "Current week (all models)" not in update
+            or "Usage credits are off · /usage-credits to turn them on" not in update
+            or loading in update
+            or "Refreshing usage" in update
+        ):
             raise SystemExit(1)
         # The first frame can show cached credits while the refresh is pending.
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 100, 180, 0, 0))
-        screen = read_until("esc to close")
-        if "Current week (all models)" not in screen or "Refreshing usage" in screen:
+        screen = read_until(footer)
+        if "Current week (all models)" not in screen or "Refreshing usage" in screen or loading in screen:
             raise SystemExit(1)
         print(screen)
 finally:
