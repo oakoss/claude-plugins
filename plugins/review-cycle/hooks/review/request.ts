@@ -1,4 +1,4 @@
-import { sha256 } from '../base/git';
+import { headOf, must, nulList, sha, sha256, worktreeTree, type Git } from '../base/git';
 import type { Pass, Scope, Tier } from './codex-command';
 import { ALL_LEGS, type Leg } from './reviewers';
 import { objectId } from './stored-reviews';
@@ -27,6 +27,40 @@ type Plan = Readonly<{
   checks: readonly string[];
   legs: readonly Assignment[];
 }>;
+
+type LivePlan = Omit<Plan, 'base' | 'head' | 'tree' | 'scope' | 'diff' | 'paths'> &
+  ({ baseRef: string } | { uncommitted: true });
+
+// Resolve the named base on every read. Reusing the pinned object would hide a moving ref.
+export async function liveReviewRequest(git: Git, root: string, plan: LivePlan) {
+  const read = async (command: string, ...args: string[]) => {
+    const result = await must(
+      command,
+      git(['git', '--no-replace-objects', command, ...args], { cwd: root }),
+    );
+    return result.stdout;
+  };
+  const head = await headOf(git, root);
+  const base =
+    'baseRef' in plan
+      ? sha(await read('rev-parse', '--verify', '--end-of-options', `${plan.baseRef}^{commit}`))
+      : head;
+  if (!base) throw new Error('Cannot resolve review base');
+  const tree = await worktreeTree(git, root);
+  const diff = await read('diff', '--no-ext-diff', '--no-textconv', '--binary', base, tree, '--');
+  const paths = nulList(
+    await read('diff-tree', '-r', '-z', '--no-renames', '--name-only', base, tree, '--'),
+  );
+  return reviewRequest({
+    ...plan,
+    base,
+    head,
+    tree,
+    diff,
+    paths,
+    scope: 'baseRef' in plan ? { base } : { uncommitted: true },
+  });
+}
 
 export type ReviewRequest = Omit<Plan, 'diff'> &
   Readonly<{

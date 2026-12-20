@@ -15,6 +15,8 @@ import {
 } from '../../hooks/base/git';
 import { CONFIG_PATH, EMPTY_TREE } from '../../hooks/base/repo-config';
 import { coverageOf } from '../../hooks/review/coverage-git';
+import { reviewPass } from '../../hooks/review/receipt';
+import { liveReviewRequest } from '../../hooks/review/request';
 
 // Real git in a scratch repository, so the trees and paths the gate compares
 // are git's own. The user's config and global ignore file are kept out, and
@@ -77,6 +79,51 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('rechecks the working tree, HEAD and named base on every summary', async () => {
+  commit('a.ts', 'original');
+  g('branch', 'base');
+  const next = commit('a.ts', 'intermediate');
+  commit('a.ts', 'changed');
+  const baseRefName = 'refs/heads/base';
+  const read = (baseRef = baseRefName) =>
+    liveReviewRequest(git, repo, {
+      cycleId: 'review',
+      iteration: 1,
+      baseRef,
+      tier: 'full',
+      pass: 'review',
+      intent: 'Change a',
+      checks: [],
+      legs: [{ provider: 'codex', role: 'code-reviewer', required: true }],
+    });
+  const request = await read();
+  expect(request.paths).toEqual(['a.ts']);
+  const pass = reviewPass(request, 'coordinator');
+  await pass.run('codex/code-reviewer', {
+    provider: 'codex',
+    model: 'fixture',
+    run: (task) => ({
+      outcome: 'completed',
+      observedTrees: [task.tree, task.tree],
+      report: { version: 1, passId: task.passId, legId: task.legId, checks: [], findings: [] },
+    }),
+  });
+  expect(await pass.summary(read)).toMatchObject({ coverage: 'complete' });
+  expect(await pass.summary(() => read('refs/heads/missing'))).toMatchObject({
+    coverage: 'stale',
+    stale: ['current snapshot unavailable'],
+  });
+  g('update-ref', baseRefName, next);
+  expect(await pass.summary(read)).toMatchObject({ coverage: 'stale', stale: ['base'] });
+  g('commit', '--allow-empty', '-qm', 'same tree');
+  expect(await pass.summary(read)).toMatchObject({ coverage: 'stale', stale: ['base', 'head'] });
+  write('new.ts', 'untracked');
+  expect(await pass.summary(read)).toMatchObject({
+    coverage: 'stale',
+    stale: ['base', 'head', 'tree'],
+  });
 });
 
 describe('the repository and its HEAD', () => {

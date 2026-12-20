@@ -1,10 +1,11 @@
 import type { CodexCommand } from './codex-log';
+import { combinedReview } from './combined';
 import { assignmentFor, legId, type Provider, type ReviewRequest } from './request';
 import { objectId } from './stored-reviews';
 import { receiptLines } from './witness';
 
 export type Task = ReturnType<typeof assignmentFor>;
-type Finding = Readonly<{
+export type Finding = Readonly<{
   path: string | null;
   line: number | null;
   severity: 'critical' | 'important' | 'minor' | 'suggestion';
@@ -197,6 +198,11 @@ export type ExecutionReceipt = Awaited<ReturnType<typeof execute>>;
 export function reviewPass(request: ReviewRequest, origin: 'coordinator' | 'reviewer') {
   if (origin !== 'coordinator') throw new Error('Reviewers cannot delegate reviews');
   const pending = new Map<string, Promise<ExecutionReceipt>>();
+  function receipts() {
+    return Promise.all(
+      request.legs.map((leg) => pending.get(legId(leg)) ?? execute(assignmentFor(request, leg))),
+    );
+  }
   return {
     run(id: string, runner?: Runner) {
       const leg = request.legs.find((item) => legId(item) === id);
@@ -208,10 +214,9 @@ export function reviewPass(request: ReviewRequest, origin: 'coordinator' | 'revi
       pending.set(id, attempt);
       return attempt;
     },
-    receipts() {
-      return Promise.all(
-        request.legs.map((leg) => pending.get(legId(leg)) ?? execute(assignmentFor(request, leg))),
-      );
+    receipts,
+    async summary(readCurrent: () => Promise<ReviewRequest>) {
+      return combinedReview(request, await receipts(), readCurrent);
     },
   };
 }
