@@ -7,9 +7,21 @@ import { expect } from 'vitest';
 const head = 'a'.repeat(40);
 const url = 'https://github.com/acme/widgets/pull/7';
 const view = { url, state: 'OPEN', headRefOid: head, mergedAt: null };
-const page = (nodes: unknown[]) => ({ pageInfo: { hasNextPage: false }, nodes });
-const gate = { name: 'CI Summary', status: 'COMPLETED', conclusion: 'SUCCESS', isRequired: true };
+const updatedAt = '2026-01-01T00:00:00Z';
+const page = (nodes: object[], totalCount = nodes.length, cursor: string | null = null) => ({
+  totalCount,
+  pageInfo: { hasNextPage: cursor !== null, endCursor: cursor },
+  nodes: nodes.map((node, index) => ({ id: `id-${index}`, ...node })),
+});
+const gate = {
+  id: 'gate',
+  name: 'CI Summary',
+  status: 'COMPLETED',
+  conclusion: 'SUCCESS',
+  isRequired: true,
+};
 const suite = {
+  updatedAt,
   status: 'COMPLETED',
   conclusion: 'SUCCESS',
   workflowRun: {
@@ -28,6 +40,7 @@ const commit = {
 const pr = {
   ...view,
   number: 7,
+  baseRefOid: 'c'.repeat(40),
   baseRefName: 'main',
   mergeStateStatus: 'CLEAN',
   reviewDecision: 'APPROVED',
@@ -46,7 +59,10 @@ const args=process.argv.slice(2);
 fs.appendFileSync('calls',JSON.stringify(args)+'\\n');
 if(args[0]==='pr'&&args[1]==='view')console.log(process.env.VIEW);
 else if(args[0]==='api'&&args[1]==='graphql'){
- console.log(process.env.RESPONSE);
+ const index=fs.readFileSync('calls','utf8').trim().split(String.fromCharCode(10)).length-2;
+ const answer=JSON.parse(fs.readFileSync('responses','utf8'))[index];
+ if(!answer)process.exit(2);
+ console.log(JSON.stringify(answer));
  if(process.env.FAIL){console.error(process.env.FAIL);process.exitCode=1;}
 }else process.exitCode=2;
 `,
@@ -54,14 +70,16 @@ else if(args[0]==='api'&&args[1]==='graphql'){
   );
   function run(response: unknown, first: object = view, fail = '', args = ['#7', 'acme/widgets']) {
     writeFileSync(log, '');
+    const responses = Array.isArray(response) ? response : [response];
+    writeFileSync(join(cwd, 'responses'), JSON.stringify(responses));
     const result = spawnSync(process.execPath, [script, ...args], {
       cwd,
       encoding: 'utf8',
+      timeout: 10_000,
       env: {
         HOME: cwd,
         PATH: `${cwd}:${process.env.PATH}`,
         VIEW: JSON.stringify(first),
-        RESPONSE: JSON.stringify(response),
         FAIL: fail,
       },
     });
@@ -72,11 +90,13 @@ else if(args[0]==='api'&&args[1]==='graphql'){
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(responses.length + 1);
     expect(calls[0].slice(0, 2)).toEqual(['pr', 'view']);
-    expect(calls[1].slice(0, 2)).toEqual(['api', 'graphql']);
-    expect(calls[1]).toEqual(expect.arrayContaining(['o=acme', 'r=widgets', 'n=7']));
-    expect(calls[1].join(' ')).not.toMatch(/mutation|comments\(|reviews\(/);
+    for (const call of calls.slice(1)) {
+      expect(call.slice(0, 2)).toEqual(['api', 'graphql']);
+      expect(call).toEqual(expect.arrayContaining(['o=acme', 'r=widgets', 'n=7']));
+      expect(call.join(' ')).not.toMatch(/mutation|comments\(|reviews\(/);
+    }
     return { output, calls };
   }
   const { output, calls } = run(data(pr));
@@ -98,12 +118,121 @@ else if(args[0]==='api'&&args[1]==='graphql'){
     required: [{ name: 'CI Summary', result: 'SUCCESS' }],
     summary: '#7 ✓ ready to merge',
   });
+  const { output: late, calls: pages } = run([firstPage, secondPage, runPage(), lastPage]);
+  expect(late).toMatchObject({
+    kind: 'status',
+    verdict: 'failing',
+    required: [{ name: gate.name, result: 'FAILURE' }],
+  });
+  for (const [index, connection] of ['checkSuites', 'checkRuns', 'contexts'].entries()) {
+    const args = pages[index + 2];
+    expect(args).toContain(`after=${connection}-cursor`);
+    expect(args.join(' ')).toContain(`${connection}(first: 100, after: $after)`);
+  }
+  expect(pages[3]).toContain('suite=late');
+  expect(pages[3].join(' ')).toContain('node(id: $suite)');
   return run;
 }
 
 const onCommit = (fields: object) => ({
   commits: { nodes: [{ commit: { ...commit, ...fields } }] },
 });
+
+const jobs = Array.from({ length: 100 }, (_, i) => ({
+  ...gate,
+  id: `r${i}`,
+  name: `job ${i}`,
+  isRequired: false,
+}));
+const suites = Array.from({ length: 100 }, (_, i) => ({
+  id: `s${i}`,
+  updatedAt,
+  status: 'COMPLETED',
+  conclusion: 'SUCCESS',
+  checkRuns: page([]),
+}));
+const lastGate = { ...gate, conclusion: 'FAILURE' };
+const lateSuite = {
+  ...suite,
+  id: 'late',
+  status: 'IN_PROGRESS',
+  conclusion: null,
+  checkRuns: page(jobs, 101, 'checkRuns-cursor'),
+};
+const count = { totalCount: 101 };
+const slice = (checkSuites: object = count, contexts: object = count, fields = {}) =>
+  data({ ...pr, ...onCommit({ checkSuites, statusCheckRollup: { contexts } }), ...fields });
+const firstPage = slice(
+  page(suites, 101, 'checkSuites-cursor'),
+  page(jobs, 101, 'contexts-cursor'),
+);
+const secondPage = slice(page([lateSuite], 101));
+const runPage = (fields = {}) => ({
+  data: {
+    ...slice().data,
+    node: {
+      id: 'late',
+      updatedAt,
+      commit: { oid: head },
+      checkRuns: page([lastGate], 101),
+      ...fields,
+    },
+  },
+});
+const lastPage = slice(undefined, page([lastGate], 101));
+
+export function pagination(cwd: string, script: string) {
+  const run = fixture(cwd, script);
+  const changed = 'd'.repeat(40);
+  function reject(pages: object[], kind = 'unavailable', initial: object = view) {
+    const { output } = run(pages, initial);
+    expect(output).toMatchObject({ kind });
+    expect(output).not.toHaveProperty('summary');
+    expect(output).not.toHaveProperty('verdict');
+  }
+  for (const fields of [
+    { headRefOid: changed },
+    { baseRefOid: changed },
+    { reviewDecision: 'CHANGES_REQUESTED' },
+    onCommit({ oid: changed }),
+  ])
+    reject([firstPage, slice(page([lateSuite], 101), undefined, fields)], 'stale');
+  reject([firstPage, { ...secondPage, errors: [{ message: 'partial' }] }]);
+  reject([firstPage, { errors: [{ type: 'RATE_LIMITED' }] }], 'rate-limited');
+  reject([firstPage, slice(page([], 101))]);
+  reject([firstPage, slice(page([lateSuite], 102))]);
+  reject([firstPage, slice(page([suites[0]], 101))]);
+  reject([slice(page(suites, 101, ''), page(jobs, 101, 'next'))]);
+  reject([
+    slice(page([suites[0]], 3, 'again'), page(jobs, 101, 'next')),
+    slice(page([suites[1]], 3, 'again')),
+  ]);
+  for (const fields of [
+    { id: 'wrong' },
+    { updatedAt: '2026-01-02T00:00:00Z' },
+    { commit: { oid: changed } },
+    { checkRuns: page([], 101) },
+    { checkRuns: page([jobs[0]], 101) },
+  ])
+    reject([firstPage, secondPage, runPage(fields)]);
+  for (const contexts of [
+    page([], 101),
+    page([jobs[0]], 101),
+    page([lastGate], 102),
+    page([gate], 101),
+  ])
+    reject([firstPage, secondPage, runPage(), slice(undefined, contexts)]);
+  const merged = { ...pr, state: 'MERGED', mergedAt: updatedAt };
+  const mergePage = (oid: string, checkSuites: object) =>
+    data({ ...merged, mergeCommit: { oid, checkSuites } });
+  const start = mergePage(changed, page(suites, 101, 'next'));
+  reject([start, mergePage(head, page([suite], 101))], 'stale', merged);
+  expect(run([start, mergePage(changed, page([suite], 101))], merged).output).toMatchObject({
+    verdict: 'merged-passed',
+    checkedCommit: changed,
+    required: null,
+  });
+}
 
 export function scenarios(cwd: string, script: string) {
   const run = fixture(cwd, script);
@@ -119,7 +248,9 @@ export function scenarios(cwd: string, script: string) {
     ...suite,
     conclusion: 'FAILURE',
     workflowRun: { ...suite.workflowRun, workflow: { databaseId: 2, name: 'Optional' } },
-    checkRuns: page([{ ...gate, name: 'lint', isRequired: false, conclusion: 'FAILURE' }]),
+    checkRuns: page([
+      { ...gate, id: 'lint', name: 'lint', isRequired: false, conclusion: 'FAILURE' },
+    ]),
   };
   expect(status(onCommit({ checkSuites: page([suite, optional]) }))).toMatchObject({
     verdict: 'ready',

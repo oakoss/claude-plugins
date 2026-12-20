@@ -129,6 +129,7 @@ For a merged PR, `checkedCommit` identifies the merge commit and `required` is
 null. The reader does not follow later commits on the base branch.
 
 An unsuccessful read exits nonzero with `stale`, `unavailable` or `rate-limited`.
-The bounded query reports incomplete coverage if GitHub has more than 100
-suites, runs in one suite or check contexts. Use the sampled head and time to
-identify the result. Recheck before acting on it.
+The reader follows pages of check suites, runs within each suite and rollup
+contexts. It withholds the verdict if pages are incomplete or the PR, checked
+commit or check counts change during the read. GitHub can update checks between
+requests. Recheck before acting on the sampled result.

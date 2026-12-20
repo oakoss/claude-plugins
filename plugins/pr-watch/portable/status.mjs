@@ -35,16 +35,137 @@ function gh([command, ...args], host) {
   return stdout;
 }
 
-function page(connection) {
-  if (connection?.pageInfo?.hasNextPage !== false || !Array.isArray(connection.nodes))
-    unavailable('Incomplete checks');
-  return connection.nodes;
+function complete(connection, next, ids = new Set()) {
+  const total = connection?.totalCount;
+  if (!Number.isSafeInteger(total) || total < 0) unavailable('Missing check count');
+  const nodes = [];
+  const cursors = new Set();
+  let page = connection;
+  for (;;) {
+    if (page?.totalCount !== total || !Array.isArray(page.nodes) || page.nodes.length > 100)
+      unavailable('Incomplete check page');
+    const { hasNextPage, endCursor } = page.pageInfo ?? {};
+    for (const node of page.nodes) {
+      if (typeof node?.id !== 'string' || !node.id || ids.has(node.id))
+        unavailable('Missing or duplicate check');
+      ids.add(node.id);
+      nodes.push(node);
+    }
+    if (hasNextPage === false) {
+      if (nodes.length !== total) unavailable('Incomplete check count');
+      connection.nodes = nodes;
+      connection.pageInfo = page.pageInfo;
+      return;
+    }
+    if (
+      hasNextPage !== true ||
+      nodes.length >= total ||
+      page.nodes.length === 0 ||
+      typeof endCursor !== 'string' ||
+      !endCursor ||
+      cursors.has(endCursor)
+    )
+      unavailable('Incomplete check cursor');
+    cursors.add(endCursor);
+    page = next(endCursor);
+  }
+}
+
+class Stale extends Error {
+  constructor(url, head, observedHead) {
+    super('PR changed during read');
+    this.result = { kind: 'stale', url, head, observedHead };
+  }
+}
+
+function collect(target, state, head) {
+  const { host, repo, number, url } = target;
+  const merged = state === 'MERGED';
+  let identity;
+  let quota;
+  function read(page) {
+    const stdout = gh(statusArgs(host, repo, number, merged, page), host);
+    const body = JSON.parse(stdout);
+    const pr = body.data?.repository?.pullRequest;
+    if (
+      body.errors?.length ||
+      pr?.number !== number ||
+      pr.url !== url ||
+      !/^[a-f0-9]{40}$/.test(pr.headRefOid) ||
+      !/^[a-f0-9]{40}$/.test(pr.baseRefOid) ||
+      !pr.state
+    )
+      unavailable('Incomplete PR data');
+    if (pr.state !== state || pr.headRefOid !== head) throw new Stale(url, head, pr.headRefOid);
+    const commit = merged ? pr.mergeCommit : pr.commits?.nodes?.[0]?.commit;
+    if (!/^[a-f0-9]{40}$/.test(commit?.oid)) unavailable('Missing commit');
+    if (!merged && commit.oid !== head) throw new Stale(url, head, commit.oid);
+    if (
+      typeof pr.isDraft !== 'boolean' ||
+      !pr.baseRefName ||
+      !pr.mergeStateStatus ||
+      ![null, 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision) ||
+      (merged && !pr.mergedAt)
+    )
+      unavailable('Incomplete merge data');
+    const current = JSON.stringify([
+      commit.oid,
+      pr.baseRefOid,
+      pr.baseRefName,
+      pr.mergeStateStatus,
+      pr.reviewDecision,
+      pr.isDraft,
+      pr.mergedAt,
+    ]);
+    if (identity !== undefined && identity !== current) throw new Stale(url, head, pr.headRefOid);
+    identity = current;
+    quota = parseQuota(stdout);
+    return { body, commit };
+  }
+  const first = read();
+  const { commit } = first;
+  function more(page) {
+    const result = read(page);
+    if (
+      result.commit.checkSuites?.totalCount !== commit.checkSuites.totalCount ||
+      (!merged &&
+        result.commit.statusCheckRollup?.contexts?.totalCount !==
+          commit.statusCheckRollup?.contexts?.totalCount)
+    )
+      unavailable('Check counts changed during read');
+    return result;
+  }
+  complete(commit.checkSuites, (after) => more({ kind: 'suites', after }).commit.checkSuites);
+  const ids = new Set();
+  for (const suite of commit.checkSuites.nodes) {
+    complete(
+      suite.checkRuns,
+      (after) => {
+        const { node } = more({ kind: 'runs', suite: suite.id, after }).body.data;
+        if (
+          node?.id !== suite.id ||
+          node.commit?.oid !== commit.oid ||
+          !suite.updatedAt ||
+          node.updatedAt !== suite.updatedAt
+        )
+          unavailable('Check suite changed during read');
+        return node.checkRuns;
+      },
+      ids,
+    );
+  }
+  if (!merged && commit.statusCheckRollup !== null)
+    complete(
+      commit.statusCheckRollup?.contexts,
+      (after) => more({ kind: 'contexts', after }).commit.statusCheckRollup?.contexts,
+    );
+  return { ...first, quota };
 }
 
 function requiredOf(commit) {
   const rollup = commit.statusCheckRollup;
   if (rollup === null && commit.checkSuites.nodes.length === 0) return [];
-  return page(rollup?.contexts).flatMap((check) => {
+  return rollup.contexts.nodes.flatMap((check) => {
     if (typeof check?.isRequired !== 'boolean') unavailable('Missing check requirements');
     if (!check.isRequired) return [];
     const legacy = typeof check.context === 'string';
@@ -85,39 +206,24 @@ function snapshot([input, repo, ...extra]) {
   )
     unavailable('Wrong pull request');
   const merged = state === 'MERGED';
-  const stdout = gh(statusArgs(host, target.repo, number, merged), host);
-  const body = JSON.parse(stdout);
-  const pr = body.data?.repository?.pullRequest;
-  if (
-    body.errors?.length ||
-    !pr ||
-    pr.number !== number ||
-    pr.url !== target.url ||
-    !pr.headRefOid ||
-    !pr.state
-  )
-    unavailable('Incomplete PR data');
-  if (pr.state !== state || pr.headRefOid !== head)
-    return { kind: 'stale', url: target.url, head, observedHead: pr.headRefOid };
-  const parsed = parsePull(stdout);
-  const commit = merged ? pr.mergeCommit : pr.commits?.nodes?.[0]?.commit;
-  if (!/^[a-f0-9]{40}$/.test(commit?.oid)) unavailable('Missing commit');
-  if (!merged && commit.oid !== head)
-    return { kind: 'stale', url: target.url, head, observedHead: commit.oid };
-  if (
-    typeof pr.isDraft !== 'boolean' ||
-    !pr.baseRefName ||
-    !pr.mergeStateStatus ||
-    ![null, 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision) ||
-    (merged && !parsed.mergedAt)
-  )
-    unavailable('Incomplete merge data');
+  const { body, commit, quota } = collect(target, state, head);
+  const parsed = parsePull(JSON.stringify(body));
+  if (merged && !parsed.mergedAt) unavailable('Missing merge time');
   const required = merged ? null : requiredOf(commit);
+  const contexts = new Map(
+    merged ? [] : commit.statusCheckRollup?.contexts.nodes.map((check) => [check.id, check]),
+  );
   const names = new Set(required?.filter((check) => !check.legacy).map((check) => check.name));
-  for (const suite of page(commit.checkSuites)) {
+  for (const suite of commit.checkSuites.nodes) {
     if (!suite?.status || (suite.status === 'COMPLETED' && !suite.conclusion))
       unavailable('Missing suite status');
-    for (const run of page(suite.checkRuns)) {
+    for (const run of suite.checkRuns.nodes) {
+      const context = contexts.get(run.id);
+      if (
+        context &&
+        ['name', 'status', 'conclusion', 'isRequired'].some((key) => context[key] !== run[key])
+      )
+        unavailable('Check run disagrees with rollup');
       if (
         !run?.name ||
         !run.status ||
@@ -164,7 +270,7 @@ function snapshot([input, repo, ...extra]) {
     required,
     verdict: verdict.kind,
     summary,
-    quota: parseQuota(stdout),
+    quota,
   };
 }
 
@@ -175,6 +281,8 @@ try {
 } catch (error) {
   const kind = error.retryAfter ? 'rate-limited' : 'unavailable';
   const reason = error.constructor === Error ? error.message : 'Invalid GitHub response';
-  process.stdout.write(`${JSON.stringify({ kind, reason, retryAfter: error.retryAfter })}\n`);
+  process.stdout.write(
+    `${JSON.stringify(error instanceof Stale ? error.result : { kind, reason, retryAfter: error.retryAfter })}\n`,
+  );
   process.exitCode = 1;
 }

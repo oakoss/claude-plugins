@@ -15,12 +15,20 @@ import { at, id, isTime, list, str } from './read';
 
 // Whether a check is required is asked only of the head commit: the base
 // branch's runs after a merge gate nothing.
-const suites = (required: string, first = 100, pages = false) => `checkSuites(first: ${first}) {
-      pageInfo { hasNextPage }
+const pageFields = 'totalCount pageInfo { hasNextPage endCursor }';
+const runs = (required: string, paged: boolean, after = '') =>
+  `checkRuns(first: 100${after}) { ${paged ? `${pageFields} ` : ''}nodes { ${paged ? 'id ' : ''}name status conclusion detailsUrl startedAt completedAt ${required} } }`;
+const suites = (
+  required: string,
+  first = 100,
+  paged = false,
+  after = '',
+) => `checkSuites(first: ${first}${after}) {
+      ${paged ? pageFields : 'pageInfo { hasNextPage }'}
       nodes {
-        status conclusion app { databaseId }
+        ${paged ? 'id updatedAt ' : ''}status conclusion app { databaseId }
         workflowRun { databaseId runAttempt createdAt url workflow { databaseId name } }
-        checkRuns(first: 100) { ${pages ? 'pageInfo { hasNextPage } ' : ''}nodes { name status conclusion detailsUrl startedAt completedAt ${required} } }
+        ${runs(required, paged)}
       }
     }`;
 
@@ -79,34 +87,49 @@ export function pullArgs(host: string, repo: string, number: number, isMerged = 
   return queryArgs(host, repo, number, pullQuery(isMerged));
 }
 
-// A snapshot needs the current required contexts (including legacy statuses), not activity bodies.
+type Continuation = { after: string } & (
+  | { kind: 'suites' | 'contexts' }
+  | { kind: 'runs'; suite: string }
+);
+
+// Every page re-reads the PR identity and connection sizes alongside the requested slice.
 export function statusArgs(
   host: string,
   repo: string,
   number: number,
   isMerged: boolean,
+  page?: Continuation,
 ): string[] {
-  const required = 'isRequired(pullRequestNumber: $n)';
+  const required = isMerged ? '' : 'isRequired(pullRequestNumber: $n)';
+  const after = page ? ', after: $after' : '';
+  const checks =
+    !page || page.kind === 'suites'
+      ? suites(required, 100, true, after)
+      : 'checkSuites(first: 1) { totalCount }';
+  const contexts =
+    !page || page.kind === 'contexts'
+      ? `contexts(first: 100${after}) { ${pageFields} nodes {
+      ... on CheckRun { id name status conclusion ${required} }
+      ... on StatusContext { id context state ${required} }
+    } }`
+      : 'contexts(first: 1) { totalCount }';
   const commit = isMerged
-    ? `mergeCommit { oid ${suites('', 100, true)} }`
+    ? `mergeCommit { oid ${checks} }`
     : `commits(last: 1) { nodes { commit {
-    oid ${suites(required, 100, true)}
-    statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
-      ... on CheckRun { name status conclusion ${required} }
-      ... on StatusContext { context state ${required} }
-    } } }
+    oid ${checks} statusCheckRollup { ${contexts} }
   } } }`;
-  return queryArgs(
-    host,
-    repo,
-    number,
-    `query($o: String!, $r: String!, $n: Int!) {
+  const nested = page?.kind === 'runs';
+  const query = `query($o: String!, $r: String!, $n: Int!${page ? ', $after: String!' : ''}${nested ? ', $suite: ID!' : ''}) {
     ${RATE}
     repository(owner: $o, name: $r) { pullRequest(number: $n) {
-      ${pullFields} headRefOid ${commit}
+      ${pullFields} headRefOid baseRefOid ${commit}
     } }
-  }`,
-  );
+    ${nested ? `node(id: $suite) { ... on CheckSuite { id updatedAt commit { oid } ${runs(required, true, after)} } }` : ''}
+  }`;
+  const args = queryArgs(host, repo, number, query);
+  if (page) args.push('-f', `after=${page.after}`);
+  if (nested) args.push('-f', `suite=${page.suite}`);
+  return args;
 }
 
 function queryArgs(host: string, repo: string, number: number, query: string): string[] {

@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 
 import { expect, test } from 'vitest';
 
-import { fixture, scenarios } from './pr-status';
+import { fixture, pagination, scenarios } from './pr-status';
 
 const root = resolve(import.meta.dirname, '..');
 const source = join(root, 'plugins/pr-kit');
@@ -121,6 +121,11 @@ test('one-shot status outside the checkout', ({ onTestFinished }) => {
   const { cwd, catalog } = build(onTestFinished);
   scenarios(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs'));
 }, 15_000);
+
+test('pagination rejects stale and incomplete check data', ({ onTestFinished }) => {
+  const { cwd, catalog } = build(onTestFinished);
+  pagination(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs'));
+}, 30_000);
 
 // A manifest path alone cannot prove what a host actually exposes.
 test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
