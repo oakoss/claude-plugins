@@ -198,13 +198,34 @@ jobs:
           v=$(npm view --global @anthropic-ai/claude-code version)
           npm install -g "@anthropic-ai/claude-code@$v" "@anthropic-ai/claude-code-linux-x64@$v"
 
-      - name: Validate plugin manifests
+      # Discovery validates PR Kit and checks the skills Claude reports.
+      - name: Validate remaining plugin manifests
         run: |
           status=0
           for plugin in plugins/*/; do
+            if [[ "$plugin" == plugins/pr-kit/ ]]; then continue; fi
             claude plugin validate "$plugin" --strict || status=1
           done
           exit "$status"
+
+      # arbitre ignore=adhoc-packages
+      - name: Install Codex CLI
+        run: |
+          v=$(npm view --global @openai/codex version)
+          npm install -g "@openai/codex@$v"
+          codex --version
+
+      - name: Setup pnpm and Node
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          install: false
+
+      - name: Install dependencies
+        uses: $/.github/actions/install
+
+      - name: Check Claude and Codex discovery
+        run: pnpm test:discovery
 
   # One job per plugin: the hook tests are the slowest step in CI, and the
   # plugins' suites take about the same time.

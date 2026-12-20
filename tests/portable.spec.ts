@@ -108,6 +108,8 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
           const line = await replies.next();
           if (line.done) throw new Error(`App Server stopped during ${method}`);
           const reply = JSON.parse(line.value);
+          if (reply.method === 'configWarning' || reply.method === 'warning')
+            throw new Error(JSON.stringify(reply.params));
           if (reply.id !== id) continue;
           if (reply.error) throw new Error(JSON.stringify(reply.error));
           return reply.result;
@@ -122,10 +124,7 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
       expect(skills.data).toHaveLength(1);
       const [entry] = skills.data;
       expect(entry.errors).toEqual([]);
-      const installed = entry.skills.filter(
-        (skill: { name: string; path: string }) =>
-          skill.name.startsWith('pr-kit:') || skill.path.includes('/oakoss-portable/'),
-      );
+      const installed = entry.skills.filter((skill: { scope: string }) => skill.scope !== 'system');
       expect(installed).toMatchObject([{ name: 'pr-kit:get-pr-comments', enabled: true }]);
       expect(installed[0].path).toContain(join(home, 'plugins/cache/oakoss-portable/pr-kit/'));
       expect(readFileSync(installed[0].path, 'utf8')).toBe(
