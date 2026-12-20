@@ -366,7 +366,8 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         join(home, 'config.toml'),
         config(command.command.endsWith(endpoint)) + pluginConfig + trust,
       );
-      const plugin = scenario.startsWith('plugin');
+      const session = scenario.startsWith('session');
+      const plugin = session ? 'session' : scenario.startsWith('plugin') ? 'comment-check' : null;
       writeFileSync(join(home, 'hooks.json'), JSON.stringify({ hooks: plugin ? {} : hooks }));
       reset();
       const server = spawn('codex', ['app-server'], {
@@ -376,6 +377,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
       const exit = once(server, 'exit');
       const replies = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
       const statuses = [];
+      const messages = [];
       let id = 0;
       async function rpc(method, params) {
         if (method) server.stdin.write(`${JSON.stringify({ id: ++id, method, params })}\n`);
@@ -385,6 +387,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
           const reply = JSON.parse(line.value);
           if (approval && reply.method === 'turn/started') approval.turn = reply.params.turn.id;
           if (reply.method === 'hook/completed') {
+            if (session) messages.push(...reply.params.run.entries.map((entry) => entry.text));
             const { eventName, handlerType, status } = reply.params.run;
             if (eventName === 'preToolUse') statuses.push(`${handlerType} ${status}`);
           }
@@ -405,7 +408,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
             cwd: home,
             approvalPolicy: 'never',
             sandbox: 'workspace-write',
-            ephemeral: scenario !== 'approval',
+            ephemeral: scenario !== 'session' && scenario !== 'approval',
           });
         const loaded = plugin ? await startThread() : null;
         const inventory = await rpc(
@@ -415,15 +418,13 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         const [entry] = inventory.data;
         assert.deepEqual(entry.errors, []);
 
-        assert.equal(entry.hooks.length, plugin ? 5 : 12);
+        assert.equal(entry.hooks.length, session ? 3 : plugin ? 5 : 12);
         // Seed only this temporary home's generated fixture definitions.
         for (const hook of entry.hooks) {
           if (plugin) {
-            assert.equal(hook.pluginId, 'comment-check@oakoss-portable');
+            assert.equal(hook.pluginId, `${plugin}@oakoss-portable`);
             assert.ok(
-              hook.sourcePath.startsWith(
-                join(home, 'plugins/cache/oakoss-portable/comment-check/'),
-              ),
+              hook.sourcePath.startsWith(join(home, `plugins/cache/oakoss-portable/${plugin}/`)),
             );
           } else assert.equal(hook.sourcePath, join(home, 'hooks.json'));
           const modified = scenario === 'modified' && hook.eventName === 'preToolUse';
@@ -432,7 +433,41 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         const state = entry.hooks
           .map((h) => `[hooks.state.${JSON.stringify(h.key)}]\ntrusted_hash="${h.currentHash}"\n`)
           .join('');
-        if (scenario === 'inventory' || scenario === 'plugin-inventory') return state;
+        if (scenario.endsWith('inventory')) return state;
+        if (session) {
+          const threadId = loaded.thread.id;
+          const turn = async () => {
+            calls = [];
+            await rpc('turn/start', { threadId, input: [{ type: 'text', text: 'fixture' }] });
+            const result = await rpc();
+            assert.equal(result.status, 'completed');
+            const { thread } = await rpc('thread/read', { threadId, includeTurns: false });
+            return thread.name;
+          };
+          if (scenario === 'session-fallback') {
+            assert.equal(await turn(), null);
+            assert.ok(messages.includes('Git branch: feat/first'));
+            return state;
+          }
+          const git = (...args) => execFileSync('git', args, options);
+          assert.equal(await turn(), 'first');
+          git('switch', '-qc', 'fix/second');
+          assert.equal(await turn(), 'second');
+          git('switch', '-qc', 'main');
+          assert.equal(await turn(), 'second');
+          git('switch', '-q', '--detach');
+          assert.equal(await turn(), 'second');
+          git('switch', '-qc', 'release/stable');
+          git('update-ref', 'refs/remotes/origin/release/stable', 'HEAD');
+          git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/release/stable');
+          assert.equal(await turn(), 'second');
+          git('switch', '-q', 'main');
+          assert.equal(await turn(), 'main');
+          await rpc('thread/name/set', { threadId, name: 'Manual' });
+          git('switch', '-qc', 'fix/third');
+          assert.equal(await turn(), 'Manual');
+          return state;
+        }
         if (plugin)
           calls = [
             {
@@ -609,7 +644,6 @@ env={CODEX_HOME=${JSON.stringify(home)}}
     console.log(
       'Direct app-server ping reached MCP without tool hooks, including under explicit deny.',
     );
-    writeFileSync(join(home, 'config.toml'), '');
     execFileSync('git', ['init', '-q'], options);
     const marketplace = join(home, 'marketplace');
     execFileSync(
@@ -617,14 +651,42 @@ env={CODEX_HOME=${JSON.stringify(home)}}
       [join(import.meta.dirname, 'pack-openai.mjs'), marketplace],
       options,
     );
-    execFileSync('codex', ['plugin', 'marketplace', 'add', marketplace], options);
-    execFileSync('codex', ['plugin', 'add', 'comment-check@oakoss-portable'], options);
-    pluginConfig = readFileSync(join(home, 'config.toml'), 'utf8');
+    function install(plugin) {
+      writeFileSync(join(home, 'config.toml'), '');
+      execFileSync('codex', ['plugin', 'marketplace', 'add', marketplace], options);
+      execFileSync('codex', ['plugin', 'add', `${plugin}@oakoss-portable`], options);
+      pluginConfig = readFileSync(join(home, 'config.toml'), 'utf8');
+    }
+    install('comment-check');
 
     const pluginTrust = await app('plugin-inventory', '');
     await app('plugin', pluginTrust);
     console.log(
       'Installed Comment Check returned feedback and cleared failed and interrupted patches.',
+    );
+    install('session');
+    execFileSync('git', ['switch', '-qc', 'feat/first'], options);
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.email=t@t',
+        '-c',
+        'user.name=t',
+        '-c',
+        'commit.gpgSign=false',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'initial',
+      ],
+      options,
+    );
+    const sessionTrust = await app('session-inventory', '');
+    await app('session-fallback', sessionTrust);
+    await app('session', sessionTrust);
+    console.log(
+      'Installed Session followed branch changes, preserved manual, detached and default titles, and displayed the branch for an ephemeral thread.',
     );
   } finally {
     model.closeAllConnections();
