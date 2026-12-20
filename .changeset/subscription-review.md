@@ -2,4 +2,4 @@
 review-cycle: minor
 ---
 
-Add a Claude reviewer for the shared review runner. It skips the review when it cannot verify subscription-only execution. A Claude login alone leaves the review skipped because it does not rule out paid usage credits.
+Verify Claude usage credits are off before the first Claude review in a session. Verification expires after 24 hours and stays in memory. Each review checks the login and fallback settings, and skips when subscription-only execution cannot be verified.

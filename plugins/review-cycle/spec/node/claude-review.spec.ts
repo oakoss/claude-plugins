@@ -11,13 +11,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { claudeReviewer } from '../../claude-review';
 import { reviewPass } from '../../hooks/review/receipt';
 import { reviewRequest } from '../../hooks/review/request';
-import * as billing from '../../scripts/claude-billing';
+import { subscriptionSession } from '../../scripts/claude-billing';
 
 const cli = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async (load) => {
@@ -34,7 +35,15 @@ const login = {
   apiProvider: 'firstParty',
   authMethod: 'claude.ai',
   subscriptionType: 'max',
+  email: 'review@example.org',
+  orgId: 'org',
+  storedLoginOrganizationUuid: 'org',
+  storedClaudeAiLogin: true,
+  loginExpiresAt: '2099-01-01T00:00:00Z',
 };
+const statusScreen =
+  'Version: 2.1.353\nEmail: review@example.org\nModel: sonnet (claude-sonnet-5-5)\nSetting sources: Command line arguments';
+const usage = `${statusScreen}\nCurrent week (all models)\nUsage credits are off · /usage-credits to turn them on`;
 const finding = {
   path: 'total.js',
   line: 1,
@@ -49,6 +58,36 @@ const success = {
   is_error: false,
   structured_output: { findings: [finding] },
 };
+
+test('the terminal probe returns the refreshed screen without the cached credit setting', () => {
+  const helper = fileURLToPath(new URL('../../scripts/claude-usage.py', import.meta.url));
+  const fake = `
+import os, tty, time
+tty.setraw(0)
+def expect(data):
+    for byte in data:
+        assert os.read(0, 1) == bytes([byte])
+print("Claude Code v2.1.353 Safe mode: ❯", flush=True)
+expect(b"/status\\r")
+print("Setting sources: Command line arguments\\nesc to close", flush=True)
+expect(b"\\x1b")
+print("Settings dialog dismissed", flush=True)
+expect(b"/usage\\r")
+print("Usage credits are off · /usage-credits to turn them on\\nRefreshing usage…\\nesc to close", flush=True)
+print("esc to close", flush=True)
+while os.get_terminal_size().columns != 180:
+    time.sleep(0.01)
+print("Current week (all models)\\nUsage credits are on\\nesc to close", flush=True)
+time.sleep(3)
+`;
+  const screen = execFileSync(
+    '/usr/bin/python3',
+    ['-I', helper, 'usage', '/usr/bin/python3', '-I', '-c', fake],
+    { encoding: 'utf8', timeout: 5000 },
+  );
+  expect(screen).toContain('Usage credits are on');
+  expect(screen).not.toContain('Usage credits are off');
+});
 const output = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
 let repo: string;
 function git(...args: string[]) {
@@ -60,12 +99,13 @@ beforeEach(() => {
   git('init', '-q');
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   rmSync(repo, { recursive: true, force: true });
 });
 
-async function review() {
-  const base = git('write-tree').trim();
+async function review(runner = claudeReviewer(repo)) {
+  const base = execFileSync('git', ['mktree'], { cwd: repo, encoding: 'utf8', input: '' }).trim();
   const path = join(repo, 'total.js');
   writeFileSync(path, 'const total = (a, b) => a - b;');
   git('add', 'total.js');
@@ -87,12 +127,77 @@ async function review() {
     checks: ['pnpm test'],
     legs: [{ provider: 'claude', role: 'general', required: true }],
   });
-  return reviewPass(request, 'coordinator').run('claude/general', claudeReviewer(repo));
+  return reviewPass(request, 'coordinator').run('claude/general', runner);
 }
 
 test.each([
-  login,
-  { ...login, extraUsageEnabled: false, subscriptionOnly: true },
+  { status: 0, stdout: statusScreen },
+  { status: 0, stdout: usage.replace('are off', 'are on') },
+  { status: 0, stdout: `${usage}\nRefreshing usage…` },
+  { status: 0, stdout: usage.replace('Command line arguments', 'Managed settings') },
+  { status: 0, stdout: usage.replace('2.1.353', 'unknown') },
+  { status: 0, stdout: usage.replace(login.email, 'other@example.org') },
+  { status: 0, stdout: `${usage}\n100% used` },
+  { status: 1, stdout: usage },
+  { error: { code: 'ETIMEDOUT' } },
+])('skips an inconclusive usage or settings check', async (screen) => {
+  cli.mockReturnValueOnce(output(login)).mockReturnValueOnce(screen);
+  expect(await review()).toMatchObject({ outcome: 'skipped' });
+  expect(cli).toHaveBeenCalledTimes(2);
+  expect(cli.mock.calls[1]?.[1]).toContain('usage');
+});
+
+test('first review verifies once, hits do not extend the day, and a new session starts cold', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const start = Date.now();
+  const runner = claudeReviewer(repo);
+  const day = 86_400_000;
+  cli.mockImplementation((_file, args) => {
+    if (args.includes('auth')) return output(login);
+    if (args.includes('-p')) return output(success);
+    return { status: 0, stdout: args.includes('usage') ? usage : statusScreen };
+  });
+  expect(cli).not.toHaveBeenCalled();
+  expect(await review(runner)).toMatchObject({ verifiedAt: start });
+  vi.setSystemTime(start + day - 1);
+  expect(await review(runner)).toMatchObject({ verifiedAt: start });
+  vi.setSystemTime(start + day);
+  expect(await review(runner)).toMatchObject({ verifiedAt: start + day });
+  expect(await review()).toMatchObject({ verifiedAt: start + day });
+  expect(
+    cli.mock.calls.filter(([file]) => file === '/usr/bin/python3').map(([, args]) => args[2]),
+  ).toEqual(['usage', 'status', 'usage', 'usage']);
+});
+
+test('concurrent requests share one probe and reject a different login before dispatch', async () => {
+  const session = subscriptionSession('claude');
+  const options = { cwd: repo, env: {}, encoding: 'utf8', killSignal: 'SIGKILL' } as const;
+  cli
+    .mockReturnValueOnce(output(login))
+    .mockReturnValueOnce(output(login))
+    .mockReturnValueOnce({ status: 0, stdout: usage });
+  const [a, b] = await Promise.all([session.verify(options), session.verify(options)]);
+  expect(a).toBeDefined();
+  expect(a).toBe(b);
+  expect(cli).toHaveBeenCalledTimes(3);
+  cli.mockReturnValueOnce(output({ ...login, orgId: 'new', storedLoginOrganizationUuid: 'new' }));
+  if (!a) throw new Error('Missing proof');
+  expect(session.current(a, options)).toBe(false);
+});
+
+test('quota exhaustion clears session verification before the next review', async () => {
+  const runner = claudeReviewer(repo);
+  simulateSubscription();
+  cli.mockReturnValueOnce(output({ error: 'rate_limit' }));
+  expect(await review(runner)).toMatchObject({ outcome: 'skipped' });
+  cli.mockReturnValueOnce(output(login)).mockReturnValueOnce({ status: 0, stdout: statusScreen });
+  expect(await review(runner)).toMatchObject({ outcome: 'skipped' });
+  expect(cli.mock.calls.at(-1)?.[1]).toContain('usage');
+});
+
+test.each([
+  { ...login, orgId: 'other' },
+  { ...login, loginExpiresAt: '2020-01-01T00:00:00Z' },
   { ...login, apiKeySource: 'environment' },
   { ...login, apiProvider: 'bedrock' },
   { ...login, authMethod: 'api_key' },
@@ -106,6 +211,10 @@ test.each([
     '--safe-mode',
     '--restricted',
     '--strict-mcp-config',
+    '--settings',
+    '{"fallbackModel":[],"switchModelsOnFlag":false}',
+    '--model',
+    'sonnet',
     'auth',
     'status',
     '--json',
@@ -124,8 +233,10 @@ test.each([
 });
 
 function simulateSubscription() {
-  vi.spyOn(billing, 'billingBlock').mockReturnValue(null);
-  cli.mockReturnValueOnce(output(login));
+  cli
+    .mockReturnValueOnce(output(login))
+    .mockReturnValueOnce({ status: 0, stdout: usage })
+    .mockReturnValueOnce(output(login));
 }
 
 test('the simulated reviewer gets a read-only snapshot and returns the seeded defect', async () => {
@@ -147,6 +258,8 @@ test('the simulated reviewer gets a read-only snapshot and returns the seeded de
     expect(args[args.indexOf('--tools') + 1]).toBe('Read');
     expect(args).not.toContain('--fallback-model');
     expect(Object.keys(options.env).toSorted()).toEqual([
+      'CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK',
+      'CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK',
       'CLAUDE_CODE_MAX_RETRIES',
       'HOME',
       'PATH',
@@ -187,8 +300,8 @@ test.each([
   const receipt = await review();
   expect(receipt.outcome).toBe(outcome);
   expect(receipt).not.toHaveProperty('grade');
-  expect(cli).toHaveBeenCalledTimes(2);
-  expect(existsSync(cli.mock.calls[1]?.[2].cwd)).toBe(false);
+  expect(cli).toHaveBeenCalledTimes(4);
+  expect(existsSync(cli.mock.calls[3]?.[2].cwd)).toBe(false);
 });
 
 test('a changed copy invalidates the report', async () => {

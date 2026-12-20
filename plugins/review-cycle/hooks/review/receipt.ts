@@ -59,9 +59,10 @@ export function codexCheck(command: CodexCommand, outputFailed: boolean): Check 
 
 type Stop = 'failed' | 'skipped' | 'timed-out' | 'cancelled' | 'capped' | 'dropped';
 type Result =
-  | { outcome: Stop; reason: string; observations?: readonly Check[] }
+  | { outcome: Stop; reason: string; observations?: readonly Check[]; verifiedAt?: number }
   | {
       outcome: 'completed';
+      verifiedAt?: number;
       report: unknown;
       observedTrees: readonly [string, string];
       observations?: readonly Check[];
@@ -69,7 +70,12 @@ type Result =
 
 function normalize(task: Task, result: Result) {
   if (result.outcome !== 'completed')
-    return { outcome: result.outcome, reason: result.reason, checks: result.observations ?? [] };
+    return {
+      outcome: result.outcome,
+      reason: result.reason,
+      checks: result.observations ?? [],
+      verifiedAt: result.verifiedAt,
+    };
   const { report, observedTrees, observations } = result;
   if (
     !record(report) ||
@@ -139,6 +145,7 @@ function normalize(task: Task, result: Result) {
   }
   return {
     outcome: 'completed' as const,
+    verifiedAt: result.verifiedAt,
     observedTrees,
     treeMatches: observedTrees.every((tree) => tree === task.tree),
     findings,

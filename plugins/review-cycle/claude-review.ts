@@ -13,9 +13,8 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import type { Runner, Task } from './hooks/review/receipt';
-import { billingBlock } from './scripts/claude-billing.ts';
+import { restricted, subscriptionSession } from './scripts/claude-billing.ts';
 
-const restricted = ['--safe-mode', '--restricted', '--strict-mcp-config'];
 const model = 'sonnet';
 const schema = {
   type: 'object',
@@ -121,16 +120,19 @@ function prompt(repo: string, task: Task): string {
 export function claudeReviewer(repo: string): Runner {
   const home = homedir();
   const binary = join(home, '.local/bin/claude');
+  const session = subscriptionSession(binary);
   const env = {
     HOME: home,
     USER: userInfo().username,
     PATH: '/usr/bin:/bin',
     CLAUDE_CODE_MAX_RETRIES: '0',
+    CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1',
+    CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
   };
   return {
     provider: 'claude',
     model,
-    run(task) {
+    async run(task) {
       if (
         task.leg.provider !== 'claude' ||
         task.leg.role !== 'general' ||
@@ -142,31 +144,26 @@ export function claudeReviewer(repo: string): Runner {
       const directories = new Set([root]);
       const options = { cwd: root, env, encoding: 'utf8' as const, killSignal: 'SIGKILL' as const };
       try {
-        const auth = spawnSync(binary, [...restricted, 'auth', 'status', '--json'], {
-          ...options,
-          timeout: 10_000,
-        });
-        if (auth.error || auth.status !== 0)
-          return { outcome: 'skipped', reason: 'Claude authentication unavailable' };
-        let status: unknown;
-        try {
-          status = JSON.parse(auth.stdout);
-        } catch {
-          return { outcome: 'skipped', reason: 'Unreadable Claude authentication status' };
-        }
-        const reason = billingBlock(status);
-        if (reason !== null) return { outcome: 'skipped', reason };
+        const proof = await session.verify(options);
+        if (!proof)
+          return {
+            outcome: 'skipped',
+            reason: 'Claude subscription, usage credits or fallback controls unverified',
+          };
 
         const input = prompt(repo, task);
         const observe = copyTree(repo, task.tree, root, directories);
         const before = observe();
+        if (!session.current(proof, options)) {
+          session.invalidate();
+          return { outcome: 'skipped', reason: 'Claude login changed or verification expired' };
+        }
+        const verifiedAt = proof.verifiedAt;
         const result = spawnSync(
           binary,
           [
             ...restricted,
             '-p',
-            '--model',
-            model,
             '--tools',
             'Read',
             '--permission-mode',
@@ -182,16 +179,21 @@ export function claudeReviewer(repo: string): Runner {
           ],
           { ...options, input, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
         );
-        if (result.error && 'code' in result.error && result.error.code === 'ETIMEDOUT')
-          return { outcome: 'timed-out', reason: 'Claude review deadline' };
+        if (result.error && 'code' in result.error && result.error.code === 'ETIMEDOUT') {
+          session.invalidate();
+          return { outcome: 'timed-out', reason: 'Claude review deadline', verifiedAt };
+        }
         let reply;
         try {
           reply = JSON.parse(result.stdout);
         } catch {
-          return { outcome: 'failed', reason: 'Unreadable Claude result' };
+          session.invalidate();
+          return { outcome: 'failed', reason: 'Unreadable Claude result', verifiedAt };
         }
-        if (reply?.error === 'rate_limit' || reply?.subtype === 'error_max_budget_usd')
-          return { outcome: 'skipped', reason: 'Claude usage limit reached' };
+        if (reply?.error === 'rate_limit' || reply?.subtype === 'error_max_budget_usd') {
+          session.invalidate();
+          return { outcome: 'skipped', reason: 'Claude usage limit reached', verifiedAt };
+        }
         if (
           result.error ||
           result.status !== 0 ||
@@ -199,10 +201,17 @@ export function claudeReviewer(repo: string): Runner {
           reply.subtype !== 'success' ||
           reply.is_error !== false ||
           !Array.isArray(reply.structured_output?.findings)
-        )
-          return { outcome: 'failed', reason: 'Claude returned no successful structured review' };
+        ) {
+          session.invalidate();
+          return {
+            outcome: 'failed',
+            reason: 'Claude returned no successful structured review',
+            verifiedAt,
+          };
+        }
         return {
           outcome: 'completed',
+          verifiedAt,
           observedTrees: [before, observe()],
           observations: [],
           report: {
