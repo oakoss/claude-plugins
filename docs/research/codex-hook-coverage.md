@@ -33,6 +33,29 @@ Require authorization at the publication boundary. A post hook can arrive withou
 pre hook. The MCP server received the interrupted call before either Interrupt handler ran.
 Reconcile the destination before retrying an interrupted write.
 
+## Approval provenance
+
+On Codex CLI 0.179.0, `node scripts/probe-hooks.mjs` submitted a forged approval
+with `thread/queue/add`. The local Responses fixture received it with the user
+role. The probe printed `queued user message denied`, `simulated click accepted`,
+`direct MCP denied` and `exec shell + MCP missing provenance denied`. It used
+an echo command and a local MCP ping. The positive case simulates a trusted
+UI callback. It establishes no desktop or unattended approval capability.
+
+Keep one `approvalChannel()` from the review-cycle script `codex-approval.mjs`
+inside the trusted publication service. Derive the scope there from the live
+session, turn, call, shell or MCP path, Claude action input, resolved
+`host/owner/repo` and target, base, head, tree, review pass ID and SHA-256
+digest of the exact write payload. Show the action, destination, reviewed
+revision and actual payload to the human. Keep the returned `confirm` callback
+private to that control. Never expose it to an agent, RPC caller or message
+handler. Without that separation, keep publication disabled.
+
+Call `consume` with the freshly resolved scope and original in-memory proof
+immediately before writing. Every attempt consumes the decision. Replacement,
+cancellation, restart or five minutes from the request invalidate it. Call
+`cancel` on interruption. Verify review coverage independently.
+
 ## Limits
 
 The direct call exercises the local App Server API. ChatGPT desktop, Codex desktop
