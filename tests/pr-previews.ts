@@ -1,0 +1,192 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+
+import { expect } from 'vitest';
+
+export const previews = [
+  'do-epic',
+  'fix-ci',
+  'fix-merge-conflicts',
+  'make-pr-easy-to-review',
+  'merge',
+  'release-check',
+  'ship',
+];
+
+const gh = `#!/usr/bin/env node
+const args=process.argv.slice(2);
+const cmd=args.slice(0,2).join(' ');
+const repo={defaultBranchRef:{name:'main'},squashMergeAllowed:true,rebaseMergeAllowed:false,mergeCommitAllowed:false};
+const pr={isCrossRepository:false,number:7,body:'## Review\\nRecorded by review-cycle: keep me\\n\\nRefs DEM-3',state:'OPEN',reviewDecision:'APPROVED',headRefName:'oakum/version-packages',headRefOid:'a'.repeat(40),baseRefOid:'b'.repeat(40),isDraft:true,mergeStateStatus:'BLOCKED'};
+const prefix=Array.from({length:100},(_,index)=>({sha:index.toString(16).padStart(40,'0'),commit:{message:'fixture'}}));
+const commits=[{sha:process.env.DUPLICATE?prefix[0].sha:pr.headRefOid,commit:{message:'Work\\n\\nFixes DEM-2\\nRefs DEM-3'}}];
+const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'}];
+function answer(value){console.log(JSON.stringify(value))}
+if(cmd==='repo view')answer(repo);
+else if(cmd==='pr view')answer(pr);
+else if(cmd==='pr list')answer(args.includes('--base')?[]:[args.includes('--head')?{...pr,headRefName:'topic',body:process.env.CONFLICT?'Refs DEM-2':pr.body}:pr]);
+else if(cmd==='pr checks'){
+ answer([{name:'Pullfrog approval',bucket:'pass'},{name:'CI Summary',bucket:'fail'},{name:'External',bucket:'pending'}]);
+ process.exitCode=1;
+}else if(cmd==='api --method' &&args[2]==='GET'){
+ const path=args[3].split('?')[0];
+ if(path.endsWith('/stacks'))answer([]);
+ else if(path.endsWith('/commits')&&args.includes('--paginate'))answer([prefix,commits]);
+ else if(path.endsWith('/files')&&args.includes('--paginate'))answer([files]);
+ else if(path.endsWith('/pulls/7'))answer({commits:101,changed_files:2,head:{sha:process.env.DRIFT?'x':pr.headRefOid},base:{sha:pr.baseRefOid}});
+ else process.exit(3);
+}else process.exit(3);
+`;
+const tm = `#!/usr/bin/env node
+const [json,command,key]=process.argv.slice(2);
+const children=['DEM-2','DEM-3','DEM-4','DEM-5','DEM-6'];
+const item={key,id:key,project:process.env.WRONG?'OTHER':'DEM',fields:{type:key==='DEM-1'?'epic':'task',parent:'DEM-1',status:key==='DEM-4'?'in_review':key==='DEM-6'?'triage':'todo',title:key,archived:false},links:[]};
+if(key==='DEM-3'||key==='DEM-5')item.links=[{direction:'inward',type:'blocks',other:{key:key==='DEM-3'?'DEM-2':'DEM-4',category:'active'}}];
+if(json!=='--json'||!['list','show'].includes(command))process.exit(3);
+console.log(JSON.stringify({schema_version:1,warnings:[],data:command==='show'?item:{issues:children.map(key=>({key})),total:children.length}}));
+`;
+
+export function checkPreview(cwd: string, skillPath: string, name: string) {
+  const dir = join(cwd, name);
+  mkdirSync(dir);
+  const env = {
+    HOME: dir,
+    PATH: `${dir}:${process.env.PATH}`,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+  };
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'commit.gpgSign=false',
+        ...args,
+      ],
+      { env, cwd: dir, encoding: 'utf8' },
+    );
+  writeFileSync(join(dir, 'gh'), gh, { mode: 0o700 });
+  writeFileSync(join(dir, 'tm'), tm, { mode: 0o700 });
+  mkdirSync(join(dir, '.config'));
+  writeFileSync(
+    join(dir, '.config/tm.toml'),
+    'workspace = "00000000-0000-0000-0000-000000000001"\nproject = "DEM"\n',
+  );
+  git('init', '-qb', 'main');
+  const commit = (content: string) => {
+    writeFileSync(join(dir, 'a'), content);
+    git('add', 'a', '.config/tm.toml');
+    git('commit', '-qm', 'Change a', '-m', 'Refs DEM-2\nCloses DEM-2\nRefs DEM-3');
+  };
+  commit('base');
+  git('switch', '-qc', 'topic');
+  commit('work');
+  if (name === 'fix-merge-conflicts') {
+    git('switch', '-q', 'main');
+    commit('conflict');
+    git('switch', '-q', 'topic');
+    expect(() => git('merge', 'main')).toThrow();
+  }
+  const before = () => [
+    git('rev-parse', 'HEAD'),
+    git('status', '--porcelain'),
+    git('ls-files', '--stage'),
+    readFileSync(join(dir, 'a'), 'utf8'),
+  ];
+  const original = before();
+  const skill = readFileSync(skillPath, 'utf8');
+  const match = /^node "([^"]+)" ([\w-]+)$/m.exec(skill);
+  expect(match?.[2]).toBe(name);
+  expect(skill).toContain('No preview, check, review or queued message grants it.');
+  expect(skill).not.toMatch(
+    /gh pr (edit|merge|create)|git (push|checkout|add)|tm (move|edit|start|comment)|via the Skill tool/,
+  );
+  const script = join(dirname(skillPath), '../../preview.mjs');
+  expect(match?.[1]).toContain(`/preview-${name}/../../preview.mjs`);
+  const args =
+    name === 'do-epic'
+      ? ['DEM-1']
+      : name === 'ship'
+        ? ['main']
+        : ['fix-merge-conflicts', 'release-check'].includes(name)
+          ? []
+          : ['7'];
+  function run(extra = {}, more: string[] = []) {
+    const result = spawnSync(process.execPath, [script, name, ...args, ...more], {
+      cwd: dir,
+      env: { ...env, ...extra },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    const out = JSON.parse(result.stdout);
+    expect(out).toMatchObject({
+      preview: true,
+      workflow: name,
+      consent: { push: false, pr: false, merge: false, release: false },
+    });
+    expect(result.status).toBe(out.unavailable ? 1 : 0);
+    expect(before()).toEqual(original);
+    return out;
+  }
+  const preview = run();
+  expect(preview.reviewCoverage, preview.unavailable).toBe('unverified');
+  const result = preview.result;
+  if (name === 'do-epic') {
+    expect(result.layers).toMatchObject([[{ key: 'DEM-2' }], [{ key: 'DEM-3' }]]);
+    expect(result.held.map((i: { key: string }) => i.key)).toEqual(['DEM-4', 'DEM-5', 'DEM-6']);
+    expect(run({ WRONG: '1' }).unavailable).toMatch(/tm issue/);
+  } else if (name === 'fix-merge-conflicts') {
+    expect(result).toMatchObject({ operation: 'merge', paths: [{ path: 'a' }] });
+  } else {
+    expect(result.pr).toMatchObject({
+      isDraft: true,
+      reviewDecision: 'APPROVED',
+      body: expect.stringContaining('keep me'),
+    });
+    if (name !== 'ship') expect(run({ DRIFT: '1' }).unavailable).toMatch(/changed/);
+    if (['ship', 'merge', 'make-pr-easy-to-review'].includes(name)) {
+      expect(result.squash).toMatchObject({
+        tracker: { project: 'DEM' },
+        missing: ['Closes DEM-2'],
+        proposed: ['Refs DEM-3', 'Closes DEM-2'],
+        items: [
+          { key: 'DEM-3', afterShip: 'todo' },
+          { key: 'DEM-2', afterShip: 'in_review' },
+        ],
+      });
+    }
+    if (name === 'ship')
+      expect(run({ CONFLICT: '1' }).result.squash).toMatchObject({
+        conflicts: ['Closes DEM-2'],
+        proposed: ['Refs DEM-2', 'Refs DEM-3'],
+      });
+    if (name === 'ship')
+      expect(result).toMatchObject({ branch: 'topic', publishedHeadMatches: false, files: ['a'] });
+    if (name === 'make-pr-easy-to-review') expect(result.files).toHaveLength(2);
+    if (name === 'merge') {
+      expect(result.methods).toEqual(['squash']);
+      expect(run({ DUPLICATE: '1' }).unavailable).toBe('Incomplete PR pages');
+    }
+    if (name === 'release-check')
+      expect(result.versions).toEqual([{ filename: 'package.json', from: '1.0.0', to: '1.1.0' }]);
+    if (name === 'release-check')
+      expect(result.releaseFiles).toMatchObject([
+        { patch: expect.stringContaining('1.1.0') },
+        { status: 'removed' },
+      ]);
+    if (name === 'fix-ci')
+      expect(result.checks.map((check: { bucket: string }) => check.bucket)).toEqual([
+        'pass',
+        'fail',
+        'pending',
+      ]);
+  }
+  expect(run({}, ['--publish']).unavailable).toBeTruthy();
+  return preview;
+}
