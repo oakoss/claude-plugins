@@ -38,9 +38,9 @@ function copyTrust(src: string): string {
 describe.skipIf(!hasMise)('copy-tree carries mise trust from the checkout to the copy', () => {
   beforeEach(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'copy-tree-trust-')));
-    const { MISE_TRUSTED_CONFIG_PATHS: _t, MISE_PARANOID: _p, ...rest } = process.env;
+    // Inherited CI flags make mise treat an untrusted fixture as trusted.
     env = {
-      ...rest,
+      PATH: process.env.PATH,
       HOME: join(dir, 'home'),
       MISE_STATE_DIR: join(dir, 'state'),
       MISE_CONFIG_DIR: join(dir, 'config'),
