@@ -44,4 +44,10 @@ snapshot skips that file. The hook never edits files or blocks the patch.
 Temporary copies under `$CODEX_HOME/comment-check` are scoped to the workspace,
 session, turn and call. The post hook removes the call's copies. Stop and Interrupt
 clear the turn if a failed patch never returns a result. SessionEnd clears the
-session. A forced shutdown can leave copies behind.
+session.
+
+After a forced shutdown, the next local patch in the same workspace removes
+snapshots older than 24 hours if every recorded Codex process for their session
+has exited. The current session is exempt. Missing ownership records, an
+unrecognized parent process or an inconclusive liveness check leave copies in
+place. Cleanup runs on demand, so copies can remain longer than 24 hours.

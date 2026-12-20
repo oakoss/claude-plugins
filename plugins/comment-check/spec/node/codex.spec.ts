@@ -1,5 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -7,6 +9,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -140,4 +143,57 @@ test('failed edits discard only their own state, even when identifiers repeat ac
   expect(snapshots()).toHaveLength(1);
   hook('Stop', patch, { session_id: 'other' });
   expect(snapshots()).toHaveLength(0);
+});
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+
+test('only expired snapshots from confirmed dead owners in this workspace are swept', () => {
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  expect(dead).toBeGreaterThan(1);
+  const seed = (id: string, owner: number | string = dead, root = cwd) => {
+    const session = join(home, 'comment-check', hash(root), hash(id));
+    mkdirSync(join(session, `owner-${owner}`), { recursive: true });
+    const call = join(session, hash('old turn'), hash('old call'));
+    mkdirSync(call, { recursive: true });
+    const file = join(call, hash('a.ts'));
+    writeFileSync(file, 'old contents');
+    utimesSync(file, hoursAgo(25), hoursAgo(25));
+    return { file, call, session };
+  };
+  const abandoned = seed('abandoned');
+  const mixed = seed('mixed');
+  const fresh = join(mixed.call, `${hash('b.ts')}.new`);
+  writeFileSync(fresh, '');
+  utimesSync(fresh, hoursAgo(23), hoursAgo(23));
+  const unknown = join(mixed.call, 'unrelated');
+  writeFileSync(unknown, 'keep');
+  utimesSync(unknown, hoursAgo(25), hoursAgo(25));
+  const sibling = seed('abandoned', dead, join(cwd, 'sub'));
+  const current = seed('session');
+  const live = seed('live', process.pid);
+  const resumed = seed('resumed');
+  mkdirSync(join(resumed.session, `owner-${process.pid}`));
+  const unverified = seed('unknown', 'unknown');
+  const legacy = seed('legacy');
+  rmSync(join(legacy.session, `owner-${dead}`), { recursive: true });
+  const linked = seed('linked');
+  symlinkSync(sibling.session, join(linked.session, hash('other')));
+  expect(hook('PreToolUse')).toBe('');
+  expect(existsSync(abandoned.session)).toBe(false);
+  expect(existsSync(mixed.file)).toBe(false);
+  expect(existsSync(linked.file)).toBe(false);
+  for (const path of [
+    fresh,
+    unknown,
+    sibling.file,
+    current.file,
+    live.file,
+    resumed.file,
+    unverified.file,
+    legacy.file,
+  ])
+    expect(existsSync(path), path).toBe(true);
+  writeFileSync(join(cwd, 'a.ts'), '// Note: new');
+  expect(hook('PostToolUse')).toContain('1:// Note: new');
 });

@@ -2,21 +2,96 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 import { MAX_BYTES, skipsPath, slopDirective, slopFindings } from './hooks/slop.ts';
 
 function key(value) {
   if (!value || typeof value !== 'string') throw new Error('missing event ID');
   return createHash('sha256').update(value).digest('hex');
+}
+
+const lifetime = 24 * 60 * 60 * 1000;
+const digest = /^[a-f0-9]{64}$/;
+const entries = (path) => readdirSync(path, { withFileTypes: true });
+
+function markOwner(session) {
+  const marker = join(session, `owner-${process.ppid}`);
+  if (existsSync(marker) || existsSync(join(session, 'owner-unknown'))) return;
+  // A short-lived shell wrapper cannot vouch for the lifetime of a session.
+  const parent = spawnSync('ps', ['-p', String(process.ppid), '-o', 'comm='], {
+    encoding: 'utf8',
+    timeout: 1000,
+  });
+  const known = parent.status === 0 && basename(parent.stdout.trim()) === 'codex';
+  mkdirSync(known ? marker : join(session, 'owner-unknown'), { recursive: true, mode: 0o700 });
+}
+
+function exited(owner) {
+  const pid = Number(/^owner-([1-9]\d*)$/.exec(owner.name)?.[1]);
+  if (!owner.isDirectory() || !Number.isSafeInteger(pid) || pid > 2_147_483_647) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+function expireTurn(dir, cutoff) {
+  for (const call of entries(dir)) {
+    if (!call.isDirectory() || !digest.test(call.name)) continue;
+    const path = join(dir, call.name);
+    for (const file of entries(path)) {
+      if (!file.isFile() || !/^[a-f0-9]{64}(\.new)?$/.test(file.name)) continue;
+      const snapshot = join(path, file.name);
+      if (lstatSync(snapshot).mtimeMs < cutoff) rmSync(snapshot);
+    }
+    if (entries(path).length === 0) rmdirSync(path);
+  }
+  if (entries(dir).length === 0) rmdirSync(dir);
+}
+
+function expire(workspace, current) {
+  const cutoff = Date.now() - lifetime;
+  let sessions;
+  try {
+    if (!lstatSync(workspace).isDirectory()) return;
+    sessions = entries(workspace);
+  } catch {
+    return;
+  }
+  for (const entry of sessions) {
+    if (!entry.isDirectory() || !digest.test(entry.name) || entry.name === current) continue;
+    const session = join(workspace, entry.name);
+    try {
+      const children = entries(session);
+      const owners = children.filter((child) => child.name.startsWith('owner-'));
+      if (owners.length === 0 || !owners.every((owner) => exited(owner))) continue;
+      for (const turn of children) {
+        if (!turn.isDirectory() || !digest.test(turn.name)) continue;
+        const dir = join(session, turn.name);
+        expireTurn(dir, cutoff);
+      }
+      if (entries(session).every((child) => owners.some((owner) => owner.name === child.name))) {
+        for (const owner of owners) rmdirSync(join(session, owner.name));
+        rmdirSync(session);
+      }
+    } catch {
+      // Another hook can clear the same abandoned session.
+    }
+  }
 }
 
 function targets(command, cwd, root) {
@@ -96,12 +171,13 @@ function findings(path, file, snapshot) {
 
 function run(e) {
   const cwd = resolve(e.cwd);
-  const session = join(
+  const workspace = join(
     process.env.CODEX_HOME ?? join(homedir(), '.codex'),
     'comment-check',
     key(cwd),
-    key(e.session_id),
   );
+  const current = key(e.session_id);
+  const session = join(workspace, current);
   if (e.hook_event_name === 'SessionEnd') return rmSync(session, { recursive: true, force: true });
   const turn = join(session, key(e.turn_id));
   if (['Stop', 'Interrupt'].includes(e.hook_event_name))
@@ -114,6 +190,7 @@ function run(e) {
     if (post && (!existsSync(call) || !/^Exit code: 0\r?\n/.test(e.tool_response))) return;
     if (!post) {
       if (e.hook_event_name !== 'PreToolUse') return;
+      expire(workspace, current);
       rmSync(call, { recursive: true, force: true });
     }
     const repo = git(cwd, ['rev-parse', '--show-toplevel']);
@@ -127,6 +204,7 @@ function run(e) {
       if (!post) {
         const before = read(from);
         if (before === null && existsSync(from)) continue;
+        if (!existsSync(call)) markOwner(session);
         mkdirSync(call, { recursive: true, mode: 0o700 });
         writeFileSync(before === null ? `${snapshot}.new` : snapshot, before ?? '', {
           mode: 0o600,

@@ -129,6 +129,7 @@ async function probe() {
         ).length
       : 0;
   let pendingSnapshots = 0;
+  let owners = [];
   const outputs = new Map();
   const trace = () =>
     readFileSync(events, 'utf8')
@@ -207,8 +208,12 @@ async function probe() {
     }
     if (approval) approval.message = input.input.findLast((item) => item.role === 'user');
     if (body.includes('comment-check:')) feedback = body;
-    if (input.input.some((item) => item.call_id === 'failed' && item.output))
+    if (input.input.some((item) => item.call_id === 'failed' && item.output)) {
       pendingSnapshots = snapshots();
+      owners = readdirSync(storage, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.name.startsWith('owner-'))
+        .map((entry) => entry.name);
+    }
     for (const item of input.input)
       if (item.call_id && item.output) outputs.set(item.call_id, item.output);
 
@@ -512,6 +517,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
             const result = await rpc();
             assert.equal(result.status, interrupt ? 'interrupted' : 'completed');
             assert.equal(pendingSnapshots, 1);
+            assert.deepEqual(owners, [`owner-${server.pid}`]);
             assert.equal(snapshots(), 0);
             assert.ok(!feedback.includes(`comment slop detected in ${join(home, 'missing.ts')}`));
           }
