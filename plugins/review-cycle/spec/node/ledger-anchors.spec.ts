@@ -100,6 +100,9 @@ test('a guard broken on purpose does not lower the grade of a leg', () => {
       'A test whose assertion fails on a guard the leg broke on purpose, after passing unbroken, is a verification that succeeded, on every receipt below; one an error kept from running failed.',
       'broken on purpose is a success',
     ],
-    ['every verification that `exited` (a guard broken on purpose aside, as above)', 'Codex too'],
+    [
+      'every verification that `exited` (aside from a guard broken on purpose: the same test `succeeded` earlier in the log, alone or within a longer command, neither `masked` nor `guessed`, and the verdict says which guard it broke and that an assertion failed)',
+      'Codex too',
+    ],
   ]);
 });
