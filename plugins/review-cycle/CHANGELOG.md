@@ -4,6 +4,12 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.51.1 (2026-12-21)
+
+### Fixed
+
+In the first round of a review, the code reviewer and Codex now name the one assumption that makes the change safe, break the guard behind it in their own copy and report which test fails; when none does, that is a finding. They also check consumers a text search misses, such as schemas, wire formats and a pinned library's source. A check proposed for a recurring finding comes with runs showing that it fails on code with the defect and passes once it is fixed.
+
 ## 0.51.0 (2026-12-21)
 
 ### Added

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 0.10.1 (2026-12-21)
+
+### Fixed
+
+Ship and make-pr-easy-to-review now revise a pull request's description in place instead of writing it again: they replace what the branch and a fresh check run can replace, and leave everything else where it is, such as notes, risks, credits, links, screenshots, tracker lines and ticked checks. They tell you what they removed and which results they did not check again. New boxes are ticked only for a check seen passing, skipped checks get their own line, and a template's own comments decide which sections to leave out.
+
+PR previews no longer read a commit's subject or an unhyphenated word as a squash footer, so "Fixes typo" is not reported as a missing `Closes` line. Release checks compare each package's top-level version where the PR branched off and at its head, list a renamed package as removed from its old path and added at the new one, and mark a version they could not read as unverified. Conflict previews now flag Terraform lockfiles and npm shrinkwrap files for regeneration.
+
 ## 0.10.0 (2026-12-21)
 
 ### Added
