@@ -225,7 +225,9 @@ jobs:
         uses: $/.github/actions/install
 
       - name: Check Claude and Codex discovery
-        run: pnpm test:discovery
+        uses: $/.github/actions/test
+        with:
+          suite: discovery
 
   # One job per plugin: the hook tests are the slowest step in CI, and the
   # plugins' suites take about the same time.
@@ -286,7 +288,9 @@ jobs:
         run: pnpm typecheck
 
       - name: Unit tests
-        run: pnpm test
+        uses: $/.github/actions/test
+        with:
+          suite: full
 
       # oxlint's typeAware rules run through oxlint-tsgolint.
       - name: Lint and format-check TypeScript
@@ -304,8 +308,6 @@ jobs:
       - name: Harden and checkout
         uses: $/.github/actions/harden-checkout
 
-      # The eval scaffolds are the repository's only shell; nothing else
-      # exercises them outside an eval run.
       - name: Lint shell scripts
         run: |
           mapfile -t files < <(
