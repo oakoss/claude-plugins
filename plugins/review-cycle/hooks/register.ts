@@ -27,6 +27,7 @@ import { clearPublish, keepPublish, recallPublish } from './publish/keep';
 import { retiredOf, stopBeforeOf } from './publish/ladder';
 import { prUpdatesOf } from './publish/pr-updates';
 import { answeredTurn, heardPrompt } from './publish/prompt';
+import { isAutomation } from './publish/reading';
 import { onReply, onThreads, registerReply } from './publish/reply';
 import { publishState } from './publish/state';
 import { onCodexCommand, onCodexLog, registerCodexLog } from './review/codex-io';
@@ -128,6 +129,10 @@ async function onPromptSubmit(
   next: NextOf<HookFor<'prompt.submit'>>,
 ): Promise<Output<HookFor<'prompt.submit'>>> {
   await recallOnce($);
+  if (isAutomation(typedEvent.text)) {
+    if (typedEvent.turnId === undefined) publishState.said = { text: '', before: '', origin: null };
+    return next(typedEvent);
+  }
   if (!HUMAN.has(typedEvent.origin.kind)) return next(typedEvent);
   // A message of the person's answers held findings, whatever it decides.
   reviewState.hint.held = false;
@@ -170,7 +175,8 @@ async function keptTurnComplete(
   next: Args<typeof onTurnComplete>[2],
 ) {
   // One turn.complete hook per module: the engine refuses a second without a matcher.
-  answeredTurn(e);
+  answeredTurn(e, e.turnId === automationTurn);
+  if (!e.agentId) automationTurn = undefined;
   try {
     return await onTurnComplete($, e, next);
   } finally {
@@ -286,6 +292,8 @@ async function nudgeSet(
   return r;
 }
 
+let automationTurn: string | undefined;
+
 export const register: Register = (on, options) => {
   const gates = gatesOf(options);
   baseState.gates = gates;
@@ -342,6 +350,13 @@ export const register: Register = (on, options) => {
     return;
   }
   on('prompt.submit', keptPromptSubmit);
+  on('turn.start', (_$, e, next) => {
+    if (!e.agentId) {
+      automationTurn = isAutomation(e.text) ? e.turnId : undefined;
+      if (automationTurn) publishState.said = { text: '', before: '', origin: null };
+    }
+    return next(e);
+  });
   // Reviewer legs are recorded with the Review gate off too, so a review then
   // counts once it is on, and the summary and status still read them.
   on('agent.spawn', keptAgentSpawn);

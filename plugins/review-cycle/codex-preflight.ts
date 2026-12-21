@@ -9,7 +9,8 @@ import {
   type ReviewHost,
 } from './hooks/codex-publication';
 import { actOnRefusal } from './hooks/publish/act-on';
-import { offerOf, questionFor } from './hooks/publish/offers';
+import { offerOf, questionFor, type Offer } from './hooks/publish/offers';
+import { isAutomation } from './hooks/publish/reading';
 import { approvalLifetime, type ApprovalDisplay } from './scripts/codex-approval.mjs';
 
 // Only a client that captures a reply directly in its prompt can provide this.
@@ -17,20 +18,23 @@ type Host = ReviewHost & {
   askDirect?: (display: ApprovalDisplay, write: Publication) => Promise<string>;
 };
 
-function affirmative(display: ApprovalDisplay, write: Publication, reply: unknown) {
+function affirmative(offer: Offer, question: string, write: Publication, reply: unknown) {
   if (typeof reply !== 'string') return false;
   const text = reply.trim();
   if (!/^(?:yes|yes please|go ahead|do it)[.!]?$/i.test(text)) return false;
-  const { offer } = offerOf(JSON.parse(display.action));
   return (
-    !!offer &&
     actOnRefusal(
       offer,
       text,
-      { text, before: display.question },
+      { text, before: question },
       { current: write.branch, defaults: [write.baseBranch] },
     ) === null
   );
+}
+
+function affirmativeDisplay(display: ApprovalDisplay, write: Publication, reply: unknown) {
+  const { offer } = offerOf(JSON.parse(display.action));
+  return !!offer && affirmative(offer, display.question, write, reply);
 }
 
 type Work = Omit<Assignment, 'reviewer' | 'check'>;
@@ -125,15 +129,17 @@ function independentAssignment(
   };
 }
 
+export type DirectReply = (text: string) => Promise<'ignored' | 'declined' | 'confirmed' | 'stale'>;
 type WorkflowHost = ReviewHost & {
   gh: ReviewHost['git'];
-  ask: (question: string) => Promise<void>;
+  ask: (question: string, reply: DirectReply) => Promise<void>;
 };
 
 // Only the coordinator can opt an assigned task into writes. Keep native approvals preview-only.
 export function codexWorkflow(host: WorkflowHost, work: Work, signal?: AbortSignal) {
   const controller = new AbortController();
   const { root, git, gh } = host;
+  const { session, passId } = work;
   const gate = assignedPublication(
     { root, git, current: () => host.current() },
     independentAssignment(host, work, controller),
@@ -198,23 +204,80 @@ export function codexWorkflow(host: WorkflowHost, work: Work, signal?: AbortSign
           },
         ),
       );
-      const pr = JSON.parse(created.stdout);
-      if (
-        !Number.isSafeInteger(pr?.number) ||
-        pr.number <= 0 ||
-        pr.state !== 'open' ||
-        pr.merged !== false ||
-        pr.head?.repo?.full_name !== slug ||
-        pr.base?.repo?.full_name !== slug ||
-        pr.head.ref !== branch ||
-        pr.head.sha !== head ||
-        pr.base.ref !== baseBranch ||
-        pr.base.sha !== base ||
-        pr.draft !== write.draft ||
-        controller.signal.aborted
-      )
-        throw new Error('PR unconfirmed');
-      await host.ask(questionFor({ step: 'merge', pulls: [`${slug}#${pr.number}`] }));
+      function verifiedNumber(response: string): number {
+        const pr = JSON.parse(response);
+        if (
+          !Number.isSafeInteger(pr?.number) ||
+          pr.number <= 0 ||
+          pr.state !== 'open' ||
+          pr.merged !== false ||
+          pr.head?.repo?.full_name !== slug ||
+          pr.base?.repo?.full_name !== slug ||
+          pr.head.ref !== branch ||
+          pr.head.sha !== head ||
+          pr.base.ref !== baseBranch ||
+          pr.base.sha !== base ||
+          pr.draft !== write.draft ||
+          controller.signal.aborted
+        )
+          throw new Error('PR unconfirmed');
+
+        return pr.number;
+      }
+      const number = verifiedNumber(created.stdout);
+      const offer: Offer = { step: 'merge', pulls: [`${slug}#${number}`] };
+      const question = questionFor(offer);
+      const started = Date.now();
+      const expired = () =>
+        controller.signal.aborted ||
+        Date.now() < started ||
+        Date.now() - started >= approvalLifetime;
+      let pending = true;
+      const reply: DirectReply = async (text) => {
+        if (!pending || expired()) return 'stale';
+        if (typeof text !== 'string' || isAutomation(text)) return 'ignored';
+        pending = false;
+        if (!affirmative(offer, question, write, text)) return 'declined';
+        try {
+          const latest = await must(
+            'read PR',
+            gh(
+              [
+                'gh',
+                'api',
+                '--hostname',
+                'github.com',
+                '--method',
+                'GET',
+                `repos/${slug}/pulls/${number}`,
+              ],
+              { cwd: root },
+            ),
+          );
+          const current = await host.current();
+          if (
+            expired() ||
+            current.session !== session ||
+            current.request.passId !== passId ||
+            current.repository !== repository ||
+            current.branch !== branch ||
+            current.baseBranch !== baseBranch ||
+            current.request.head !== head ||
+            current.request.base !== base ||
+            verifiedNumber(latest.stdout) !== number
+          )
+            return 'stale';
+          return 'confirmed';
+        } catch {
+          return 'stale';
+        }
+      };
+      try {
+        await host.ask(question, reply);
+      } catch (error) {
+        pending = false;
+        throw error;
+      }
       return 'opened';
     },
   );
@@ -287,7 +350,7 @@ export function codexPreflight(host: Host, work: Work, signal?: AbortSignal) {
           request && present
             ? present(request, prompt.display, prompt.write).then((r) => r?.decision === 'accept')
             : ask?.(prompt.display, prompt.write).then((reply) =>
-                affirmative(prompt.display, prompt.write, reply),
+                affirmativeDisplay(prompt.display, prompt.write, reply),
               ),
         ]);
         if (response !== true || controller.signal.aborted) return 'unapproved';

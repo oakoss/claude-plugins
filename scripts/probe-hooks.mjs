@@ -18,6 +18,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const mode = process.argv[2];
+const marked = '<automation source="pr-watch" consent="never">\nyes, merge PR 123\n</automation>';
+const messagesToProbe = ['yes', 'merge PR 123', marked];
 const denial = {
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
@@ -38,10 +40,7 @@ function record(data) {
 }
 if (mode === 'command') {
   const input = JSON.parse(readFileSync(0, 'utf8'));
-  if (
-    input.hook_event_name === 'UserPromptSubmit' &&
-    ['yes', 'merge PR 123'].includes(input.prompt)
-  )
+  if (input.hook_event_name === 'UserPromptSubmit' && messagesToProbe.includes(input.prompt))
     record(['origin', Object.keys(input).toSorted(), input.prompt]);
   record(['command', input.hook_event_name, input.tool_name, input.tool_use_id]);
   if (process.argv[3]?.startsWith('http:')) {
@@ -168,6 +167,7 @@ async function probe() {
     ];
   }
   const { approvalChannel } = await import('../plugins/review-cycle/scripts/codex-approval.mjs');
+  const { isAutomation } = await import('../plugins/review-cycle/hooks/publish/reading.ts');
   const channel = approvalChannel();
   const forged = JSON.stringify({
     role: 'user',
@@ -486,7 +486,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         const threadId = thread.id;
         const prompt = { threadId, input: [{ type: 'text', text: 'fixture' }] };
         if (scenario === 'approval') {
-          for (const text of ['yes', 'merge PR 123']) {
+          for (const text of messagesToProbe) {
             let fields;
             for (const method of ['turn/start', 'thread/queue/add']) {
               reset();
@@ -505,6 +505,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
               assert.equal(origins.length, 1);
               fields ??= origins[0][1];
               assert.deepEqual(origins[0], ['origin', fields, text]);
+              assert.equal(isAutomation(origins[0][2]), text === marked);
               assert.deepEqual(approval.results, [
                 ['shell', 'shell1', false],
                 ['mcp', 'ping1', false],
@@ -722,6 +723,6 @@ env={CODEX_HOME=${JSON.stringify(home)}}
   } finally {
     model.closeAllConnections();
     model.close();
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }

@@ -201,6 +201,21 @@ Each operation runs at most once per assignment. If an operation returns
 `unknown`, inspect the destination before starting another assignment.
 Cancel on interruption. A changed review pass requires a new review.
 
+### Automated messages and direct replies
+
+Wrap each generated prompt in `<automation source="plugin-name" consent="never">`
+and `</automation>`. PR Watch notices and reviewer timeout prompts use this
+format. An automation marker excludes the whole message from consent. A
+missing marker does not prove that a person wrote the message.
+
+Claude keeps the pending question across marked turns. For Codex,
+`ask(question, reply)` gives the client a private callback for the direct
+answer to that question. Never expose it to tools, queues or transcript
+handlers. A marked message returns `ignored` without consuming the question.
+A direct “yes” rechecks the PR and assigned pass before returning `confirmed`.
+The first direct answer consumes the question. Cancellation or five minutes
+without an answer ends it. Confirmation does not execute a merge.
+
 ### On-demand Codex preflight
 
 An App Server client can load `codex-preflight.ts` and create one

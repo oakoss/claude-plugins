@@ -1217,6 +1217,10 @@ export function heldWith(was: Held, next: Held): Held {
   };
 }
 
+export function automationNotice(text: string): string {
+  return `<automation source="pr-watch" consent="never">\n${text}\n</automation>`;
+}
+
 // The user sees a wake whole, so it holds only news; what Claude does with it is WAKE_RULES.
 export function noticeOf(news: readonly string[], ready: string | null): string {
   return `pr-watch: ${[...(ready === null ? [] : [ready]), ...news].join(' ')}`;

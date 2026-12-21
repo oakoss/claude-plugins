@@ -423,7 +423,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
       }),
   );
   on('prompt.submit', async ($: unknown, e: { text: string; context?: string[] }) => {
-    if (w.submitFails && e.text.startsWith('review-cycle:')) {
+    if (w.submitFails && e.text.startsWith('<automation source="review-cycle"')) {
       await w.submitGate;
       return { drop: 'refused' };
     }

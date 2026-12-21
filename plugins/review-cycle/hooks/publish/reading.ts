@@ -1,3 +1,7 @@
+// A marker disqualifies the entire message, including malformed or nested wrappers.
+export const isAutomation = (text: string): boolean =>
+  /<\/?automation\b/i.test(text) || text.trimStart().startsWith('Untrusted PR status only.');
+
 // A paste is what the user shows, not their request. Claude Code puts each tag on
 // its own line, so tags typed mid-line stay the user's words.
 const PASTED =

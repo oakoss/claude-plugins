@@ -259,7 +259,7 @@ export async function onActOn(
   const remote = typeof input.remote === 'string' ? input.remote : 'origin';
   const branches = await branchesOf($, remote);
   const here = namesPull(c.offer) ? await sessionRepo($) : null;
-  if (publishState.messages !== message) return { result: NEWER };
+  if (publishState.said !== said) return { result: NEWER };
   const why = actOnRefusal(c.offer, quote, said, branches, here);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };
   const targets = targetsFor(c.offer);
@@ -296,7 +296,7 @@ export async function onActOn(
     };
   }
   const at = await $.clock.now();
-  if (publishState.messages !== message) return { result: NEWER };
+  if (publishState.said !== said) return { result: NEWER };
   const id = `${STORE_TAG}.${++granted}`;
   const refs = refsFor(c.offer);
   const s: StandingGrant = {

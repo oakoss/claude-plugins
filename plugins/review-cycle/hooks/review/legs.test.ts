@@ -898,7 +898,7 @@ describe('the leg time budget', () => {
     const asked = (w.prompts ?? []).filter((p) => p.includes('past its 30-minute budget'));
     expect(asked).toHaveLength(1);
     expect(asked[0]).toBe(
-      `review-cycle: reviewer leg review-cycle:code-reviewer (agent ${id}) has run past its 30-minute budget.`,
+      `<automation source="review-cycle" consent="never">\nreview-cycle: reviewer leg review-cycle:code-reviewer (agent ${id}) has run past its 30-minute budget.\n</automation>`,
     );
     await finishLeg($, id, true);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
