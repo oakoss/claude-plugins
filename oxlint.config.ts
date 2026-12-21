@@ -316,6 +316,13 @@ export default defineConfig({
       },
     },
     {
+      // The host probe loads the approval channel, which shares Claude's offer parser.
+      files: ['scripts/probe-hooks.mjs', 'plugins/review-cycle/scripts/codex-approval.mjs'],
+      rules: {
+        'import/no-relative-parent-imports': 'off',
+      },
+    },
+    {
       // A repository spec reaches the script it pins in scripts/.
       files: ['tests/escapes.spec.ts', 'tests/friction.spec.ts'],
       rules: {
