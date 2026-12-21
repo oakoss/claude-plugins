@@ -21,11 +21,11 @@ const repo={defaultBranchRef:{name:'main'},squashMergeAllowed:true,rebaseMergeAl
 const pr={isCrossRepository:false,number:7,body:'## Review\\nRecorded by review-cycle: keep me\\n\\nRefs DEM-3',state:'OPEN',reviewDecision:'APPROVED',headRefName:'oakum/version-packages',headRefOid:'a'.repeat(40),baseRefOid:'b'.repeat(40),isDraft:true,mergeStateStatus:'BLOCKED'};
 const prefix=Array.from({length:100},(_,index)=>({sha:index.toString(16).padStart(40,'0'),commit:{message:'fixture'}}));
 const commits=[{sha:process.env.DUPLICATE?prefix[0].sha:pr.headRefOid,commit:{message:'Work\\n\\nFixes DEM-2\\nRefs DEM-3'}}];
-const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'},{filename:'plugins/added/package.json',status:'added'},{filename:'plugins/gone/package.json',status:'removed'},{filename:'plugins/new/package.json',previous_filename:'plugins/old/package.json',status:'renamed'},{filename:'tools/package.json',status:'modified'}];
+const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'},{filename:'plugins/added/package.json',status:'added'},{filename:'plugins/gone/package.json',status:'removed'},{filename:'plugins/new/package.json',previous_filename:'plugins/old/package.json',status:'renamed'},{filename:'plugins/moved/package.json.tmpl',previous_filename:'plugins/moved/package.json',status:'renamed'},{filename:'plugins/copy/package.json',previous_filename:'package.json',status:'copied'},{filename:'plugins/first/package.json',status:'modified'},{filename:'plugins/first/CHANGELOG.md',status:'modified'},{filename:'plugins/added/CHANGELOG.md',previous_filename:'.changeset/first.md',status:'renamed'},{filename:'plugins/bad/package.json',status:'modified'},{filename:'plugins/blank/package.json',status:'modified'},{filename:'plugins/null/package.json',status:'modified'},{filename:'fixtures/not-package.json',status:'modified'},{filename:'tools/package.json',status:'modified'}];
 // A path and ref left out of this table fail, as a missing file does on GitHub.
-const manifests={'package.json@base':{dependencies:{version:'^1.0.0'},version:'1.0.0'},'package.json@head':{dependencies:{version:'^1.1.0'},version:process.env.NESTED?'1.0.0':'1.1.0'},'plugins/added/package.json@head':{version:'0.1.0'},'plugins/gone/package.json@base':{version:'0.9.0'},'plugins/old/package.json@base':{version:'2.0.0'},'plugins/new/package.json@head':{version:'2.1.0'},'tools/package.json@base':{private:true},'tools/package.json@head':{private:false}};
+const manifests={'package.json@base':{dependencies:{version:'^1.0.0'},version:'1.0.0'},'package.json@head':{dependencies:{version:'^1.1.0'},version:process.env.NESTED?'1.0.0':'1.1.0'},'plugins/added/package.json@head':{version:'0.1.0'},'plugins/gone/package.json@base':{version:'0.9.0'},'plugins/old/package.json@base':{version:'2.0.0'},'plugins/new/package.json@head':{version:'2.0.0'},'plugins/moved/package.json@base':{version:'3.0.0'},'plugins/copy/package.json@head':{version:'1.0.0'},'plugins/first/package.json@base':{private:true},'plugins/first/package.json@head':{version:'0.1.0'},'plugins/bad/package.json@base':{version:'1.0.0'},'plugins/bad/package.json@head':{version:2},'plugins/blank/package.json@base':{version:'1.0.0'},'plugins/blank/package.json@head':{version:' '},'plugins/null/package.json@base':{version:'1.0.0'},'plugins/null/package.json@head':{version:null},'tools/package.json@base':{private:true},'tools/package.json@head':{private:false}};
 if(process.env.MISSING)delete manifests['package.json@'+process.env.MISSING];
-prefix[0].commit.message='Fixes typo';
+prefix[0].commit.message='Closes DEM-98';
 prefix[1].commit.message='Closes DEM-99';
 prefix[2].commit.message='Other work\\n\\nRefs XYZ-2\\nRefs my-app-a3f8\\nCloses #42\\nFixes typo';
 if(process.env.NESTED)files[0].patch='-    "version": "^1.0.0"\\n+    "version": "^1.1.0"';
@@ -222,7 +222,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     }
     if (name === 'ship')
       expect(result).toMatchObject({ branch: 'topic', publishedHeadMatches: false, files: ['a'] });
-    if (name === 'make-pr-easy-to-review') expect(result.files).toHaveLength(6);
+    if (name === 'make-pr-easy-to-review') expect(result.files).toHaveLength(15);
     if (name === 'merge') {
       expect(result.methods).toEqual(['squash']);
       expect(run({ ARCHIVED: 'DEM-2' }).result.squash.items).toContainEqual({
@@ -245,12 +245,19 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     }
     if (name === 'release-check') {
       expect(skill).toContain(
-        'List top-level version changes from the base and head manifests. A null side has no version there, as for a package the PR adds or removes. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence.',
+        'List top-level version changes from the base and head manifests. A null side has no version there, as for a package the PR adds or removes; a renamed package is listed as both. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence.',
       );
       const others = [
         { filename: 'plugins/added/package.json', from: null, to: '0.1.0' },
         { filename: 'plugins/gone/package.json', from: '0.9.0', to: null },
-        { filename: 'plugins/new/package.json', from: '2.0.0', to: '2.1.0' },
+        { filename: 'plugins/old/package.json', from: '2.0.0', to: null },
+        { filename: 'plugins/new/package.json', from: null, to: '2.0.0' },
+        { filename: 'plugins/moved/package.json', from: '3.0.0', to: null },
+        { filename: 'plugins/copy/package.json', from: null, to: '1.0.0' },
+        { filename: 'plugins/first/package.json', from: null, to: '0.1.0' },
+        { filename: 'plugins/bad/package.json', unverified: true },
+        { filename: 'plugins/blank/package.json', unverified: true },
+        { filename: 'plugins/null/package.json', unverified: true },
       ];
       expect(result.versions).toEqual([
         { filename: 'package.json', from: '1.0.0', to: '1.1.0' },
@@ -262,6 +269,10 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
           { filename: 'package.json', unverified: true },
           ...others,
         ]);
+      expect(result.releaseFiles).toHaveLength(16);
+      expect(result.releaseFiles).toContainEqual(
+        expect.objectContaining({ filename: '.changeset/first.md', status: 'removed' }),
+      );
       expect(result.releaseFiles.slice(0, 2)).toMatchObject([
         { patch: expect.stringContaining('1.1.0') },
         { status: 'removed' },

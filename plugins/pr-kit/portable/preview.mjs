@@ -211,15 +211,30 @@ function versionAt(filename, ref) {
     '-H',
     'Accept: application/vnd.github.raw+json',
   );
-  return typeof version === 'string' && version.trim() ? version : null;
+  requireData(
+    version === undefined || (typeof version === 'string' && version.trim()),
+    'Invalid version',
+  );
+  return version ?? null;
+}
+
+// GitHub calls two similar files a rename even when they are unrelated, so a rename is read as the
+// removal and the addition it was made from.
+function splitRename(file) {
+  return file.status === 'renamed'
+    ? [
+        { ...file, filename: file.previous_filename, status: 'removed' },
+        { ...file, status: 'added' },
+      ]
+    : [file];
 }
 
 // A null side has no version there; one that could not be read makes the entry unverified.
-function versionChange({ filename, previous_filename, status }, pr) {
+function versionChange({ filename, status }, pr) {
   try {
     return {
       filename,
-      from: status === 'added' ? null : versionAt(previous_filename ?? filename, pr.baseRefOid),
+      from: ['added', 'copied'].includes(status) ? null : versionAt(filename, pr.baseRefOid),
       to: status === 'removed' ? null : versionAt(filename, pr.headRefOid),
     };
   } catch {
@@ -378,14 +393,15 @@ function pull(workflow, id) {
     if (workflow === 'release-check') {
       requireData(result.release, 'Unrecognized release branch');
       result.releaseFiles = files
+        .flatMap((file) => splitRename(file))
         .filter((f) =>
           /(^|\/)(package\.json|CHANGELOG\.md)$|^\.changeset\/.*\.md$/.test(f.filename),
         )
         .map(({ filename, status, patch }) => ({ filename, status, patch: patch ?? null }));
-      const manifests = files.filter((f) => /(^|\/)package\.json$/.test(f.filename));
+      const manifests = result.releaseFiles.filter((f) => f.filename.endsWith('package.json'));
       requireData(manifests.length, 'Missing version evidence');
       result.versions = manifests
-        .map((file) => versionChange(file, pr))
+        .map((manifest) => versionChange(manifest, pr))
         .filter(({ from, to, unverified }) => unverified || from !== to);
     } else
       result.files = files.map(({ filename, additions, deletions, status }) => ({
