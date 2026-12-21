@@ -48,8 +48,12 @@ async function watching($: any, on: any, events: Gh['events']) {
   return { clock, seen, gh };
 }
 
-const tickAndFlush = async (clock: { advance: (ms: number) => Promise<void> }, ms = 1000) => {
-  await clock.advance(ms);
+const tickAndFlush = async (
+  clock: { advance: (ms: number, step?: 1000 | 5000) => Promise<void> },
+  ms = 1000,
+  step?: 1000 | 5000,
+) => {
+  await clock.advance(ms, step);
   await flush();
 };
 
@@ -181,7 +185,7 @@ describe('event streams', () => {
     });
     await tickAndFlush(clock);
     const before = reads(seen.runs);
-    await tickAndFlush(clock, 10 * 60_000);
+    await tickAndFlush(clock, 10 * 60_000, 1000);
     expect(reads(seen.runs) - before).toBe(10);
     expect(seen.spawns).toHaveLength(1);
     const listed = await tool($, 'watches');
