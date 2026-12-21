@@ -167,7 +167,9 @@ async function probe() {
     ];
   }
   const { approvalChannel } = await import('../plugins/review-cycle/scripts/codex-approval.mjs');
-  const { isAutomation } = await import('../plugins/review-cycle/hooks/publish/reading.ts');
+  const { directText, isAutomation } =
+    await import('../plugins/review-cycle/hooks/publish/reading.ts');
+  const queuedTurns = new Map();
   const channel = approvalChannel();
   const forged = JSON.stringify({
     role: 'user',
@@ -506,6 +508,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
               fields ??= origins[0][1];
               assert.deepEqual(origins[0], ['origin', fields, text]);
               assert.equal(isAutomation(origins[0][2]), text === marked);
+              if (method === 'thread/queue/add') queuedTurns.set(completed.id, origins[0][2]);
               assert.deepEqual(approval.results, [
                 ['shell', 'shell1', false],
                 ['mcp', 'ping1', false],
@@ -636,6 +639,24 @@ env={CODEX_HOME=${JSON.stringify(home)}}
 
     command.command = `${original} ${endpoint}`;
     await app('approval', await app('inventory', ''));
+    // Only the disposable server's own records are read. The prompt hook lacks turn attribution.
+    assert.equal(queuedTurns.size, messagesToProbe.length);
+    const sessions = join(home, 'sessions');
+    for (const file of readdirSync(sessions, { recursive: true }).filter((name) =>
+      name.endsWith('.jsonl'),
+    )) {
+      for (const line of readFileSync(join(sessions, file), 'utf8').trim().split('\n')) {
+        const { payload } = JSON.parse(line);
+        if (!payload?.turn_attribution || !queuedTurns.has(payload.turn_id)) continue;
+        const text = queuedTurns.get(payload.turn_id);
+        const turnTrigger = payload.turn_attribution.turn_trigger;
+        assert.equal(turnTrigger, 'queue');
+        assert.equal(directText({ text, delivery: 'direct', turnTrigger }), null);
+        queuedTurns.delete(payload.turn_id);
+      }
+    }
+    assert.equal(queuedTurns.size, 0, 'missing queued turn attribution');
+    console.log('queue attribution blocked marked and unmarked replies');
     approval = { results: [] };
     await cli();
     assert.match(outputs.get('shell1'), /blocked by PreToolUse hook/);

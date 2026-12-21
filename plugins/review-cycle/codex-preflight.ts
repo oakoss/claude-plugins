@@ -10,12 +10,12 @@ import {
 } from './hooks/codex-publication';
 import { actOnRefusal } from './hooks/publish/act-on';
 import { offerOf, questionFor, type Offer } from './hooks/publish/offers';
-import { isAutomation } from './hooks/publish/reading';
+import { directText, type PromptReply } from './hooks/publish/reading';
 import { approvalLifetime, type ApprovalDisplay } from './scripts/codex-approval.mjs';
 
 // Only a client that captures a reply directly in its prompt can provide this.
 type Host = ReviewHost & {
-  askDirect?: (display: ApprovalDisplay, write: Publication) => Promise<string>;
+  askDirect?: (display: ApprovalDisplay, write: Publication) => Promise<PromptReply>;
 };
 
 function affirmative(offer: Offer, question: string, write: Publication, reply: unknown) {
@@ -129,7 +129,9 @@ function independentAssignment(
   };
 }
 
-export type DirectReply = (text: string) => Promise<'ignored' | 'declined' | 'confirmed' | 'stale'>;
+export type DirectReply = (
+  input: PromptReply,
+) => Promise<'ignored' | 'declined' | 'confirmed' | 'stale'>;
 type WorkflowHost = ReviewHost & {
   gh: ReviewHost['git'];
   ask: (question: string, reply: DirectReply) => Promise<void>;
@@ -233,9 +235,10 @@ export function codexWorkflow(host: WorkflowHost, work: Work, signal?: AbortSign
         Date.now() < started ||
         Date.now() - started >= approvalLifetime;
       let pending = true;
-      const reply: DirectReply = async (text) => {
+      const reply: DirectReply = async (input) => {
         if (!pending || expired()) return 'stale';
-        if (typeof text !== 'string' || isAutomation(text)) return 'ignored';
+        const text = directText(input);
+        if (text === null) return 'ignored';
         pending = false;
         if (!affirmative(offer, question, write, text)) return 'declined';
         try {
@@ -350,7 +353,7 @@ export function codexPreflight(host: Host, work: Work, signal?: AbortSignal) {
           request && present
             ? present(request, prompt.display, prompt.write).then((r) => r?.decision === 'accept')
             : ask?.(prompt.display, prompt.write).then((reply) =>
-                affirmativeDisplay(prompt.display, prompt.write, reply),
+                affirmativeDisplay(prompt.display, prompt.write, directText(reply)),
               ),
         ]);
         if (response !== true || controller.signal.aborted) return 'unapproved';

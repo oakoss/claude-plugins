@@ -13,7 +13,7 @@ export type PublishState = {
   messages: number;
   lastAnswer: string;
   // The user's latest message, the answer it replied to, and where it came from.
-  said: { text: string; before: string; origin: PromptOrigin['kind'] | null };
+  said: { text: string; before: string; origin: PromptOrigin['kind'] | null; queued?: boolean };
   // From user or managed settings, which alone reach the register options.
   stopBefore: StopBefore | null;
   // The retired rung stopBefore was read from, as ladder.ts retiredOf names it.

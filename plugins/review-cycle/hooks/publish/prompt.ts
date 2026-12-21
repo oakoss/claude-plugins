@@ -14,9 +14,15 @@ type PromptEvent = Input<HookFor<'prompt.submit'>>;
 export function heardPrompt(e: PromptEvent): PromptEvent {
   publishState.messages++;
   const typed = ownWords(e.text);
-  publishState.said = { text: typed, before: publishState.lastAnswer, origin: e.origin.kind };
-  publishState.lastAnswer = '';
-  publishState.mandate = mandateAfter(publishState.mandate, e.command, e.turnId === undefined);
+  const queued = e.turnId !== undefined;
+  publishState.said = {
+    text: typed,
+    before: publishState.lastAnswer,
+    origin: e.origin.kind,
+    queued,
+  };
+  if (!queued) publishState.lastAnswer = '';
+  publishState.mandate = mandateAfter(publishState.mandate, e.command, !queued);
   const notes: string[] = [];
   if (e.command?.name === 'pr-kit:do-epic' && publishState.mandate === null) {
     notes.push(

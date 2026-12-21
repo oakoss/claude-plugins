@@ -208,10 +208,17 @@ and `</automation>`. PR Watch notices and reviewer timeout prompts use this
 format. An automation marker excludes the whole message from consent. A
 missing marker does not prove that a person wrote the message.
 
-Claude keeps the pending question across marked turns. For Codex,
-`ask(question, reply)` gives the client a private callback for the direct
-answer to that question. Never expose it to tools, queues or transcript
-handlers. A marked message returns `ignored` without consuming the question.
+Claude keeps the pending question across marked turns. Messages submitted
+into a running turn can still stop a step, but cannot grant one.
+
+For Codex, `ask(question, reply)` gives the client a private callback for
+the direct answer to that question. Never expose it to tools, queues or
+transcript handlers. Both `reply` and `host.askDirect` use a `PromptReply`
+with the text, delivery path and turn trigger. The client must independently
+capture direct input. Only that path with a composer turn is eligible.
+Steered messages can share a composer turn. A composer label alone proves
+nothing about authorship. Queued, marked or unattributed replies return
+`ignored` without consuming the merge question.
 A direct “yes” rechecks the PR and assigned pass before returning `confirmed`.
 The first direct answer consumes the question. Cancellation or five minutes
 without an answer ends it. Confirmation does not execute a merge.
@@ -238,7 +245,7 @@ settings, the remote destination, base, head and working tree. A changed pass
 needs a fresh independent review. A saved report cannot replace it.
 
 A client with a private, direct reply control can supply `host.askDirect`.
-Show the question and exact action to the person and return their reply
+Show the question and exact action to the person and return their `PromptReply`
 directly to the pending prompt. A short affirmative such as “yes” must also
 pass Claude's consent check. Each decision expires after five minutes and
 applies once. Never wire this callback to a transcript, hook, queue or model.

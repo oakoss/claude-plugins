@@ -581,6 +581,19 @@ describe('taking a grant back', () => {
     const r = await actOn($, { step: 'merge', pulls: ['447'], quote: 'merge 447' });
     expect(r).toContain('granted by');
   });
+  test('unmarked queued approvals leave the merge question for a direct reply', async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Merge o/r#446?');
+    for (const quote of ['yes', 'merge 446']) {
+      await queue($, quote);
+      expect(await actOn($, { ...MERGE_446, quote })).toContain('nothing granted');
+      expect(await mergeRan($)).toBe(false);
+    }
+    await say($, 'yes');
+    expect(await actOn($, { ...MERGE_446, quote: 'yes' })).toContain('granted by "yes"');
+    expect(await mergeRan($)).toBe(true);
+  });
+
   test('a stop word queued into the running turn holds them too', async ($, on) => {
     fakeWorld(on, merging());
     await say($, 'merge 446');

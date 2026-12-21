@@ -254,6 +254,11 @@ export async function onActOn(
     $.ui.log(line);
     return { result: line };
   }
+  if (said.queued)
+    return {
+      result:
+        'review-cycle: nothing granted: a queued message cannot authorize a step. Ask for a direct reply.',
+    };
   const c = offerOf(e);
   if ('error' in c) return { result: `review-cycle: nothing granted: ${c.error}` };
   const remote = typeof input.remote === 'string' ? input.remote : 'origin';
