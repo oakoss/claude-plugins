@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { codexPreflight } from '../../codex-preflight';
+import { codexPreflight, codexWorkflow } from '../../codex-preflight';
 import * as codex from '../../codex-review';
 import {
   headOf,
@@ -282,6 +282,154 @@ async function local(tool: 'git' | 'gh' = 'git', askDirect?: () => Promise<strin
   const present = vi.fn(async () => ({ decision: 'accept' }));
   return { client, request, present, job, reviewer, context, events, review };
 }
+
+async function workflow(tool: 'git' | 'gh' = 'git') {
+  const fixture = await assignedFixture(tool);
+  const { host, job, remote, context } = fixture;
+  vi.spyOn(codex, 'codexReviewer').mockImplementation((_root, _signal, thread) => {
+    thread?.('separate-reviewer');
+    return job.reviewer('codex/code-reviewer')!;
+  });
+  const pushes = vi.fn();
+  const execute: Git = async (argv, opts) => {
+    if (argv[1] !== 'push') return host.git(argv, opts);
+    pushes(argv);
+    if (argv[4] !== 'https://github.com/acme/project.git') throw new Error('unexpected URL');
+    return git([...argv.slice(0, 4), remote, ...argv.slice(5)], opts);
+  };
+  const project = { full_name: 'acme/project' };
+  const pr = {
+    number: 123,
+    state: 'open',
+    merged: false,
+    draft: true,
+    head: { ref: 'topic', sha: context.request.head, repo: project },
+    base: { ref: 'main', sha: context.request.base, repo: project },
+  };
+  const gh = vi.fn<Git>(async () => ({ exitCode: 0, stdout: JSON.stringify(pr), stderr: '' }));
+  const ask = vi.fn<(question: string) => Promise<void>>(() => Promise.resolve());
+  const client = codexWorkflow({ ...host, git: execute, gh, ask }, job);
+  return { ...fixture, client, pushes, gh, ask, pr };
+}
+
+describe('assigned Codex workflow', () => {
+  afterEach(() => vi.restoreAllMocks());
+  test('one independent review covers an exact push and PR, then the conversation stops at merge', async () => {
+    const { client, context, review, remote, gh, ask, pushes } = await workflow();
+    expect(await client.publish()).toBe('pushed');
+    expect(g('--git-dir', remote, 'rev-parse', 'refs/heads/topic')).toBe(context.request.head);
+    expect(pushes).toHaveBeenCalledExactlyOnceWith([
+      'git',
+      'push',
+      '--no-follow-tags',
+      '--recurse-submodules=no',
+      'https://github.com/acme/project.git',
+      `${context.request.head}:refs/heads/topic`,
+    ]);
+    expect(ask).not.toHaveBeenCalled();
+    expect(await client.publish()).toBe('unapproved');
+    Object.assign(context, {
+      tool: 'gh',
+      call: 'create',
+      previous: context.request.head,
+      title: 'Change a',
+      body: 'Details',
+      draft: true,
+    });
+    expect(await client.publish()).toBe('opened');
+    expect(gh).toHaveBeenCalledExactlyOnceWith(
+      [
+        'gh',
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        'POST',
+        'repos/acme/project/pulls',
+        '--input',
+        '-',
+      ],
+      {
+        cwd: repo,
+        stdin: JSON.stringify({
+          head: 'topic',
+          base: 'main',
+          title: 'Change a',
+          body: 'Details',
+          draft: true,
+        }),
+      },
+    );
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledExactlyOnceWith('Merge acme/project#123?');
+    expect(await client.publish()).toBe('unapproved');
+    Object.assign(context, { tool: 'merge', approved: true, message: 'yes', ci: 'passed' });
+    expect(await client.publish()).toBe('unavailable');
+    expect(client).not.toHaveProperty('merge');
+    expect(gh).toHaveBeenCalledTimes(1);
+  }, 15_000);
+  test('requires merge policy and a clean independent pass before writing', async () => {
+    const { client, job, review, pushes, gh } = await workflow();
+    const enabled = job.settings;
+    for (const user of [null, 'push', 'open PR', 'release'] as const) {
+      job.settings = async () => ({ user, project: null, local: null });
+      expect(await client.publish()).toBe('unapproved');
+    }
+    job.settings = async () => ({ user: 'merge', project: 'push', local: null });
+    expect(await client.publish()).toBe('unapproved');
+    expect(review).not.toHaveBeenCalled();
+    job.settings = enabled;
+    review.mockReturnValueOnce([{ ...finding, severity: 'important' }]);
+    expect(await client.publish()).toBe('blocking');
+    expect(pushes).not.toHaveBeenCalled();
+    expect(gh).not.toHaveBeenCalled();
+  });
+  test('no write when the author is the only reviewer', async () => {
+    const { client, context, job, pushes } = await workflow();
+    vi.mocked(codex.codexReviewer).mockImplementation((_root, _signal, thread) => {
+      thread?.(context.session);
+      return job.reviewer('codex/code-reviewer')!;
+    });
+    expect(await client.publish()).toBe('incomplete');
+    expect(pushes).not.toHaveBeenCalled();
+  });
+
+  test('a changed policy after review and an MCP action cannot dispatch', async () => {
+    const { client, review, job, context, gh, pushes } = await workflow();
+    review.mockImplementationOnce(() => {
+      job.settings = async () => ({ user: 'merge', project: 'push', local: null });
+    });
+    expect(await client.publish()).toBe('unapproved');
+    job.settings = async () => ({ user: 'merge', project: null, local: null });
+    Object.assign(context, { tool: 'mcp', title: 'test', body: '', draft: true });
+    expect(await client.publish()).toBe('unapproved');
+    expect(gh).not.toHaveBeenCalled();
+    expect(pushes).not.toHaveBeenCalled();
+  });
+
+  test('stale changes and cancellation prevent delivery', async () => {
+    const { client, pushes, review } = await workflow();
+    review.mockImplementationOnce(() => {
+      write('extra', 'pending');
+    });
+    expect(await client.publish()).toBe('stale');
+    client.cancel();
+    expect(await client.publish()).toBe('unapproved');
+    expect(pushes).not.toHaveBeenCalled();
+  });
+  test.each(['head', 'base', 'lost response'])(
+    'an uncertain PR %s cannot trigger a question or retry',
+    async (problem) => {
+      const { client, pr, gh, ask } = await workflow('gh');
+      if (problem === 'lost response') gh.mockRejectedValueOnce(new Error('timeout'));
+      else pr[problem].sha = 'other';
+      expect(await client.publish()).toBe('unknown');
+      expect(await client.publish()).toBe('unapproved');
+      expect(ask).not.toHaveBeenCalled();
+      expect(gh).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 
 describe('on-demand Codex preflight', () => {
   afterEach(() => vi.restoreAllMocks());

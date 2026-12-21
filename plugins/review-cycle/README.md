@@ -172,14 +172,34 @@ The review skill keeps a per-repository ledger of the findings a cycle settled w
 
 The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp__review-cycle__ledger_record` tools, also while the gate is switched off. It lives in the plugin's own store under your Claude Code configuration directory, not in the repository, so it needs no gitignore entry and never shows up as a change. Worktrees of one repository share it. It keeps the newest entries that fit in 384 KiB per repository (several hundred at a typical 470 bytes each), and ledgers for the 10 repositories recorded to most recently; to drop an entry sooner, ask the agent to resolve it by id. A carried entry whose file is gone is dropped. When the code an entry cites moved to another file, ask the agent to move the entry to that path: it keeps its date and comes back on reviews of the new file instead of the old one. Stored entries this version cannot read, such as ones a newer version wrote, are dropped by the next record, which says how many.
 
-## Codex publication previews
+## Codex review and publication
 
-Codex publication is disabled. The adapter has no writer or merge operation.
-It shares Claude's `stopBefore` policy. The default `push` asks before a push
-or PR. With `open PR`, only the PR needs confirmation. With `merge`, a reviewed
-topic push and PR can both be previewed without a prompt. A setting that
-would also allow merging is refused. Merging needs a separate explicit
-request, even after passing CI or a Pullfrog approval.
+For a task authorized through PR creation, use `stopBefore: merge` with
+`codexWorkflow(host, work, signal)` in `codex-preflight.ts`. It uses Claude's
+settings ladder. Only an effective `merge` enables this workflow. A missing
+setting defaults to `push`. Earlier stops and a setting that would allow
+a merge keep this workflow from writing. The portable PR Kit stays preview-only.
+
+Supply the same assigned pass and live context as for preflight, a Git
+executor, a `gh` executor accepting JSON on stdin and an `ask` callback
+that displays the question in the conversation. Keep the assignment and
+executors in the coordinator. Never take them from tool arguments or chat.
+
+1. Call `publish()` with the topic push in the live context. A separate
+   report-only reviewer and successful checks are required. The workflow
+   pushes the reviewed commit without force and verifies the remote tip.
+2. Update the context to the PR with that tip and call `publish()` again.
+   The same review covers the unchanged pass. The workflow checks the
+   destination and coverage again before creating the PR through GitHub.
+3. After confirming the PR number, repository and both revisions, the
+   workflow asks “Merge acme/project#123?” and stops. It cannot merge or
+   enable auto-merge. Keep merge a separate explicit user decision. A
+   queued PR update, generated message, CI result or reviewer approval
+   never authorizes it.
+
+Each operation runs at most once per assignment. If an operation returns
+`unknown`, inspect the destination before starting another assignment.
+Cancel on interruption. A changed review pass requires a new review.
 
 ### On-demand Codex preflight
 

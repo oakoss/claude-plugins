@@ -58,7 +58,7 @@ async function permission(job: Assignment, c: Context, write: Publication) {
     return 'refuse';
   const ladder = effective(user, project, local);
   if (!asks(ladder, 'merge')) return 'refuse';
-  return asks(ladder, write.tool === 'git' ? 'push' : 'pr') ? 'ask' : 'automatic';
+  return asks(ladder, write.tool === 'git' ? 'push' : 'pr') ? 'ask' : ladder.stopBefore;
 }
 
 async function independentReview(job: Assignment, request: ReviewRequest) {
@@ -150,6 +150,15 @@ async function scopeOf(c: Context, write: Publication) {
   };
 }
 
+export function matchesDestination(repository: string, url: string) {
+  const slug = repository.slice('github.com/'.length);
+  return [
+    `https://${repository}`,
+    `https://${repository}.git`,
+    `git@github.com:${slug}.git`,
+  ].includes(url);
+}
+
 async function refresh(host: ReviewHost, write: Publication, request: ReviewRequest) {
   const { git, root } = host;
   const { repository, remote, branch, baseBranch, base, head, tool } = write;
@@ -159,13 +168,7 @@ async function refresh(host: ReviewHost, write: Publication, request: ReviewRequ
   };
   for (const ref of [branch, baseBranch]) await run('check-ref-format', `refs/heads/${ref}`);
   const url = await run('remote', 'get-url', '--push', '--all', remote);
-  const slug = repository.slice('github.com/'.length);
-  if (
-    ![`https://${repository}`, `https://${repository}.git`, `git@github.com:${slug}.git`].includes(
-      url,
-    )
-  )
-    throw new Error('Push destination changed');
+  if (!matchesDestination(repository, url)) throw new Error('Push destination changed');
   const baseRef = `refs/heads/${baseBranch}`;
   const target = `refs/heads/${branch}`;
   const headRef = await run('ls-remote', '--symref', url, 'HEAD');
@@ -193,7 +196,7 @@ async function refresh(host: ReviewHost, write: Publication, request: ReviewRequ
   )
     throw new Error('Remote branch changed');
   if (tool === 'git' && tips.has(target))
-    await run('merge-base', '--is-ancestor', tips.get(target) ?? '', head);
+    await run('--no-replace-objects', 'merge-base', '--is-ancestor', tips.get(target) ?? '', head);
   if ((await treeOf(git, root, head)) !== request.tree) throw new Error('Uncommitted review');
   return liveReviewRequest(git, root, { ...request, baseRef: base });
 }
@@ -247,6 +250,25 @@ function hasWorkspace(host: ReviewHost) {
 }
 
 export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
+  const { prepare, evaluate, cancel, receipts } = gateFor(host, assignment);
+  return { prepare, preview: (proof?: unknown) => evaluate(false, proof), cancel, receipts };
+}
+
+export function assignedPublication(
+  host: ReviewHost,
+  assignment: Assignment,
+  deliver: (write: Publication) => Promise<'pushed' | 'opened'>,
+) {
+  const { evaluate, cancel, receipts } = gateFor(host, assignment, deliver);
+  return { publish: () => evaluate(true), cancel, receipts };
+}
+
+function gateFor(
+  host?: ReviewHost,
+  assignment?: Assignment,
+  deliver?: (write: Publication) => Promise<'pushed' | 'opened'>,
+) {
+  const attempted = new Set<'push' | 'pr'>();
   const approval = approvalChannel();
   const job = assignment && Object.freeze({ ...assignment, settings: () => assignment.settings() });
   let reviewed: ReturnType<typeof independentReview> | undefined;
@@ -271,7 +293,7 @@ export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
     }
   }
 
-  async function preview(proof?: unknown) {
+  async function evaluate(publish: boolean, proof?: unknown) {
     if (!host || !job || !hasWorkspace(host)) return 'unavailable';
     if (busy) return 'busy';
     if (revoked) return 'unapproved';
@@ -282,6 +304,16 @@ export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
       const write = publication(c);
       const policy = await permission(job, c, write);
       if (policy === 'refuse' || revoked) return 'unapproved';
+      const step = write.tool === 'git' ? 'push' : 'pr';
+      if (
+        publish &&
+        (policy !== 'merge' ||
+          !deliver ||
+          write.tool === 'mcp' ||
+          attempted.has(step) ||
+          attempted.has('pr'))
+      )
+        return 'unapproved';
       if (
         proof !== undefined &&
         (policy !== 'ask' || !approval.consume(await scopeOf(c, write), proof))
@@ -309,6 +341,15 @@ export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
       if (JSON.stringify(c) !== evidence || JSON.stringify(await host.current()) !== evidence)
         return 'stale';
       if (revoked) return 'unapproved';
+      if (publish && deliver) {
+        attempted.add(step);
+        try {
+          return await deliver(write);
+        } catch {
+          revoked = true;
+          return 'unknown';
+        }
+      }
       return policy === 'ask' && proof === undefined ? 'approval-required' : 'preview';
     } catch {
       return 'unavailable';
@@ -320,8 +361,8 @@ export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
 
   return {
     prepare,
-    preview,
-    cancel() {
+    evaluate,
+    cancel: () => {
       revoked = true;
       approval.cancel();
     },

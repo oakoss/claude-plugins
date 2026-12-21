@@ -2,4 +2,4 @@
 review-cycle: minor
 ---
 
-Codex previews now follow Claude’s stopBefore setting. With merge selected, a topic push and its PR can share one independent review and verified checks without repeated prompts. When confirmation is required, a client can capture a direct reply to the review question. Queued and generated messages grant nothing. Native dry runs are cancelled and publication remains disabled.
+With stopBefore set to merge, the assigned Codex workflow can push a reviewed topic commit and open its PR without repeated prompts. It requires an independent review and passing checks, then asks about the specific PR and stops. Merge remains a separate user decision. Native dry runs and portable PR Kit previews cannot publish.
