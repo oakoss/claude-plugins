@@ -52,28 +52,38 @@ function atLeast<T>(items: T[], min: number, what: string): T[] {
   return items;
 }
 
-describe('make-pr-easy-to-review: the tree guard', () => {
-  const text = skillText('pr-kit', 'make-pr-easy-to-review');
+// The line a rule sits on, so an anchor fails when the rule moves off it.
+function lineStarting(text: string, start: string): string {
+  const line = text.split('\n').find((l) => l.startsWith(start));
+  if (line === undefined) throw new Error(`no line starts with ${start}`);
+  return line;
+}
 
-  test('Tier 1 preserves the current description when applying the template', () => {
-    const tier = section(
-      text,
-      'Tier 1 — safe by default (no history rewrite)',
-      'make-pr-easy-to-review',
-    );
+describe('make-pr-easy-to-review: the description', () => {
+  const tier = section(
+    skillText('pr-kit', 'make-pr-easy-to-review'),
+    'Tier 1 — safe by default (no history rewrite)',
+    'make-pr-easy-to-review',
+  );
+
+  test('Tier 1 revises by the shared reference and claims no check', () => {
     expectAnchors(tier, 'Tier 1', [
       [
-        `Write the description using \`\${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md\` and the repository template.`,
-        'tier one template',
+        '/reference/pr-body.md` and every template the `find` lists, and rewrite the description by the reference, its **Revising a body** included.',
+        'reference and template read',
       ],
-      [
-        'From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.',
-        'tier one keeps human content',
-      ],
-      ['gh pr edit <number> --body-file <file>', 'body file'],
+      ['This skill runs no checks, so it adds none to Verification.', 'no invented result'],
+      ['Write the body to a new file in the scratchpad.', 'fresh file'],
+      ['gh pr edit <number> --body-file <file>', 'written from the file'],
     ]);
+    expect(fenceLines(shellFences(tier, 'Tier 1'))).toContain(
+      "find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || true",
+    );
   });
+});
 
+describe('make-pr-easy-to-review: the tree guard', () => {
+  const text = skillText('pr-kit', 'make-pr-easy-to-review');
   const lines = fenceLines(shellFences(text, 'make-pr-easy-to-review'));
 
   test('no fence compares two command substitutions directly', () => {
@@ -841,13 +851,9 @@ describe('ship: what it may do unasked', () => {
 
   test('the body follows the repository template, then the reference, without attribution', () => {
     expectAnchors(text, 'ship body', [
-      [
-        'From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.',
-        'ship keeps human content',
-      ],
       ['/reference/pr-body.md` and write the title and body by it.', 'reference read'],
       [
-        "read every file or directory the `find` lists; it sets the headings. Fill its headings by the reference's rules and remove its comment prompts.",
+        "read every file or directory the `find` lists; it sets the headings. Fill its headings and handle its comments by the reference's rules.",
         'template headings',
       ],
       ['and ask when none clearly fits.', 'ask on unclear template'],
@@ -858,7 +864,16 @@ describe('ship: what it may do unasked', () => {
         "**Attribution:** none, unless the repository's template or contribution guide asks for disclosure, or the user does.",
         'no attribution',
       ],
+    ]);
+    expectAnchors(lineStarting(text, '**Update path:** rewrite'), 'ship update path', [
       ['rewrite the body for the whole branch, not an appended note', 'whole-branch body'],
+      ["Keep what a person added, by the reference's **Revising a body**.", 'keeps human content'],
+    ]);
+    expectAnchors(section(text, 'Stack path', 'ship'), 'ship stack path', [
+      [
+        "A layer that already has a pull request is rewritten, keeping what a person added by the reference's **Revising a body**:",
+        'a layer keeps human content',
+      ],
     ]);
     // Fenced, because a model runs fenced commands but skipped the same step as a bullet.
     expect(shellLines).toContain(
@@ -885,25 +900,44 @@ describe('ship: the pull request body reference', () => {
 
   test('a repository template takes priority', () => {
     expect(body).toContain("A repository's own `PULL_REQUEST_TEMPLATE.md` takes priority");
-    expectAnchors(body, 'template', [
+    expectAnchors(body.slice(0, body.indexOf('\n## Template\n')), 'repository template', [
+      ['write each of its sections by the rules below', 'rules apply to its sections'],
       [
-        'Keep required blocks and every heading the template does not mark optional.',
-        'required headings',
+        'Follow its comments first, one that covers the whole file included ("remove empty sections"), then remove them.',
+        'its comments win',
       ],
+      ['Keep every heading and required block they do not say to drop.', 'the rest is kept'],
+    ]);
+  });
+
+  test('verification ticks only what was seen to pass', () => {
+    expectAnchors(lineStarting(rules, '- **Verification:**'), 'verification', [
+      ['Tick a box only for a check you saw pass on the branch as it is now', 'seen passing'],
+      ['leave the rest unticked and say what remains', 'the rest unticked'],
       [
-        'Follow the template’s comment instructions, including which empty sections to omit, before removing the comments.',
-        'comment instructions',
+        'Give each skipped or deferred check its own line, with when it will run or that nothing is set to run it.',
+        'skipped checks named',
       ],
     ]);
   });
 
-  test('verification distinguishes passed checks from outstanding work', () => {
-    expectAnchors(rules, 'verification', [
-      ['Tick a box only for a check that passed in step 3 of ship.', 'observed pass'],
-      ['Leave other boxes unticked and say what remains on a separate line.', 'unticked checks'],
+  test('revising a body keeps what a person added', () => {
+    const revising = section(body, 'Revising a body', 'pr-body.md');
+    expectAnchors(revising, 'revising', [
+      ['Where these and the rules above disagree, these win.', 'outranks the rules'],
+      ['read the current body just before writing the new one', 'read last'],
       [
-        'Give each skipped or deferred check its own line stating its status and when it will run.',
-        'deferred verification',
+        'notes, risks, credits, links, screenshots, and standalone `Closes` and `Refs` lines',
+        'what is kept',
+      ],
+      ['**A check a person did by hand** keeps its tick and their name.', 'manual checks'],
+      [
+        'When commits came after it, replace it with a new run, or untick it and say it is from an earlier commit.',
+        'old results',
+      ],
+      [
+        '**Drop only what the branch contradicts**, and tell the user each thing you dropped and why.',
+        'drops are reported',
       ],
     ]);
   });

@@ -106,7 +106,7 @@ find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || t
 gh pr list --state merged --limit 20 --json title
 ```
 
-- **Repository template first:** read every file or directory the `find` lists; it sets the headings. Fill its headings by the reference's rules and remove its comment prompts. From a directory of templates, use the one named for the change (`bug.md`, `feature.md`), and ask when none clearly fits.
+- **Repository template first:** read every file or directory the `find` lists; it sets the headings. Fill its headings and handle its comments by the reference's rules. From a directory of templates, use the one named for the change (`bug.md`, `feature.md`), and ask when none clearly fits.
 - **Title convention:** match the form of the merged titles.
 - **Title check:** when the repository lints commit messages (a `commitlint` config), run its linter on the title before using it; the title becomes the squash commit's subject.
 - **Known issues:** when the `mcp__review-cycle__ledger` tool exists, read it for the branch's changed files (`git diff --name-only origin/<default>...HEAD`) and list the entries dated on or after the branch's first commit. Add what this conversation deferred that the ledger lacks. On the stack path, read it per layer, over that layer's range.
@@ -123,7 +123,7 @@ gh pr create --base <default> --head <branch> --title '<title>' --body-file <fil
 
 Quote the title as **Single quotes** in the Stack path says. Add `--draft` only when the user asked for a draft. When the user asked for auto-merge, arm it after creating, with the repository's merge method.
 
-**Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it. Change the title only when the branch's scope outgrew it.
+**Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. Keep what a person added, by the reference's **Revising a body**. Change the title only when the branch's scope outgrew it.
 
 ```bash
 gh pr edit <number> --body-file <file>
@@ -184,7 +184,7 @@ gh stack submit --auto
 - Read Known issues from the ledger for that range's changed files (`git diff --name-only <layer below>...<layer>`).
 - Write its title and body by the reference. Verification names the top layer as where the checks ran.
 
-A layer that already has a pull request is rewritten:
+A layer that already has a pull request is rewritten, keeping what a person added by the reference's **Revising a body**:
 
 ```bash
 gh pr edit <number> --title '<title>' --body-file <file>

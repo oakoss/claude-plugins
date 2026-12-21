@@ -27,9 +27,10 @@ These don't touch code or history. Do them directly:
 - **Call out risk** — behavior changes, migration/rollout order, and test coverage (or its absence).
 - **Link intent** — the originating issue/PRD, dashboards, or design docs.
 
-Write the description using `${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md` and the repository template. From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.
+Read `${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md` and every template the `find` lists, and rewrite the description by the reference, its **Revising a body** included. This skill runs no checks, so it adds none to Verification. Write the body to a new file in the scratchpad.
 
 ```bash
+find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || true
 gh pr edit <number> --body-file <file>
 ```
 
