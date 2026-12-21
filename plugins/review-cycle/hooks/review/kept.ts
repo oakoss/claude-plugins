@@ -3,7 +3,7 @@ import { isSpend } from './spend';
 
 // The tag a KeptReview is kept under: bump it whenever KeptReview changes, so a
 // reload into new code starts fresh.
-export const GATE_SHAPE = 'gate-22';
+export const GATE_SHAPE = 'gate-23';
 
 // The review gate's state as keptOf reads it. Leg, turn and round fields are
 // copied by name; the rest pass through, held to KeptReview by state.ts's Equal checks.
@@ -35,6 +35,7 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
         counted: l.counted,
         spawnedAt: l.spawnedAt,
         spawnBranch: l.spawnBranch,
+        spawnTop: l.spawnTop,
         spend: l.spend,
       } satisfies Record<keyof KeptLeg, unknown>,
     ]),
@@ -106,6 +107,7 @@ function isLeg(entry: unknown): boolean {
     (leg.spawnBranch === undefined ||
       leg.spawnBranch === null ||
       typeof leg.spawnBranch === 'string') &&
+    (leg.spawnTop === undefined || typeof leg.spawnTop === 'string') &&
     Number.isFinite(leg.spawnedAt) &&
     (leg.spend === undefined || isSpend(leg.spend)) &&
     flags(leg, ['counts', 'done', 'capped', 'counted'])

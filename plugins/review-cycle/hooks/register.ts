@@ -47,7 +47,7 @@ import {
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
-import { anyInFlight, claimChurn, reviewState, runningLeg } from './review/state';
+import { anyInFlight, claimChurn, leaveWorktree, reviewState, runningLeg } from './review/state';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { onTier, registerTier } from './review/tier-io';
@@ -281,6 +281,7 @@ async function nudgeSet(
 export const register: Register = (on, options) => {
   const gates = gatesOf(options);
   baseState.gates = gates;
+  baseState.rootMoves = [leaveWorktree];
   publishState.stopBefore = stopBeforeOf(options.stopBefore);
   publishState.stopBeforeRetired = retiredOf(options.stopBefore);
   publishState.prUpdates = prUpdatesOf(options.prUpdates);

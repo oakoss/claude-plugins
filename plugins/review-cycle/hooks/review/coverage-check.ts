@@ -32,18 +32,19 @@ export async function reviewerCapture(
 ): Promise<{ report: (delivered?: boolean) => Promise<string[]> } | null> {
   const leg = baseState.gates.review ? runningLeg(e.agentId) : null;
   if (!leg) return null;
-  let root: Repo | null = null;
+  let top: string | null = null;
   let lookup: string | null = null;
   try {
-    root = await ensureRoot($);
+    const session = leg.spawnTop === undefined ? await ensureRoot($) : null;
+    top = leg.spawnTop ?? session?.top ?? null;
   } catch (error) {
     lookup = error instanceof Error ? error.message : String(error);
   }
-  if (root === null && lookup === null) return null;
+  if (top === null && lookup === null) return null;
   const capture = async (): Promise<Capture> => {
-    if (root === null) return { state: UNREAD, why: lookup };
+    if (top === null) return { state: UNREAD, why: lookup };
     try {
-      return await repoStateOf(gitOf($), root.top);
+      return await repoStateOf(gitOf($), top);
     } catch (error) {
       return { state: UNREAD, why: error instanceof Error ? error.message : String(error) };
     }

@@ -14,6 +14,8 @@ export type KeptLeg = {
   spawnBase?: string;
   // The branch checked out as the leg started, which its review is filed under.
   spawnBranch?: string | null;
+  // The worktree the leg was given, which it stays contained to.
+  spawnTop?: string;
   done: boolean;
   capped: boolean;
   counted: boolean;

@@ -212,6 +212,21 @@ describe('where the commit lands', () => {
     await say($, 'push it');
     expect(denied(await bash($, 'git -C ../wt push'), 'another worktree')).toBe(true);
   });
+  test('after the session moves into another worktree, it commits and pushes there', async ($, on) => {
+    const w = fakeWorld(on);
+    await bash($, 'ls');
+    w.root = '/wt';
+    expect(ran(await bash($, 'git commit -m x'))).toBe(true);
+    await say($, 'push it');
+    expect(denied(await bash($, 'git push'), 'another worktree')).toBe(false);
+  });
+  test('after a move, the worktree it left is the other one', async ($, on) => {
+    const w = fakeWorld(on);
+    await bash($, 'ls');
+    w.root = '/wt';
+    await say($, 'commit it');
+    expect(denied(await bash($, 'git -C /repo commit -m x'), 'another worktree')).toBe(true);
+  });
   test('a target git cannot resolve is refused, not waved through', async ($, on) => {
     fakeWorld(on, { fail: (a) => a.startsWith('git -C /nope rev-parse') });
     await say($, 'commit it');

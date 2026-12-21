@@ -1,7 +1,7 @@
 import type { HookFor, MatchedHook, ToolCallResult } from 'claude-code';
 
 import { ensureRoot, gitOf, type $, type Input, type NextOf, type Output } from '../base/engine';
-import { currentBranchOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
+import { currentBranchOf, reviewablePaths, reviewBase, worktreeTree, type Repo } from '../base/git';
 import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
 import { nextRound } from './rounds';
@@ -44,6 +44,7 @@ export async function onAgentSpawn(
   let spawnTree: string | null = null;
   let spawnBase: string | undefined;
   let spawnBranch: string | null = null;
+  let spawnTop: string | undefined;
   let why = 'the working tree could not be read when it started';
   try {
     const root = await ensureRoot($);
@@ -53,6 +54,7 @@ export async function onAgentSpawn(
     // Captured before the leg starts, so it is the tree the leg is given.
     // The base first: a leg whose base could not be read has no tree, so it is dropped.
     if (isLeg && root !== null) {
+      spawnTop = root.top;
       spawnBase = await reviewBase(gitOf($), root.top);
       spawnTree = await worktreeTree(gitOf($), root.top);
       spawnBranch = await currentBranchOf(gitOf($), root.top).catch(() => null);
@@ -71,6 +73,7 @@ export async function onAgentSpawn(
       spawnTree,
       ...(spawnBase !== undefined && { spawnBase }),
       spawnBranch,
+      ...(spawnTop !== undefined && { spawnTop }),
       done: false,
       timer: null,
       capped: false,
@@ -136,12 +139,22 @@ export async function onTurnComplete(
     }
     return r;
   }
+  // Resolved first: a move since the leg spawned stops it counting.
+  let root: Repo | null = null;
+  let lookup: string | null = null;
+  try {
+    root = await ensureRoot($);
+  } catch (error) {
+    lookup = error instanceof Error ? error.message : String(error);
+  }
   const leg = reviewState.legs.get(e.agentId);
   if (leg) {
     leg.done = true;
     leg.timer?.cancel();
   }
-  const root = baseState.root;
+  if (lookup !== null && leg?.counts && !leg.counted) {
+    drop(e.agentId, `${leg.type}: the repository could not be found when it finished (${lookup})`);
+  }
   if (!leg?.counts || leg.spawnTree === null || !root) return next(e);
   // A capped leg is already reported as capped, not as a dropped review.
   if (leg.capped && (e.isAborted || e.reason !== 'answer')) return next(e);

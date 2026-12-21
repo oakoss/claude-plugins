@@ -9,6 +9,11 @@ export const HUMAN = new Set<PromptOrigin['kind']>(['composer', 'bridge', 'sdk']
 export type BaseState = {
   // undefined until resolved; null when the session is not in a repository.
   root: Repo | null | undefined;
+  // The session root `root` was resolved from; EnterWorktree moves it.
+  rootAt: string | undefined;
+  // Run with the new worktree's tree, null when unread, when the session moves
+  // to another worktree, before anything reads the new root.
+  rootMoves: ((tree: string | null) => void)[];
   // The user's shell aliases, which the Bash tool expands.
   shellAliases: Map<string, string>;
   aliasError: string | null;
@@ -23,6 +28,8 @@ export type BaseState = {
 
 export const baseState: BaseState = {
   root: undefined,
+  rootAt: undefined,
+  rootMoves: [],
   shellAliases: new Map(),
   aliasError: null,
   aliasErrorShown: false,
