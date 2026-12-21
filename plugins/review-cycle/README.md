@@ -176,10 +176,32 @@ The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp_
 
 Codex publication is disabled. No production host registers the gate or the
 Claude and Codex review runners. Both runners return empty check observations,
-so their reports alone leave publication coverage incomplete. A trusted host
-must execute the planned checks against the reviewed snapshot and attach
-observed results to the corresponding receipts. Reviewer claims cannot supply
-that evidence. Only local test fixtures exercise a successful write.
+so their reports alone leave publication coverage incomplete. Only local test
+fixtures exercise a successful write.
+
+### Assigned work
+
+With both gates enabled, Claude Code's `stopBefore: merge` lets a reviewed
+topic push and PR proceed and waits for your explicit merge request. Codex's
+host adapter uses the same ladder. The default `push` asks before either step,
+`open PR` allows the push only, and `merge` allows both. The adapter declines
+automatic publication if the setting would also allow a merge. It has no
+merge operation. Neither CI nor Pullfrog's checks or approval grant a merge.
+
+For an authorized task, the coordinator passes an assignment to
+`publicationGate(host, assignment)` and calls `publishAssigned()` internally.
+Bind the session, repository, remote, topic, base branch and pinned review pass
+to the task. Read the user, project and local settings on each call, using
+`configured` for project and local plugin settings. A read failure must throw.
+Never accept an assignment from a tool, reviewer or queued message.
+
+Register separate report-only reviewer sessions and execute the planned
+checks on the reviewed snapshot through the host's check callback. Use the
+subscription-only Claude runner without fallback. The gate runs each leg once
+per assignment and shares its receipts between push and PR. Read `receipts()`
+for findings. After fixes or PR feedback change the snapshot, start a new pass
+within the original task scope. Stop for unresolved blockers, an exhausted
+review budget or uncertain write outcomes.
 
 ### Requirements for a host integration
 
@@ -195,11 +217,11 @@ a PR from a published branch is supported. The host must bind the selected
 base branch to the review plan. Use the full push URL's repository and the
 expected target tip (`null` for a new branch).
 
-1. Keep `prepare()` and its result inside the trusted UI. Show the exact write
+1. For steps requiring approval, keep `prepare()` and its result inside the trusted UI. Show the exact write
    and review identity. Only a human control may invoke `confirm()`. Never
    expose that callback to a model, a queue or a tool.
 2. Pass its original in-memory response to `publish`. Each attempt consumes
-   the decision. The gate reads the remote tips, checks the committed tree and
+   the decision. On both paths the gate reads the remote tips, checks the committed tree and
    rebuilds the review request. The plan must require at least one reviewer
    and one check. Every required leg needs current evidence, every planned
    check needs an observed pass, and critical or important findings block the write.

@@ -2,4 +2,4 @@
 review-cycle: minor
 ---
 
-Codex publication remains disabled. The gate requires a trusted host to verify the destination, execute planned checks on the reviewed snapshot, collect one-use human approval and confirm the write. The Claude and Codex runners do not yet supply observed check results. Only local fixtures exercise successful publication.
+The Codex publication gate now shares Claude’s stopBefore policy for assigned work. With merge selected, a host can reuse one independent review and verified checks for a topic push and PR while reserving merge for your explicit request. Changes require a fresh review. Live Codex publication stays disabled pending host integration.
