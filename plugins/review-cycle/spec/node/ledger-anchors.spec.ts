@@ -2,9 +2,26 @@
 // and records to it at the end; nothing but these anchors notices either step
 // going missing.
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
-import { skillText } from './agents';
+import { expectAnchors, phase, REPO_ROOT, skillText } from './agents';
+
+test('the first review tests the guard and follows its consumers', () => {
+  const fanOut = phase(skillText('review-cycle', 'review'), 3, 'review').join('\n');
+  expectAnchors(fanOut, 'Phase 3', [
+    [
+      "**In iteration 1, `code-reviewer` and Codex both get this question first, then their own:** what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name a test that passed before the break, with the assertion that failed; an error that stops it from running proves nothing. When no test fails, or nothing guards the assumption, report that as a finding. Then check the consumers a text search misses (schemas and columns, wire formats, the pinned library's source) and name the ones you checked.",
+      'shared question',
+    ],
+    [
+      'omit it (and the `Settle this first...` sentence, when that leaves the leg no question)',
+      'the shared question survives an omitted one',
+    ],
+  ]);
+});
 
 test('every brief carries the ledger, and changed code reopens an entry', () => {
   const text = skillText('review-cycle', 'review');
@@ -65,7 +82,27 @@ test('a recurring class is proposed as a project rule, never written unasked', (
   expect(text).toContain("and keep the first read's `classes`; Phase 9 needs them.");
   expect(text).toContain('When the answer lists `propose`, a finding keeps recurring');
   expect(text).toContain('(code, then a check, then a line in the project');
-  expect(text).toContain(
-    "Never write one without the user's yes; under a job (Phase 1), report them instead.",
+  expectAnchors(phase(text, 9, 'review').join('\n'), 'propose', [
+    [
+      "and ask which to make. Before proposing a check, draft it in a scratch directory (Phase 3's before the sweep; after it, a new one, swept again). Run it on a copy that holds the defect, which is the current tree when it was never fixed, and on one where it is fixed. Quote the command, the line that names the defect, and both exit statuses, nonzero then 0: a check that never started also exits nonzero. When no copy with the defect can be made, propose the code or the line instead. Never add any of these to the project without the user's yes; under a job (Phase 1), report them instead.",
+      'a proposed check is proven, and nothing is added unasked',
+    ],
+  ]);
+});
+
+test('a guard broken on purpose does not lower the grade of a leg', () => {
+  const grading = readFileSync(
+    path.join(REPO_ROOT, 'plugins/review-cycle/reference/grading.md'),
+    'utf8',
   );
+  expectAnchors(grading, 'grading', [
+    [
+      'A test whose assertion fails on a guard the leg broke on purpose, after passing unbroken, is a verification that succeeded, on every receipt below; one an error kept from running failed.',
+      'broken on purpose is a success',
+    ],
+    [
+      'every verification that `exited` (aside from a guard broken on purpose: the same test `succeeded` earlier in the log, alone or within a longer command, neither `masked` nor `guessed`, and the verdict says which guard it broke and that an assertion failed)',
+      'Codex too',
+    ],
+  ]);
 });
