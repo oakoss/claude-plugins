@@ -9,6 +9,7 @@ import {
   ID,
   lineIn,
   mergedJson,
+  pollClock,
   prJson,
   PROPS,
   pullUrl,
@@ -489,7 +490,7 @@ describe('a pull request Claude opens', () => {
   });
 
   test('after the bottom layer merges, the next follows its rebase and the top waits on it', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const stack = stackJson(236, [234, 235, 237]);
     const merged = JSON.parse(mergedJson('COMPLETED', 'SUCCESS'));
     Object.assign(merged.data.repository.pullRequest, { number: 234, url: pullUrl(234) });
@@ -501,7 +502,7 @@ describe('a pull request Claude opens', () => {
     world(on, gh, submitOut([234, 235, 237]));
     await start($);
     await create($, 'gh stack submit --auto');
-    await clock.advance(3000);
+    await clock.advance(3000, 1000);
     // As measured: GitHub retargets the next layer to the trunk, rebases it and
     // runs its checks again, while the top layer's own checks are already green.
     gh.prs = {
@@ -509,12 +510,12 @@ describe('a pull request Claude opens', () => {
       235: plainLayer(235, { baseRefName: 'main', mergeStateStatus: 'UNKNOWN' }, [RUNNING_CI]),
       237: plainLayer(237),
     };
-    await clock.advance(61_000);
+    await clock.advance(61_000, 1000);
     const [top, next] = await rowsIn(await band($));
     expect(next).toMatch(/^#235 ≡ #236 2\/3 ● CI/);
     expect(top).toBe('#237 ≡ #236 3/3 ○ waiting on layer 2/3');
     gh.prs = { ...gh.prs, 235: plainLayer(235, { baseRefName: 'main' }) };
-    await clock.advance(61_000);
+    await clock.advance(61_000, 1000);
     const rows = await rowsIn(await band($));
     expect(rows.slice(0, 2)).toEqual([
       '#237 ≡ #236 3/3 ✓ ready to merge',
@@ -522,7 +523,7 @@ describe('a pull request Claude opens', () => {
     ]);
     // Once the merged line leaves, the top layer's older stack list still
     // has #234 open, and #235 on the trunk stands for it.
-    await clock.advance(5 * 60_000);
+    await clock.advance(5 * 60_000, 1000);
     expect(await rowsIn(await band($))).toEqual([
       '#237 ≡ #236 3/3 ✓ ready to merge',
       '#235 ≡ #236 2/3 ✓ ready to merge',
@@ -750,7 +751,7 @@ describe('a pull request Claude opens', () => {
   });
 
   test('a merged layer refused the stacks API keeps its stack and asks no more', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson(), stack: stackJson(236, [127, 128]) };
     const seen = world(on, gh);
     await start($);
@@ -811,7 +812,7 @@ describe('a pull request Claude opens', () => {
   });
 
   test("an open layer's stack is asked again every 10 minutes, for changes made elsewhere", async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson(), stacks: { 234: '[]' } };
     world(on, gh, `${pullUrl(234)}\n`);
     await start($);

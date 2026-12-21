@@ -1,6 +1,18 @@
 import { describe, expect, mock } from 'claude-code/testing';
 
-import { type Gh, OPEN_VIEW, prJson, reads, start, T0, test, tool, URL, world } from './world';
+import {
+  type Gh,
+  OPEN_VIEW,
+  pollClock,
+  prJson,
+  reads,
+  start,
+  T0,
+  test,
+  tool,
+  URL,
+  world,
+} from './world';
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -28,7 +40,7 @@ function gates(n: number) {
 
 // Watches #128, ready to merge, so it is read every minute unless woken.
 async function watching($: any, on: any, events: Gh['events']) {
-  const clock = mock.clock(on, { now: T0 });
+  const clock = pollClock(on, 0);
   const gh: Gh = { pr: prJson(), view: OPEN_VIEW, events };
   const seen = world(on, gh);
   await start($);
@@ -36,8 +48,12 @@ async function watching($: any, on: any, events: Gh['events']) {
   return { clock, seen, gh };
 }
 
-const tickAndFlush = async (clock: { advance: (ms: number) => Promise<void> }, ms = 1000) => {
-  await clock.advance(ms);
+const tickAndFlush = async (
+  clock: { advance: (ms: number, step?: 1000 | 5000) => Promise<void> },
+  ms = 1000,
+  step?: 1000 | 5000,
+) => {
+  await clock.advance(ms, step);
   await flush();
 };
 
@@ -150,9 +166,11 @@ describe('event streams', () => {
     expect(await tool($, 'watches')).toContain(
       '(polling: the event stream kept ending (exit 1: connection reset))',
     );
-    // Half an hour later it tries the stream again.
-    await tickAndFlush(clock, 30 * 60_000);
-    expect(seen.spawns.length).toBeGreaterThan(3);
+    // The third exit starts the half-hour wait, one minute of which has elapsed.
+    await tickAndFlush(clock, 29 * 60_000 - 1000);
+    expect(seen.spawns).toHaveLength(3);
+    await tickAndFlush(clock);
+    expect(seen.spawns).toHaveLength(4);
   });
 
   test('an account without Event Streams polls every line, said once', async ($, on) => {
@@ -164,7 +182,9 @@ describe('event streams', () => {
       return { value: { code: 1, signal: null } };
     });
     await tickAndFlush(clock);
-    await tickAndFlush(clock, 10 * 60_000);
+    const before = reads(seen.runs);
+    await tickAndFlush(clock, 10 * 60_000, 1000);
+    expect(reads(seen.runs) - before).toBe(10);
     expect(seen.spawns).toHaveLength(1);
     const listed = await tool($, 'watches');
     expect(listed).not.toContain('(polling');
