@@ -27,7 +27,7 @@ These don't touch code or history. Do them directly:
 - **Call out risk** — behavior changes, migration/rollout order, and test coverage (or its absence).
 - **Link intent** — the originating issue/PRD, dashboards, or design docs.
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md` and every template the `find` lists, and rewrite the description by the reference, its **Revising a body** included. This skill runs no checks, so it adds none to Verification. Write the body to a new file in the scratchpad.
+Read `${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md` and every template the `find`, run from the repository root, lists. Revise the description by the reference, its **Revising a body** included. This skill runs no checks, so it adds none to Verification. Write the body to a new file in the scratchpad.
 
 ```bash
 find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || true
@@ -128,6 +128,7 @@ If a diff can't be made reviewable with notes and grouping — too many concerns
 PR #<n> — reviewability pass
 
 Description: <updated / proposed — show it>
+Carried or removed: <results and Review entries not checked again; lines or details removed and why / none>
 Reviewer guidance: <entry-point files, generated files, risks>
 History: <left as-is / rewrite proposed (plan) / rewritten + tree verified + force-pushed>
 Recommendation: <ready to review / split suggested because …>

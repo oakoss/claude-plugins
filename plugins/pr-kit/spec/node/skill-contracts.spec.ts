@@ -52,11 +52,11 @@ function atLeast<T>(items: T[], min: number, what: string): T[] {
   return items;
 }
 
-// The line a rule sits on, so an anchor fails when the rule moves off it.
+// The one line a rule sits on, so an anchor fails when the rule moves off it.
 function lineStarting(text: string, start: string): string {
-  const line = text.split('\n').find((l) => l.startsWith(start));
-  if (line === undefined) throw new Error(`no line starts with ${start}`);
-  return line;
+  const lines = text.split('\n').filter((l) => l.startsWith(start));
+  if (lines.length !== 1) throw new Error(`${lines.length} lines start with ${start}`);
+  return lines[0];
 }
 
 describe('make-pr-easy-to-review: the description', () => {
@@ -69,13 +69,23 @@ describe('make-pr-easy-to-review: the description', () => {
   test('Tier 1 revises by the shared reference and claims no check', () => {
     expectAnchors(tier, 'Tier 1', [
       [
-        '/reference/pr-body.md` and every template the `find` lists, and rewrite the description by the reference, its **Revising a body** included.',
+        /^Read `\$\{CLAUDE_PLUGIN_ROOT\}\/reference\/pr-body\.md` and every template the `find`, run from the repository root, lists\. Revise the description by the reference, its \*\*Revising a body\*\* included\./m,
         'reference and template read',
       ],
       ['This skill runs no checks, so it adds none to Verification.', 'no invented result'],
       ['Write the body to a new file in the scratchpad.', 'fresh file'],
       ['gh pr edit <number> --body-file <file>', 'written from the file'],
     ]);
+    expectAnchors(
+      section(skillText('pr-kit', 'make-pr-easy-to-review'), 'Output', 'Tier 1'),
+      'Tier 1',
+      [
+        [
+          'Carried or removed: <results and Review entries not checked again; lines or details removed and why / none>',
+          'report line',
+        ],
+      ],
+    );
     expect(fenceLines(shellFences(tier, 'Tier 1'))).toContain(
       "find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || true",
     );
@@ -758,7 +768,7 @@ describe('ship: what it may do unasked', () => {
         "the body's Verification section is written from these, not from memory.",
         'verification from output',
       ],
-      ["Verification comes from step 3's checks", 'verification source'],
+      ["step 3's runs replace their own results in Verification", 'verification source'],
     ]);
   });
 
@@ -839,10 +849,10 @@ describe('ship: what it may do unasked', () => {
     expect(text).not.toContain('reopen');
   });
 
-  test('an update with nothing to push still rewrites the body', () => {
+  test('an update with nothing to push still revises the body', () => {
     expectAnchors(text, 'ship no push', [
       [
-        "when `git rev-parse HEAD` prints the pull request's head, read again now with `gh pr view <number> --json headRefOid --jq .headRefOid`, there is nothing to push: skip the push and go on, so the body is still rewritten from the branch.",
+        "when `git rev-parse HEAD` prints the pull request's head, read again now with `gh pr view <number> --json headRefOid --jq .headRefOid`, there is nothing to push: skip the push and go on, so the body is still revised for the branch.",
         'skip push, keep body',
       ],
       ['a branch behind its pull request included, pushes', 'behind still pushes'],
@@ -850,7 +860,8 @@ describe('ship: what it may do unasked', () => {
   });
 
   test('the body follows the repository template, then the reference, without attribution', () => {
-    expectAnchors(text, 'ship body', [
+    const step = section(text, '6. Write the pull request', 'ship');
+    expectAnchors(step, 'ship body', [
       ['/reference/pr-body.md` and write the title and body by it.', 'reference read'],
       [
         "read every file or directory the `find` lists; it sets the headings. Fill its headings and handle its comments by the reference's rules.",
@@ -865,15 +876,22 @@ describe('ship: what it may do unasked', () => {
         'no attribution',
       ],
     ]);
-    expectAnchors(lineStarting(text, '**Update path:** rewrite'), 'ship update path', [
-      ['rewrite the body for the whole branch, not an appended note', 'whole-branch body'],
-      ["Keep what a person added, by the reference's **Revising a body**.", 'keeps human content'],
+    expectAnchors(lineStarting(step, '**Update path:** revise'), 'ship update path', [
+      ['so it covers the whole branch rather than gaining an appended note', 'whole-branch body'],
+      ["revise the body by the reference's **Revising a body**", 'revised in place'],
     ]);
     expectAnchors(section(text, 'Stack path', 'ship'), 'ship stack path', [
       [
-        "A layer that already has a pull request is rewritten, keeping what a person added by the reference's **Revising a body**:",
-        'a layer keeps human content',
+        "A layer that already has a pull request is revised by the reference's **Revising a body**:\n\n```bash\ngh pr edit",
+        'a layer revised in place',
       ],
+      [
+        "Name in the report every other layer whose commits the push changed: its Verification is from before the push. For each layer you write, over that layer's range alone:",
+        'untouched layers named',
+      ],
+    ]);
+    expectAnchors(section(text, '7. Report', 'ship'), 'ship report', [
+      ['what **Revising a body** says to tell the user', 'removed lines reported'],
     ]);
     // Fenced, because a model runs fenced commands but skipped the same step as a bullet.
     expect(shellLines).toContain(
@@ -900,10 +918,10 @@ describe('ship: the pull request body reference', () => {
 
   test('a repository template takes priority', () => {
     expect(body).toContain("A repository's own `PULL_REQUEST_TEMPLATE.md` takes priority");
-    expectAnchors(body.slice(0, body.indexOf('\n## Template\n')), 'repository template', [
+    expectAnchors(lineStarting(body, 'The default title and body'), 'repository template', [
       ['write each of its sections by the rules below', 'rules apply to its sections'],
       [
-        'Follow its comments first, one that covers the whole file included ("remove empty sections"), then remove them.',
+        'Follow its comments on what to write and which sections to drop, one that covers the whole file included ("remove empty sections"), then remove them.',
         'its comments win',
       ],
       ['Keep every heading and required block they do not say to drop.', 'the rest is kept'],
@@ -912,7 +930,10 @@ describe('ship: the pull request body reference', () => {
 
   test('verification ticks only what was seen to pass', () => {
     expectAnchors(lineStarting(rules, '- **Verification:**'), 'verification', [
-      ['Tick a box only for a check you saw pass on the branch as it is now', 'seen passing'],
+      [
+        "Tick a box only for a check you saw pass on the branch as it is now, or on its stack's top layer",
+        'seen passing',
+      ],
       ['leave the rest unticked and say what remains', 'the rest unticked'],
       [
         'Give each skipped or deferred check its own line, with when it will run or that nothing is set to run it.',
@@ -921,25 +942,52 @@ describe('ship: the pull request body reference', () => {
     ]);
   });
 
-  test('revising a body keeps what a person added', () => {
+  test('revising a body changes only what can be replaced', () => {
     const revising = section(body, 'Revising a body', 'pr-body.md');
     expectAnchors(revising, 'revising', [
-      ['Where these and the rules above disagree, these win.', 'outranks the rules'],
-      ['read the current body just before writing the new one', 'read last'],
-      [
-        'notes, risks, credits, links, screenshots, and standalone `Closes` and `Refs` lines',
-        'what is kept',
-      ],
-      ['**A check a person did by hand** keeps its tick and their name.', 'manual checks'],
-      [
-        'When commits came after it, replace it with a new run, or untick it and say it is from an earlier commit.',
-        'old results',
-      ],
-      [
-        '**Drop only what the branch contradicts**, and tell the user each thing you dropped and why.',
-        'drops are reported',
-      ],
+      ['Where this and the rules above disagree, this wins.', 'outranks the rules'],
+      ['Start from the current body', 'starts from the body'],
+      ['change only the words you can replace', 'changes only what it can replace'],
+      ['so do not guess either', 'no guess at author or commit'],
     ]);
+    const bullets: [start: string, rules: string[]][] = [
+      [
+        '- **What you can write again** (the lead, Changes, Release, Review focus and Known issues from the branch; Review from what review-cycle records now):',
+        [
+          'write those words again. A line or a detail in them that the source could not have given you stays',
+        ],
+      ],
+      [
+        "- **A check's result:**",
+        [
+          'replace it with a run you made',
+          'One you did not run again keeps its words and its tick',
+          'when you know commits came after it, say so beside it',
+        ],
+      ],
+      [
+        '- **Everything else**',
+        [
+          'stays word for word where it is: notes, risks, credits, links, screenshots, and `Closes` and `Refs` lines, which end the body.',
+          'Remove a line only when the branch contradicts it.',
+        ],
+      ],
+      ['- **Before publishing,**', ['read the current body again and fold in any edit made since']],
+      [
+        '- **Tell the user**',
+        [
+          'each line or detail you removed, with why, and each result or Review entry you kept without checking it again',
+        ],
+      ],
+    ];
+    for (const [start, wanted] of bullets) {
+      const line = lineStarting(revising, start);
+      expectAnchors(
+        line,
+        start,
+        wanted.map((rule) => [rule, rule]),
+      );
+    }
   });
 
   test('the template carries the sections a reader relies on', () => {
