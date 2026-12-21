@@ -195,8 +195,8 @@ importers:
         specifier: ^21.3.0
         version: 21.3.0
       '@oakoss/oakum':
-        specifier: 0.20.0
-        version: 0.20.0
+        specifier: 0.22.0
+        version: 0.22.0
       '@stryker-mutator/core':
         specifier: ^10.1.1
         version: 10.1.1
@@ -702,38 +702,38 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@oakoss/oakum-darwin-arm64@0.20.0':
-    resolution: {integrity: sha512-n2QZZuUlr4lkmbaWhqemx+YaJ+rGiJ1qssgnaNf8oDQwWKiUuEDJ51vnOlIJtLIS54+CLbmZPrsIF+MXofXZMg==}
+  '@oakoss/oakum-darwin-arm64@0.22.0':
+    resolution: {integrity: sha512-03TRh0jXrtn9GbuxAQpvRnm8agtjlD13qv+at0aORg2wP0cdT78hpFhhmyBjbSuQwRlytW6iLLH2ig5sUN9big==}
     cpu: [arm64]
     os: [darwin]
 
-  '@oakoss/oakum-darwin-x64@0.20.0':
-    resolution: {integrity: sha512-pnfcAjXMt+SmbSGzy0Xotd/FvaoHedqGeJtr9VLMR8UjhmNxrkTiBSmYtgu2XDHWXLYgQ63fymODdM18NkjPKg==}
+  '@oakoss/oakum-darwin-x64@0.22.0':
+    resolution: {integrity: sha512-SzHEZc+g8ky5zqA7HpEyBhafLrwjatTGzQenXP0AlyxseT8vkjN++t+U3gIhGtkxe1l0aOer8i75vgTvpvkrNg==}
     cpu: [x64]
     os: [darwin]
 
-  '@oakoss/oakum-linux-arm64@0.20.0':
-    resolution: {integrity: sha512-OhV/Sic9n2+mzyDI7cKpjEwntElG3RfOik14/boMvbLRdJP49D5sfHZ0nURL1T4LXFCQpRUPqRSLkmcPgA/k7A==}
+  '@oakoss/oakum-linux-arm64@0.22.0':
+    resolution: {integrity: sha512-P/zoaJBvp6+IgG7Heoo5iTkQ2SzXWZftNl+Zs52a5S6dlsfB3bTMUA5GnlMvUTyxvjQPDRcD/b52k64kY4dr5Q==}
     cpu: [arm64]
     os: [linux]
 
-  '@oakoss/oakum-linux-x64@0.20.0':
-    resolution: {integrity: sha512-sixIu1aGnIv98rV/F16AcgWORvvhjXJD2BcDz0pNb+/O9hRJfQawwgnZSkqeUI20PhHy7pxFAw5u6A//nAe7Lw==}
+  '@oakoss/oakum-linux-x64@0.22.0':
+    resolution: {integrity: sha512-ISpJ4QVGuTZ+9Py82dqREyxUZo926MbKNe/51O2Cj8ur/poCL/Evb2b/Jdw7q1yidOzM1wXVVobCPPspCFOIIQ==}
     cpu: [x64]
     os: [linux]
 
-  '@oakoss/oakum-win32-arm64@0.20.0':
-    resolution: {integrity: sha512-Blsu6kEfxor8ID8CYzOWreKtInxsZAXjQWk23lu50a6tX+D0uFkCrhn0GNTtG/HviFSnr/Vz/NFlnUum+NXdxg==}
+  '@oakoss/oakum-win32-arm64@0.22.0':
+    resolution: {integrity: sha512-ipeIolUNxD+wdeYMsC46/b2oKoU+lEfK7jeD7p/iNGKLctBPPMenpXdAks0+0uO48BDVegEX+eznOd2e4TCH1g==}
     cpu: [arm64]
     os: [win32]
 
-  '@oakoss/oakum-win32-x64@0.20.0':
-    resolution: {integrity: sha512-E3sSuMlLp8ld+Dd+tK+GcoORnFRLcSvOw7/CtprchJPqEp0YBem5k/BFJyJ0Tq91eL/XfwYcRRe4r2aM8PggEg==}
+  '@oakoss/oakum-win32-x64@0.22.0':
+    resolution: {integrity: sha512-FKOZa84L3sRDYkdVBRqOf+n0Af3wn0jt5i3+ox12RH+Wlr5F+Cy6ehHvLiwr3VpWgN4UTCJacM8sJlhWz/XsCA==}
     cpu: [x64]
     os: [win32]
 
-  '@oakoss/oakum@0.20.0':
-    resolution: {integrity: sha512-DlrhI2j4Iggo/Y8wnx2Zuo+s3TcvgYmMLW/Cd4oo9SLGX2Akm7Dfe94EB8PAO4mA1+RbMLeMXQ9dCEQWqMVHVg==}
+  '@oakoss/oakum@0.22.0':
+    resolution: {integrity: sha512-Jow6kD42r3AzRMA9XHK4CNmTJ4RmGSrXGDm5oURWF7WsZHRIHgKkSSCUG4xL+tTsTXwUMNrLu1UvQkBVsqTrng==}
     engines: {node: '>=14.14'}
     hasBin: true
 
@@ -3097,32 +3097,32 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@oakoss/oakum-darwin-arm64@0.20.0':
+  '@oakoss/oakum-darwin-arm64@0.22.0':
     optional: true
 
-  '@oakoss/oakum-darwin-x64@0.20.0':
+  '@oakoss/oakum-darwin-x64@0.22.0':
     optional: true
 
-  '@oakoss/oakum-linux-arm64@0.20.0':
+  '@oakoss/oakum-linux-arm64@0.22.0':
     optional: true
 
-  '@oakoss/oakum-linux-x64@0.20.0':
+  '@oakoss/oakum-linux-x64@0.22.0':
     optional: true
 
-  '@oakoss/oakum-win32-arm64@0.20.0':
+  '@oakoss/oakum-win32-arm64@0.22.0':
     optional: true
 
-  '@oakoss/oakum-win32-x64@0.20.0':
+  '@oakoss/oakum-win32-x64@0.22.0':
     optional: true
 
-  '@oakoss/oakum@0.20.0':
+  '@oakoss/oakum@0.22.0':
     optionalDependencies:
-      '@oakoss/oakum-darwin-arm64': 0.20.0
-      '@oakoss/oakum-darwin-x64': 0.20.0
-      '@oakoss/oakum-linux-arm64': 0.20.0
-      '@oakoss/oakum-linux-x64': 0.20.0
-      '@oakoss/oakum-win32-arm64': 0.20.0
-      '@oakoss/oakum-win32-x64': 0.20.0
+      '@oakoss/oakum-darwin-arm64': 0.22.0
+      '@oakoss/oakum-darwin-x64': 0.22.0
+      '@oakoss/oakum-linux-arm64': 0.22.0
+      '@oakoss/oakum-linux-x64': 0.22.0
+      '@oakoss/oakum-win32-arm64': 0.22.0
+      '@oakoss/oakum-win32-x64': 0.22.0
 
   '@oxc-project/types@0.161.0': {}
 
