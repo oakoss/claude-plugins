@@ -63,7 +63,7 @@ git push -u origin <branch>
 
 On the stack path, push as **Stack path** says instead.
 
-On the update path, when `git rev-parse HEAD` prints the pull request's head, read again now with `gh pr view <number> --json headRefOid --jq .headRefOid`, there is nothing to push: skip the push and go on, so the body is still rewritten from the branch. Any other HEAD, a branch behind its pull request included, pushes, and a refusal still ends the ship.
+On the update path, when `git rev-parse HEAD` prints the pull request's head, read again now with `gh pr view <number> --json headRefOid --jq .headRefOid`, there is nothing to push: skip the push and go on, so the body is still revised for the branch. Any other HEAD, a branch behind its pull request included, pushes, and a refusal still ends the ship.
 
 A refused push ends the ship here, before any item is closed.
 
@@ -106,7 +106,7 @@ find .github . docs -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null || t
 gh pr list --state merged --limit 20 --json title
 ```
 
-- **Repository template first:** read every file or directory the `find` lists; it sets the headings. Fill its headings by the reference's rules and remove its comment prompts. From a directory of templates, use the one named for the change (`bug.md`, `feature.md`), and ask when none clearly fits.
+- **Repository template first:** read every file or directory the `find` lists; it sets the headings. Fill its headings and handle its comments by the reference's rules. From a directory of templates, use the one named for the change (`bug.md`, `feature.md`), and ask when none clearly fits.
 - **Title convention:** match the form of the merged titles.
 - **Title check:** when the repository lints commit messages (a `commitlint` config), run its linter on the title before using it; the title becomes the squash commit's subject.
 - **Known issues:** when the `mcp__review-cycle__ledger` tool exists, read it for the branch's changed files (`git diff --name-only origin/<default>...HEAD`) and list the entries dated on or after the branch's first commit. Add what this conversation deferred that the ledger lacks. On the stack path, read it per layer, over that layer's range.
@@ -123,7 +123,7 @@ gh pr create --base <default> --head <branch> --title '<title>' --body-file <fil
 
 Quote the title as **Single quotes** in the Stack path says. Add `--draft` only when the user asked for a draft. When the user asked for auto-merge, arm it after creating, with the repository's merge method.
 
-**Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. Change the title only when the branch's scope outgrew it.
+**Update path:** revise the body by the reference's **Revising a body**, so it covers the whole branch rather than gaining an appended note: the new changes join Changes, step 3's runs replace their own results in Verification, and Known issues is current. Change the title only when the branch's scope outgrew it.
 
 ```bash
 gh pr edit <number> --body-file <file>
@@ -143,7 +143,7 @@ The note is plain text. `claude -r` resumes the session until Claude Code's clea
 
 ## 7. Report
 
-The pull request URL, the items step 5 updated and how, and anything the checks or review left for the user. Merging is theirs to ask for.
+The pull request URL, the items step 5 updated and how, what **Revising a body** says to tell the user, and anything the checks or review left for the user. Merging is theirs to ask for.
 
 When pr-watch's `mcp__pr-watch__watches` tool exists, call it. When its answer says of every pull request the report names that pr-watch wakes you to ask about its merge, and none is a draft or a stack layer, ask nothing now: pr-watch wakes you once each is ready to merge with nothing still running or failed, and a yes given now could merge it before a reviewer the merge does not wait on has finished. End the report by saying you will ask about merging once it is clean.
 
@@ -178,13 +178,13 @@ gh stack submit --auto
 - **Its output:** `submit` exits 0 after a warning, so read every line: any line starting `⚠` or `✗`, or a non-zero exit, ends the ship there; say which layers it pushed, since those stay pushed, and which pull requests are open but not in the stack. When two or more layers have a pull request, the stack is linked only when a line starting `✓` says the stack was created, updated or linked, or is up to date (`✓ Stack updated on GitHub with 4 PRs`, `✓ Stack with 4 PRs is up to date`), not `✓ Pushed and synced` alone; without one, report the pull requests as open but not in the stack, and quote what `submit` printed instead. A stack of one layer has nothing to link and prints no such line. It prints `Created PR #<n> (<url>) for <branch>` only for a layer ship did not open: a pull request the user did not agree to, a draft titled from its commit or its branch name. Tell them, and ask whether to keep it: on a no, offer to close it; on a yes, write its title and body by **Tracker items and pull requests**.
 - **A gate refusal:** `gh stack push` and `submit` force every layer they push with a lease, and a stop-before setting can still ask, as for a pull request of a layer the question did not name. When the gate refuses any of these commands, ask the user as the refusal says, and grant it with act_on from their answer; run `submit` only once every new layer has its pull request.
 
-**Tracker items and pull requests.** The layers to write are the new ones, each before its `gh pr create`, and on the update path the current layer too. For each, over that layer's range alone:
+**Tracker items and pull requests.** The layers to write are the new ones, each before its `gh pr create`, and on the update path the current layer too. Name in the report every other layer whose commits the push changed: its Verification is from before the push. For each layer you write, over that layer's range alone:
 
 - Run step 5's listing (`git log --format=%B <range>`), so each layer's pull request updates only what that layer finishes. Run its update, and step 6's session note with that layer's number, only once that layer's pull request is open.
 - Read Known issues from the ledger for that range's changed files (`git diff --name-only <layer below>...<layer>`).
 - Write its title and body by the reference. Verification names the top layer as where the checks ran.
 
-A layer that already has a pull request is rewritten:
+A layer that already has a pull request is revised by the reference's **Revising a body**:
 
 ```bash
 gh pr edit <number> --title '<title>' --body-file <file>
