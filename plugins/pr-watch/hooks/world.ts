@@ -1,4 +1,4 @@
-import { expect, test as kitTest, type TestRest } from 'claude-code/testing';
+import { expect, mock, test as kitTest, type TestRest } from 'claude-code/testing';
 
 // A CI runner ran these tests about four times slower than a laptop, so a test
 // that steps the clock many times outlasts the kit's 5 s there; each gets 15 s.
@@ -9,6 +9,30 @@ export const test = (name: string, ...rest: TestRest): void => {
 };
 
 export const T0 = Date.parse('2026-10-03T22:01:10Z');
+// Only for poll-driven waits. Wall time jumps while the mock scheduler runs one tick.
+export function pollClock(on: any, firstPoll = 1000) {
+  let now = T0;
+  const clock = mock.clock((event: any, hook: any) =>
+    event === 'clock.now' ? on('clock.now', () => ({ value: now })) : on(event, hook),
+  );
+  const tickAfter = async (ms: number) => {
+    now += ms;
+    await clock.advance(1000);
+  };
+  // Sample each possible five-second burst poll and the requested endpoint.
+  const advance = async (ms: number, step: 1000 | 5000 = 5000) => {
+    const first = T0 + (firstPoll % step);
+    let remaining = ms;
+    while (remaining > 0) {
+      const next = now < first ? first - now : step - ((now - first) % step);
+      const delta = Math.min(next, remaining);
+      await tickAfter(delta);
+      remaining -= delta;
+    }
+  };
+  return { now: () => now, tickAfter, advance };
+}
+
 export const URL = 'https://github.com/o/r/pull/128';
 export const ID = 'github.com/o/r#128';
 

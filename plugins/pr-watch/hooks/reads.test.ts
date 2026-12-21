@@ -7,6 +7,7 @@ import {
   lineIn,
   mergedJson,
   OPEN_VIEW,
+  pollClock,
   prJson,
   PUSH_OUT,
   pushJson,
@@ -26,7 +27,7 @@ import {
 // A merged pull request into develop whose stacks lookup fails with `stackError`
 // is asked once in half an hour and keeps its base.
 async function askedOnceFor($: any, on: any, stackError: string): Promise<void> {
-  const clock = mock.clock(on, { now: T0 });
+  const clock = pollClock(on);
   const merged = JSON.parse(mergedJson('IN_PROGRESS', null));
   merged.data.repository.pullRequest.baseRefName = 'develop';
   const seen = world(on, { pr: JSON.stringify(merged), stackFails: 99, stackError });
@@ -408,7 +409,7 @@ describe('a merged pull request', () => {
   });
 
   test('a failed run on the base branch stays past a message until a re-run passes', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: mergedJson('COMPLETED', 'FAILURE') };
     const seen = world(on, gh);
     await start($);
@@ -461,7 +462,7 @@ describe('a merged pull request', () => {
   });
 
   test('a failed merge run settles once a later run of it on the trunk passed', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const pr = JSON.stringify(onMerge(mergedJson('COMPLETED', 'FAILURE')));
     const later = (conclusion: string) =>
       trunkJson([
@@ -547,7 +548,7 @@ describe('a merged pull request', () => {
   });
 
   test('a failed merge whose trunk cannot be read keeps its failure, and is not given up', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const pr = JSON.stringify(onMerge(mergedJson('COMPLETED', 'FAILURE')));
     const trunk = JSON.stringify({ errors: [{ message: 'Something went wrong' }] });
     const seen = world(on, { pr, trunk });
@@ -556,8 +557,7 @@ describe('a merged pull request', () => {
     await clock.advance(1000);
     const ui = await band($);
     expect(await lineIn(ui)).toBe('#128 merged into main · ✗ Release: Publish failed');
-    // A tick runs every simulated second, so each minute advanced costs time;
-    // ten minutes reads the trunk past the 8 failures that end a watch.
+    // Keep reading the trunk past the eight failures that would end a watch.
     await clock.advance(10 * MINUTE);
     expect(seen.runs.filter(isTrunkRead).length).toBeGreaterThan(8);
     expect(await lineIn(ui)).toBe('#128 merged into main · ✗ Release: Publish failed');
@@ -707,7 +707,7 @@ const MINUTE = 60_000;
 
 describe('GitHub out of reach', () => {
   test('one failed read is quiet, the next says so dim, and none gives up', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
     const seen = world(on, gh);
     await start($);
@@ -736,7 +736,7 @@ describe('GitHub out of reach', () => {
   });
 
   test('a gh that never answers is retried as out of reach, never given up on', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
     const seen = world(on, gh);
     await start($);
@@ -889,7 +889,7 @@ describe('GitHub out of reach', () => {
   });
 
   test('a later outage starts afresh once an earlier one’s lines have left', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson(), push: pushJson('IN_PROGRESS'), offline: true };
     const seen = world(on, gh, PUSH_OUT);
     await start($);
@@ -962,7 +962,7 @@ describe('GitHub out of reach', () => {
   });
 
   test('a push GitHub refused stays past 90 s, then gives up after 8 reads and says so', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson(), pushError: 'gh: Bad credentials (HTTP 401)' };
     const seen = world(on, gh, PUSH_OUT);
     await start($);
@@ -985,7 +985,7 @@ describe('GitHub out of reach', () => {
   });
 
   test('a refused push stays though a later read fails another way, and still gives up', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const gh: Gh = { pr: prJson(), pushError: 'gh: Bad credentials (HTTP 401)' };
     const seen = world(on, gh, PUSH_OUT);
     await start($);
@@ -1050,7 +1050,7 @@ const GIVE_UP = 8;
 
 describe('reads that fail', () => {
   test('a spent quota pauses every watch on the host until it resets', async ($, on) => {
-    const clock = mock.clock(on, { now: T0 });
+    const clock = pollClock(on);
     const reset = '2026-10-03T22:30:00Z';
     const gh: Gh = {
       pr: withQuota(prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]), 0, reset),
@@ -1073,22 +1073,15 @@ describe('reads that fail', () => {
     await clock.advance(Date.parse(reset) - T0 - 2 * MINUTE);
     expect(reads(seen.runs)).toBe(before);
     gh.limited = false;
-    await clock.advance(2 * MINUTE);
+    await clock.tickAfter(Date.parse(reset) - clock.now() - 1000);
+    expect(reads(seen.runs)).toBe(before);
+    await clock.tickAfter(1000);
     expect(reads(seen.runs)).toBeGreaterThan(before);
     expect(await lineIn(ui)).not.toMatch('rate limited');
   });
 
   test('another limit waits a minute, longer each time, and never ends the watch', async ($, on) => {
-    // Run the real poller at each pause boundary without replaying thousands of idle ticks.
-    // Pauses are timed by clock.now, which follows `now`; the mock's own time does not.
-    let now = T0;
-    const clock = mock.clock((event: any, hook: any) =>
-      event === 'clock.now' ? on('clock.now', () => ({ value: now })) : on(event, hook),
-    );
-    const tickAfter = async (ms: number) => {
-      now += ms;
-      await clock.advance(1000);
-    };
+    const { tickAfter, now } = pollClock(on);
     const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
     const seen = world(on, gh);
     await start($);
@@ -1104,7 +1097,7 @@ describe('reads that fail', () => {
       await tickAfter(1000);
       expect(reads(seen.runs)).toBe(3 + i);
     }
-    const lastRead = now;
+    const lastRead = now();
     await tickAfter(MINUTE + 1000);
     expect(reads(seen.runs) - 1).toBe(GIVE_UP + 1);
     expect(await lineIn(await band($))).toMatch(
