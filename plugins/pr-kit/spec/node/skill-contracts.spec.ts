@@ -278,6 +278,25 @@ describe('get-pr-comments: nothing open is dropped', () => {
   const threads = fences.find((f) => f.includes('reviewThreads'));
   const followUp = fences.find((f) => f.includes('PullRequestReviewThread'));
 
+  test('Claude hands requested fixes to the policy and replies through review-cycle', () => {
+    expectAnchors(text, 'get-pr-comments hand-off', [
+      ['fix-vs-defer policy', 'requested fixes'],
+      ['`mcp__review-cycle__reply`', 'guarded thread replies'],
+      ['once the fix is pushed', 'reply timing'],
+      ["a thread a person opened needs the user's request", 'human consent'],
+    ]);
+    expect(text).not.toContain('Stop after the summary');
+  });
+
+  test('Pullfrog checks cannot supply a review approval', () => {
+    expectAnchors(text, 'Pullfrog approval', [
+      ['run status and approval verdict as separate checks', 'check types'],
+      ['Neither check proves PR approval', 'checks do not approve'],
+      ['only from a submitted `APPROVED` review by `pullfrog[bot]`', 'review identity and state'],
+      ['exclude dismissed approvals', 'withdrawn reviews'],
+    ]);
+  });
+
   test('the thread query pages the thread list', () => {
     // gh's --paginate needs an $endCursor variable fed back into `after`.
     expect(threads).toBeDefined();

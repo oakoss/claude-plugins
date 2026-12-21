@@ -61,6 +61,10 @@ describe.each(plugins)('the %s plugin', (name) => {
   });
 });
 
+test('the Claude PR Kit tree does not advertise its write workflows to Codex', () => {
+  expect(existsSync(path.join(ROOT, 'plugins/pr-kit/.codex-plugin/plugin.json'))).toBe(false);
+});
+
 const byName = (a: string[], b: string[]) => (a[0] ?? '').localeCompare(b[0] ?? '');
 
 test('the marketplace lists every plugin from its own directory, described as it describes itself', () => {
