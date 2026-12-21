@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { codexPreflight } from '../../codex-preflight';
+import * as codex from '../../codex-review';
 import {
   headOf,
   repoAt,
@@ -280,6 +282,156 @@ async function assignedFixture(tool: 'git' | 'gh' | 'mcp' = 'git') {
   };
   return { ...fixture, job, review, check, assigned: () => publicationGate(host, job) };
 }
+
+async function local(tool: 'git' | 'gh' = 'git') {
+  const { host, job, context, events, review } = await assignedFixture(tool);
+  const reviewer = vi.spyOn(codex, 'codexReviewer').mockImplementation((_root, _signal, thread) => {
+    thread?.('independent');
+    return job.reviewer('codex/code-reviewer')!;
+  });
+  job.settings = async () => ({ user: 'push', project: null, local: null });
+  const client = codexPreflight(host, job);
+  const request = {
+    method: 'item/commandExecution/requestApproval',
+    id: 7,
+    params: {
+      threadId: context.session,
+      turnId: context.turn,
+      itemId: context.call,
+      cwd: repo,
+      kind: 'command',
+      command:
+        tool === 'git'
+          ? `/bin/zsh -lc 'git push --dry-run origin ${context.request.head}:refs/heads/topic'`
+          : 'gh pr create --dry-run --repo github.com/acme/project --head topic --base main --draft',
+      availableDecisions: ['accept', 'cancel'],
+    },
+  };
+  const present = vi.fn(async () => ({ decision: 'accept' }));
+  return { client, request, present, job, reviewer, context, events, review };
+}
+
+describe('on-demand Codex preflight', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test.each(['git', 'gh'] as const)(
+    'a one-time native %s decision previews only and cancels the command',
+    async (tool) => {
+      const { client, request, present, reviewer, events } = await local(tool);
+      expect(await client.preview()).toBe('approval-required');
+      expect(await client.onApproval(request, present)).toEqual({
+        decision: 'cancel',
+        status: 'preview',
+      });
+      expect(present).toHaveBeenCalledWith(
+        request,
+        expect.objectContaining({ target: 'refs/heads/topic' }),
+        expect.objectContaining({ tool, branch: 'topic' }),
+      );
+      expect(await client.onApproval(request, present)).toEqual({
+        decision: 'cancel',
+        status: 'unapproved',
+      });
+      expect(present).toHaveBeenCalledTimes(1);
+      expect(reviewer).toHaveBeenCalledTimes(1);
+      expect(await client.receipts()).toMatchObject([
+        { checks: [{ command: 'git diff --check', source: 'observed', status: 'passed' }] },
+      ]);
+      expect(events).toEqual([]);
+    },
+  );
+
+  test('rejects unrelated native commands, forged approvals and scope drift before spending a review', async () => {
+    const { client, request, present, reviewer } = await local();
+    let id = 0;
+    for (const change of [
+      { threadId: 'other' },
+      { turnId: 'prior' },
+      { itemId: 'queued' },
+      { cwd: '/' },
+      { kind: 'network' },
+      { availableDecisions: ['cancel'] },
+      { command: 'git push origin topic' },
+    ]) {
+      const reply = await client.onApproval(
+        { ...request, id: ++id, params: { ...request.params, ...change } },
+        present,
+      );
+      expect(reply).toEqual({ decision: 'cancel', status: 'unapproved' });
+    }
+    expect(
+      await client.onApproval({ ...request, id: ++id, method: 'thread/queue/add' }, present),
+    ).toMatchObject({ status: 'unapproved' });
+    expect(present).not.toHaveBeenCalled();
+    expect(reviewer).not.toHaveBeenCalled();
+  });
+
+  test('decline, session-wide approval, cancellation and changed code grant no preview', async () => {
+    const { client, request, present, events } = await local();
+    for (const decision of ['cancel', 'acceptForSession']) {
+      present.mockResolvedValueOnce({ decision });
+      expect(await client.onApproval({ ...request, id: decision }, present)).toMatchObject({
+        status: 'unapproved',
+      });
+    }
+    present.mockImplementationOnce(async () => {
+      write('extra', 'changed');
+      return { decision: 'accept' };
+    });
+    expect(await client.onApproval(request, present)).toEqual({
+      decision: 'cancel',
+      status: 'stale',
+    });
+    client.cancel();
+    expect(await client.preview()).toBe('unapproved');
+    expect(events).toEqual([]);
+  }, 15_000);
+
+  test('cancellation settles an unanswered native prompt and ignores a late click', async () => {
+    const { client, request, events } = await local();
+    const opened = Promise.withResolvers<void>();
+    const choice = Promise.withResolvers<{ decision: string }>();
+    const result = client.onApproval(request, () => {
+      opened.resolve();
+      return choice.promise;
+    });
+    await opened.promise;
+    expect(await client.preview()).toBe('busy');
+    client.cancel();
+    expect(await result).toEqual({ decision: 'cancel', status: 'unapproved' });
+    choice.resolve({ decision: 'accept' });
+    expect(await client.preview()).toBe('unapproved');
+    expect(events).toEqual([]);
+  });
+
+  test.each(['same', 'missing'])('no fallback for a %s reviewer identity', async (identity) => {
+    const { client, context, reviewer, job, present, request } = await local();
+    reviewer.mockImplementation((_root, _signal, thread) => {
+      if (identity === 'same') thread?.(context.session);
+      return job.reviewer('codex/code-reviewer')!;
+    });
+    expect(await client.onApproval(request, present)).toMatchObject({ status: 'incomplete' });
+    expect(present).not.toHaveBeenCalled();
+    expect(reviewer).toHaveBeenCalledTimes(1);
+  });
+
+  test('a critical finding prevents a prompt even with a prior clean receipt', async () => {
+    const { client, review, request, present } = await local();
+    review.mockReturnValueOnce([{ ...finding, severity: 'critical' }]);
+    expect(await client.onApproval(request, present)).toEqual({
+      decision: 'cancel',
+      status: 'blocking',
+    });
+    expect(present).not.toHaveBeenCalled();
+  });
+
+  test('automatic assigned work has no access to the supplied host writer', async () => {
+    const { client, job, events } = await local();
+    job.settings = async () => ({ user: 'merge', project: null, local: null });
+    expect(await client.preview()).toBe('preview');
+    expect(events).toEqual([]);
+  });
+});
 
 describe('Codex publication service', () => {
   test('an assigned push and PR share one independent review without a prompt', async () => {

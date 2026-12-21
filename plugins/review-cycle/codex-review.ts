@@ -106,11 +106,17 @@ function runCodex(cwd: string, input: string, signal?: AbortSignal) {
   });
 }
 
-function findings(stdout: string) {
+function findings(stdout: string, onThread?: (id: string) => void) {
   let answer;
   let completed = false;
+  let thread: string | undefined;
   for (const line of stdout.trim().split('\n')) {
     const event = JSON.parse(line);
+    if (event.type === 'thread.started') {
+      if (thread || typeof event.thread_id !== 'string' || !event.thread_id.trim())
+        throw new Error('Invalid reviewer thread');
+      thread = event.thread_id;
+    }
     if (event.type === 'turn.failed' || event.type === 'error')
       throw new Error('Codex turn failed');
     if (event.type === 'item.started' || event.type === 'item.completed') {
@@ -121,10 +127,18 @@ function findings(stdout: string) {
     if (event.type === 'turn.completed') completed = true;
   }
   if (!completed || typeof answer !== 'string') throw new Error('Incomplete Codex review');
+  if (onThread) {
+    if (!thread) throw new Error('Missing reviewer thread');
+    onThread(thread);
+  }
   return JSON.parse(answer).findings;
 }
 
-export function codexReviewer(repo: string, signal?: AbortSignal): Runner {
+export function codexReviewer(
+  repo: string,
+  signal?: AbortSignal,
+  onThread?: (id: string) => void,
+): Runner {
   return {
     provider: 'codex',
     model: 'default',
@@ -152,7 +166,7 @@ export function codexReviewer(repo: string, signal?: AbortSignal): Runner {
             version: task.version,
             passId: task.passId,
             legId: task.legId,
-            findings: findings(output),
+            findings: findings(output, onThread),
             checks: [],
           },
         };

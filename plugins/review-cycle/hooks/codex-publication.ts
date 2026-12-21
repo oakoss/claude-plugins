@@ -31,11 +31,14 @@ type Channel = {
 
 // Only the trusted coordinator supplies these bindings. An RPC caller never supplies
 // a command, review, channel, destination resolver or write implementation.
-export type PublicationHost = {
+export type ReviewHost = {
   root: string;
   git: Git;
   current: () => Promise<Context>;
   approval: Channel;
+};
+
+export type PublicationHost = ReviewHost & {
   inspect: (write: Publication, key: string) => Promise<'absent' | 'applied' | 'unknown'>;
   // Atomically check the expected refs and reserve the operation key before writing.
   commitIfUnchanged: (write: Publication, key: string) => Promise<void>;
@@ -46,11 +49,11 @@ export type Assignment = Omit<Destination, 'previous'> & {
   session: string;
   passId: string;
   settings: () => Promise<Record<'user' | 'project' | 'local', StopBefore | null>>;
-  reviewer: (id: string) => (Runner & { session: string }) | undefined;
+  reviewer: (id: string) => (Runner & { session: string | (() => string | undefined) }) | undefined;
   check: (request: ReviewRequest, command: string) => Promise<number>;
 };
 
-async function permits(job: Assignment, c: Context, write: Publication) {
+async function permission(job: Assignment, c: Context, write: Publication) {
   if (
     job.session !== c.session ||
     job.passId !== c.request.passId ||
@@ -59,16 +62,17 @@ async function permits(job: Assignment, c: Context, write: Publication) {
     job.branch !== write.branch ||
     job.baseBranch !== write.baseBranch
   )
-    return false;
+    return 'refuse';
   const { user, project, local } = await job.settings();
   if (
     ![user, project, local].every(
       (value) => value === null || (typeof value === 'string' && stopBeforeOf(value) === value),
     )
   )
-    return false;
+    return 'refuse';
   const ladder = effective(user, project, local);
-  return asks(ladder, 'merge') && !asks(ladder, write.tool === 'git' ? 'push' : 'pr');
+  if (!asks(ladder, 'merge')) return 'refuse';
+  return asks(ladder, write.tool === 'git' ? 'push' : 'pr') ? 'ask' : 'automatic';
 }
 
 async function independentReview(job: Assignment, request: ReviewRequest) {
@@ -90,12 +94,17 @@ async function independentReview(job: Assignment, request: ReviewRequest) {
   for (const leg of request.legs) {
     const id = legId(leg);
     const runner = job.reviewer(id);
-    if (!runner?.session.trim() || runner.session === job.session) continue;
+    if (!runner) continue;
+    const session = runner.session;
+    if (typeof session !== 'function' && (!session?.trim() || session === job.session)) continue;
     await pass.run(id, {
       ...runner,
       async run(task) {
         const result = await runner.run(task);
         if (result.outcome !== 'completed') return result;
+        const thread = typeof session === 'function' ? session() : session;
+        if (!thread?.trim() || thread === job.session)
+          throw new Error('Unverified reviewer session');
         observed ??= checks();
         return { ...result, observations: [...(result.observations ?? []), ...(await observed)] };
       },
@@ -156,7 +165,7 @@ async function scopeOf(c: Context, write: Publication) {
 }
 
 async function refresh(
-  host: PublicationHost,
+  host: ReviewHost,
   write: Publication,
   request: ReviewRequest,
   assigned: boolean,
@@ -224,7 +233,7 @@ function incompletePlan(request: ReviewRequest) {
   );
 }
 
-async function coverage(host: PublicationHost, c: Context, write: Publication, assigned: boolean) {
+async function coverage(host: ReviewHost, c: Context, write: Publication, assigned: boolean) {
   const { request, receipts } = c;
   if (
     receipts.some(
@@ -256,11 +265,19 @@ async function coverage(host: PublicationHost, c: Context, write: Publication, a
   return 'complete';
 }
 
-function hasWorkspace(host: PublicationHost) {
+function hasWorkspace(host: ReviewHost) {
   return typeof host.root === 'string' && host.root.trim() !== '' && typeof host.git === 'function';
 }
 
 export function publicationGate(host?: PublicationHost, assignment?: Assignment) {
+  return gateFor(host, assignment, host);
+}
+
+export function previewGate(host: ReviewHost, assignment: Assignment) {
+  return gateFor(host, assignment);
+}
+
+function gateFor(host?: ReviewHost, assignment?: Assignment, writer?: PublicationHost) {
   const job = assignment && Object.freeze({ ...assignment, settings: () => assignment.settings() });
   let reviewed: ReturnType<typeof independentReview> | undefined;
   const attempted = new Set<string>();
@@ -288,8 +305,9 @@ export function publicationGate(host?: PublicationHost, assignment?: Assignment)
       if (
         at !== generation ||
         !hasWorkspace(host) ||
-        typeof host.inspect !== 'function' ||
-        typeof host.commitIfUnchanged !== 'function' ||
+        (writer &&
+          (typeof writer.inspect !== 'function' ||
+            typeof writer.commitIfUnchanged !== 'function')) ||
         typeof host.approval?.cancel !== 'function' ||
         typeof host.approval?.consume !== 'function'
       )
@@ -328,12 +346,10 @@ export function publicationGate(host?: PublicationHost, assignment?: Assignment)
       const evidence = JSON.stringify(c);
       const write = publication(c);
       const scope = await scopeOf(c, write);
-      if (
-        assigned
-          ? revoked || !job || !(await permits(job, c, write))
-          : JSON.stringify(scope) !== binding
-      )
-        return 'unapproved';
+      if (!assigned && JSON.stringify(scope) !== binding) return 'unapproved';
+      const policy = job && (assigned || !writer) ? await permission(job, c, write) : 'refuse';
+      if ((assigned || !writer) && (revoked || policy === 'refuse')) return 'unapproved';
+      if (writer && assigned && policy !== 'automatic') return 'unapproved';
       // A retry over a different transport must reconcile the same logical write.
       const key = await sha256(
         JSON.stringify([
@@ -344,9 +360,11 @@ export function publicationGate(host?: PublicationHost, assignment?: Assignment)
           write.tool === 'git' ? 'push' : 'open',
         ]),
       );
-      const prior = await host.inspect(write, key);
-      if (prior === 'applied') return 'already-applied';
-      if (prior !== 'absent') return 'unknown';
+      if (writer) {
+        const prior = await writer.inspect(write, key);
+        if (prior === 'applied') return 'already-applied';
+        if (prior !== 'absent') return 'unknown';
+      }
       if (assigned && attempted.has(key)) return 'unapproved';
       if (at !== generation || JSON.stringify(c) !== evidence) return 'stale';
       if (!hasWorkspace(host)) return 'unavailable';
@@ -373,16 +391,18 @@ export function publicationGate(host?: PublicationHost, assignment?: Assignment)
         job !== undefined,
       );
       if (result !== 'complete') return result;
-      if (assigned && (!job || !(await permits(job, c, write)))) return 'unapproved';
+      if (job && (assigned || !writer) && (await permission(job, c, write)) !== policy)
+        return 'unapproved';
       if (JSON.stringify(c) !== evidence || JSON.stringify(await host.current()) !== evidence)
         return 'stale';
       if (at !== generation || (!assigned && !Object.is(host.approval.consume(scope, proof), true)))
         return 'unapproved';
+      if (!writer) return assigned && policy === 'ask' ? 'approval-required' : 'preview';
       attempted.add(key);
       started = true;
-      await host.commitIfUnchanged(write, key);
+      await writer.commitIfUnchanged(write, key);
       if (at !== generation) return 'unknown';
-      const observed = await host.inspect(write, key);
+      const observed = await writer.inspect(write, key);
       return observed === 'applied' && at === generation ? 'published' : 'unknown';
     } catch {
       return started ? 'unknown' : 'unavailable';

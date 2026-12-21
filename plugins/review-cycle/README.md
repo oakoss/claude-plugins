@@ -179,6 +179,29 @@ Claude and Codex review runners. Both runners return empty check observations,
 so their reports alone leave publication coverage incomplete. Only local test
 fixtures exercise a successful write.
 
+### On-demand Codex preflight
+
+An App Server client can load `codex-preflight.ts` and create one
+`codexPreflight(host, work, signal)` per assigned pass. Supply the checkout,
+Git executor and live context through the host. Bind the work to the assigned
+session, pass and destination, with a callback that reads the current settings.
+The adapter accepts no writer. It does not install hooks or change desktop settings.
+
+Call `preview()` to run a separate report-only Codex thread and inspect
+`receipts()` for findings. The supported check is `git diff --check` against
+the pinned base and head. An unsupported required reviewer or check leaves the
+pass incomplete. A clean result is either `preview` or `approval-required`.
+Neither authorizes a later write.
+
+For a native Git push or PR creation dry run, pass the original
+`item/commandExecution/requestApproval` request and the client's human
+approval renderer to `onApproval`. Display the reviewed identity and full
+proposed action alongside the request. Only a one-time acceptance can complete
+a prompted preview. Return `{ decision: "cancel" }` to Codex even on success.
+Keep the preview status local. Call `cancel()` on interruption or session end.
+Without a trusted renderer, leave the request unapproved. The bundled App Server
+protocol has been exercised locally. Desktop approval UI routing remains unverified.
+
 ### Assigned work
 
 With both gates enabled, Claude Code's `stopBefore: merge` lets a reviewed
