@@ -12,6 +12,8 @@ export const restricted = Object.freeze([
 ]);
 
 const day = 86_400_000;
+const verifiedVersion = '2.1.353';
+export class UnverifiedVersion extends Error {}
 const helper = fileURLToPath(new URL('claude-usage.py', import.meta.url));
 type Options = {
   cwd: string;
@@ -61,19 +63,27 @@ function identity(binary: string, options: Options) {
 function dialog(binary: string, options: Options, email: string, usage: boolean) {
   const probe = spawnSync(
     '/usr/bin/python3',
-    ['-I', helper, usage ? 'usage' : 'status', binary, ...restricted],
+    ['-I', helper, usage ? 'usage' : 'status', verifiedVersion, binary, ...restricted],
     {
       ...options,
       env: { ...options.env, TERM: 'xterm-256color' },
       timeout: 18_000,
     },
   );
-  if (probe.error || probe.status !== 0 || typeof probe.stdout !== 'string') return false;
+  if (probe.error || typeof probe.stdout !== 'string') return false;
   const lines = new Set(probe.stdout.split('\n').map((line) => line.trim()));
+  for (const line of lines) {
+    const version = /^Version: (\d+\.\d+\.\d+)$/.exec(line)?.[1];
+    if (version && version !== verifiedVersion)
+      throw new UnverifiedVersion(
+        `Claude Code ${version} detected. Subscription controls verified only for ${verifiedVersion}.`,
+      );
+  }
+  if (probe.status !== 0) return false;
   if (/failed|unavailable|could not|error|managed settings/i.test(probe.stdout)) return false;
   // Only accept the CLI and settings sources whose fallback controls we verified.
   if (
-    !lines.has('Version: 2.1.353') ||
+    !lines.has(`Version: ${verifiedVersion}`) ||
     !lines.has(`Email: ${email}`) ||
     !lines.has('Model: sonnet (claude-sonnet-5-5)') ||
     !lines.has('Setting sources: Command line arguments')

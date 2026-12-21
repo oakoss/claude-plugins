@@ -59,7 +59,7 @@ const success = {
   structured_output: { findings: [finding] },
 };
 
-function terminalProbe(initial: string, update: string, redraw: string) {
+function terminalProbe(initial: string, update: string, redraw: string, version = '2.1.353') {
   const helper = fileURLToPath(new URL('../../scripts/claude-usage.py', import.meta.url));
   const fake = `
 import os, tty, time
@@ -67,7 +67,7 @@ tty.setraw(0)
 def expect(data):
     for byte in data:
         assert os.read(0, 1) == bytes([byte])
-print("Claude Code v2.1.353 Safe mode: ❯", flush=True)
+print("Claude Code v${version} Safe mode: ❯", flush=True)
 expect(b"/status\\r")
 print("Setting sources: Command line arguments\\nesc to close", flush=True)
 expect(b"\\x1b")
@@ -82,7 +82,7 @@ time.sleep(3)
 `;
   return execFileSync(
     '/usr/bin/python3',
-    ['-I', helper, 'usage', '/usr/bin/python3', '-I', '-c', fake],
+    ['-I', helper, 'usage', '2.1.353', '/usr/bin/python3', '-I', '-c', fake],
     { encoding: 'utf8', timeout: 5000 },
   );
 }
@@ -178,6 +178,24 @@ test.each([
   expect(await review()).toMatchObject({ outcome: 'skipped' });
   expect(cli).toHaveBeenCalledTimes(2);
   expect(cli.mock.calls[1]?.[1]).toContain('usage');
+});
+
+test('a different startup version stops before dialog commands and reports only the version', () => {
+  expect(() => terminalProbe(loading, loaded, loaded, '2.1.354')).toThrow(
+    expect.objectContaining({ status: 1, stdout: 'Version: 2.1.354\n' }),
+  );
+});
+
+test.each([
+  { status: 1, stdout: 'Version: 2.1.354\n' },
+  { status: 0, stdout: usage.replace('2.1.353', '2.1.354') },
+])('identifies both CLI versions without dispatching a review', async (screen) => {
+  cli.mockReturnValueOnce(output(login)).mockReturnValueOnce(screen);
+  expect(await review()).toMatchObject({
+    outcome: 'skipped',
+    reason: 'Claude Code 2.1.354 detected. Subscription controls verified only for 2.1.353.',
+  });
+  expect(cli).toHaveBeenCalledTimes(2);
 });
 
 test('first review verifies once, hits do not extend the day, and a new session starts cold', async () => {

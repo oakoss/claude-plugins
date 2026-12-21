@@ -29,7 +29,7 @@ def read_until(marker):
     raise SystemExit(1)
 
 
-mode, binary, *args = sys.argv[1:]
+mode, verified_version, binary, *args = sys.argv[1:]
 deadline = time.monotonic() + 15
 pid, terminal = pty.fork()
 if pid == 0:
@@ -38,7 +38,11 @@ if pid == 0:
 
 try:
     start = read_until("❯")
-    if "Safe mode:" not in start or "Claude Code v2.1.353" not in start:
+    version = re.search(r"Claude Code v(\d+\.\d+\.\d+)(?=\s|$)", start)
+    if version and version[1] != verified_version:
+        print("Version:", version[1])
+        raise SystemExit(1)
+    if "Safe mode:" not in start or not version:
         raise SystemExit(1)
     os.write(terminal, b"/status\r")
     status = read_until("esc to close")

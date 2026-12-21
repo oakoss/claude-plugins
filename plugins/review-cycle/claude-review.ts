@@ -13,7 +13,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import type { Runner, Task } from './hooks/review/receipt';
-import { restricted, subscriptionSession } from './scripts/claude-billing.ts';
+import { restricted, subscriptionSession, UnverifiedVersion } from './scripts/claude-billing.ts';
 
 const model = 'sonnet';
 const schema = {
@@ -222,6 +222,11 @@ export function claudeReviewer(repo: string): Runner {
             checks: [],
           },
         };
+      } catch (error) {
+        session.invalidate();
+        if (error instanceof UnverifiedVersion)
+          return { outcome: 'skipped', reason: error.message };
+        throw error;
       } finally {
         for (const dir of directories) chmodSync(dir, 0o700);
         rmSync(root, { recursive: true, force: true });
