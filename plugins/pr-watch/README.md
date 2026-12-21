@@ -133,3 +133,26 @@ The reader follows pages of check suites, runs within each suite and rollup
 contexts. It withholds the verdict if pages are incomplete or the PR, checked
 commit or check counts change during the read. GitHub can update checks between
 requests. Recheck before acting on the sampled result.
+
+## Bounded updates in Codex
+
+Ask `pr-watch:pr-updates` to watch a single PR URL. It runs in the foreground
+and reports the first status, then changes to the head, checked commit, draft
+state, verdict, required passing count or review decision. Interrupt it to stop.
+It uses PR Watch's polling delay with a 30-second minimum, raised to a minute
+when quota runs low. A second local monitor for the same user and PR exits with
+`already-watching`. Use one watcher across hosts, including Claude sessions.
+
+It stops after ten minutes, twelve reads or five notices, whichever comes first.
+It also stops on a closed PR, settled merge checks, cancellation, stale data,
+rate limits or read failure. A limit says nothing about the final outcome.
+This skill creates no recurring automation.
+
+A trusted App Server client can use `queueUpdates(url, threadId, rpc, signal)`
+from the packaged `pr-status/updates.mjs` in place of the foreground command.
+Use only a notification thread where publication requires independent human
+confirmation. A queue submission can start a user turn. Never count a queued
+turn as consent, even if its text asks for an action. The client must pass the
+abort signal to its transport and return the queue acknowledgement. Stopping
+prevents further submissions. A submission already sent may still arrive.
+Check the destination before retrying an uncertain delivery.

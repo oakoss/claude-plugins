@@ -74,7 +74,10 @@ const description =
 const status = join(destination, 'plugins/pr-watch/skills/pr-status');
 mkdirSync(join(status, 'hooks'), { recursive: true });
 const watch = resolve(import.meta.dirname, '../plugins/pr-watch');
-for (const file of ['SKILL.md', 'status.mjs'])
+const updates = join(status, '../pr-updates');
+mkdirSync(updates);
+copyFileSync(join(watch, 'portable/pr-updates/SKILL.md'), join(updates, 'SKILL.md'));
+for (const file of ['SKILL.md', 'status.mjs', 'updates.mjs'])
   copyFileSync(join(watch, 'portable', file), join(status, file));
 // Node needs explicit extensions for the shared modules Claude resolves by basename.
 for (const name of ['read', 'github', 'watch']) {
@@ -93,7 +96,7 @@ writeJson(join(destination, '.agents/plugins/marketplace.json'), {
     pack(
       'pr-watch',
       [],
-      'Read a GitHub pull request’s status once, including required checks and review blockers.',
+      'Read GitHub pull request status once or watch for a bounded set of updates.',
     ),
     pack(
       'comment-check',
