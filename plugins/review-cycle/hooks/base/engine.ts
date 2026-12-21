@@ -1,6 +1,15 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import { firstLine, messageOf, namedGit, repoAt, type Git, type Repo, type Run } from './git';
+import {
+  firstLine,
+  messageOf,
+  namedGit,
+  repoAt,
+  worktreeTree,
+  type Git,
+  type Repo,
+  type Run,
+} from './git';
 import { baseState } from './state';
 import type { Store } from './store';
 
@@ -49,10 +58,23 @@ export function gitOf($: $): Git {
   return namedGit((argv, opts) => run($, argv, opts));
 }
 
+// Follows `session.root()`, which EnterWorktree, `/cd` and a host's directory
+// change move; a shell `cd` and a worktree-isolated subagent's own directory do
+// not (measured on 2.1.353 for EnterWorktree, shell `cd` and subagents).
 export async function ensureRoot($: $): Promise<Repo | null> {
-  if (baseState.root === undefined) {
-    const repo = await repoAt(gitOf($), null, await $.session.cwd());
-    baseState.root = repo === 'none' ? null : repo;
+  const at = await $.session.root();
+  if (baseState.root === undefined || at !== baseState.rootAt) {
+    const repo = await repoAt(gitOf($), null, at);
+    const next = repo === 'none' ? null : repo;
+    const moving = baseState.root !== undefined && baseState.root?.top !== next?.top;
+    // Read before the new root is visible, so no caller sees it before the move is handled.
+    const tree = moving && next ? await worktreeTree(gitOf($), next.top).catch(() => null) : null;
+    const was = baseState.root;
+    baseState.root = next;
+    baseState.rootAt = at;
+    if (was !== undefined && was?.top !== next?.top) {
+      for (const moved of baseState.rootMoves) moved(tree);
+    }
   }
   return baseState.root;
 }

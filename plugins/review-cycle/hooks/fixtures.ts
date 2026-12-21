@@ -34,6 +34,11 @@ export type World = {
   // fs.stat reports the path as something other than a file.
   statKind?: string;
   toplevel?: (argv: string) => string | undefined;
+  // The session root, which EnterWorktree moves; /repo when unset. A git call
+  // with no -C, or -C ., runs there.
+  root?: string;
+  // Holds a process.run call until the promise it returns settles.
+  hold?: (argv: string) => Promise<void> | null;
   // Runs as the Bash tool itself, after the gate let the command through.
   shell?: (command: string) => void;
   // The Claude Code shell snapshot's contents; absent means no snapshot yet.
@@ -181,14 +186,15 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
   const filesOf = (ref: string) => w.trees.get(ref) ?? w.commits[ref] ?? {};
   on(
     'process.run',
-    (
+    async (
       $: unknown,
       e: {
         argv: string[];
-        init?: { env?: Record<string, string>; stdin?: string; timeoutMs?: number };
+        init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number };
       },
     ) => {
       w.calls.push({ argv: e.argv, env: e.init?.env, init: e.init });
+      await w.hold?.(e.argv.join(' '));
       if (e.argv[1] === '-c' && e.argv[2] === '-l') {
         if (w.ownAliases === 'throw') return { deny: 'timed out' };
         const r = w.ownAliases ?? { exitCode: 127, stdout: '' };
@@ -204,7 +210,14 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
       if (own) return { value: { exitCode: 0, stdout: '', stderr: '', ...own } };
       const top = w.toplevel?.(a);
       if (top !== undefined) return ok(top);
-      if (a.includes('--show-toplevel')) return ok('/repo\n/repo/.git\n');
+      if (a.includes('--show-toplevel')) {
+        const c = e.argv.indexOf('-C');
+        const dir = c === -1 ? '.' : (e.argv[c + 1] ?? '.');
+        const here = e.init?.cwd ?? w.root ?? '/repo';
+        const inRoot = w.root !== undefined && (dir === w.root || dir.startsWith(`${w.root}/`));
+        const at = dir === '.' ? here : inRoot ? w.root : '/repo';
+        return ok(`${at}\n/repo/.git\n`);
+      }
       if (a.includes('--verify -q HEAD^{commit}')) {
         return w.headMissing
           ? { value: { exitCode: 1, stdout: '', stderr: '' } }
@@ -316,7 +329,8 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
       return ok();
     },
   );
-  on('session.cwd', () => ({ value: '/repo' }));
+  on('session.cwd', () => ({ value: w.root ?? '/repo' }));
+  on('session.root', () => ({ value: w.root ?? '/repo' }));
   on('env.get', ($: unknown, e: { name?: string }) => ({
     value: ({ SHELL: '/bin/zsh', HOME: '/Users/tester', ...w.env } as Record<string, string>)[
       e.name ?? ''

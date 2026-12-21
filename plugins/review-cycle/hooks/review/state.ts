@@ -15,6 +15,8 @@ export type Leg = {
   spawnTree: string | null;
   spawnBase?: string;
   spawnBranch?: string | null;
+  // The worktree the leg was given, which it stays contained to.
+  spawnTop?: string;
   done: boolean;
   // Fires once the leg outlives its budget; cancelled when it finishes.
   timer: Timer | null;
@@ -61,6 +63,8 @@ export type ReviewState = {
   // The review reminder the user's next prompt owes the agent, measured from
   // `since`. Apart from `turn`, so a prompt replacing it cannot lose one.
   owed: { since: string } | null;
+  // The session moved into a worktree whose kept reviews are not yet taken back.
+  movedUnread: boolean;
   // Reviews that ran but could not be recorded, and why: one per leg, since a
   // leg's later report supersedes its earlier one. `old` predates the latest
   // recorded review.
@@ -104,6 +108,7 @@ export const reviewState: ReviewState = {
   // No message yet, so nothing to nudge about.
   turn: { tree: null, nudged: true, prWindow: false },
   owed: null,
+  movedUnread: false,
   dropped: [],
   capped: [],
   scratch: [],
@@ -123,6 +128,7 @@ export const reviewState: ReviewState = {
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
 type Unkept =
+  | 'movedUnread'
   | 'owed'
   | 'sweepServed'
   | 'nudge'
@@ -212,6 +218,24 @@ export function settleEndedLegs(agents: readonly { id: string; status: string }[
   for (const [id, leg] of reviewState.legs) {
     if (inFlight(leg) && !alive.has(id)) leg.done = true;
   }
+}
+
+// A cycle belongs to the worktree it ran in. A leg still running reviews a
+// tree the session has left, so it is not recorded and that worktree reviews
+// again. The turn measures from `tree`, the new worktree's, so its existing
+// changes are not the turn's; null skips this turn's reminder.
+export function leaveWorktree(tree: string | null): void {
+  for (const [id, leg] of reviewState.legs) {
+    if (!inFlight(leg)) continue;
+    leg.counts = false;
+    drop(id, `${leg.type}: the session moved to another worktree while it ran`);
+  }
+  endCycle();
+  endChurn();
+  reviewState.owed = null;
+  reviewState.turn.tree = tree;
+  reviewState.hint.stale = true;
+  reviewState.movedUnread = true;
 }
 
 // Counted or not: a review-pr leg's commands are contained too.

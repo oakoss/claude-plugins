@@ -7,6 +7,7 @@ import {
   bash,
   contextOf,
   countSpawn,
+  denied,
   endTurn,
   fakeStore,
   fakeWorld,
@@ -63,6 +64,98 @@ describe('reviews that do not count, and say so', () => {
       expect.stringContaining(`listing what changed since ${w.head} failed: fatal: injected`),
     ]);
   });
+  test('a leg running when the session moves to another worktree is dropped', async ($, on) => {
+    const w = fakeWorld(on);
+    const agentId = await legUnderWay($);
+    w.root = '/wt';
+    await finishLeg($, agentId, false);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.reviews).toBe(0);
+    expect(status.droppedReviews).toEqual([
+      expect.stringContaining('the session moved to another worktree while it ran'),
+    ]);
+  });
+  test('a leg finishing while a move is still read is not counted', async ($, on) => {
+    const w = fakeWorld(on);
+    const agentId = await legUnderWay($);
+    let release: (() => void) | undefined;
+    const reading = new Promise<void>((done) => {
+      release = done;
+    });
+    let entered: (() => void) | undefined;
+    const held = new Promise<void>((done) => {
+      entered = done;
+    });
+    // Only the move's own tree read is held; the leg's finish reads one too.
+    let isHeld = false;
+    w.hold = (a) => {
+      if (isHeld || !a.includes('write-tree')) return null;
+      isHeld = true;
+      entered?.();
+      return reading;
+    };
+    w.root = '/wt';
+    const moving = bash($, 'git commit -m x');
+    await held;
+    await finishLeg($, agentId, false);
+    release?.();
+    expect(ran(await moving)).toBe(true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.reviews).toBe(0);
+  });
+  test('a leg that finishes when the repository cannot be found says so', async ($, on) => {
+    const w = fakeWorld(on);
+    const agentId = await legUnderWay($);
+    w.root = '/wt';
+    w.fail = (a) => a.startsWith('git rev-parse --path-format=absolute --show-toplevel');
+    await finishLeg($, agentId, false);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.droppedReviews).toEqual([
+      expect.stringContaining('the repository could not be found when it finished'),
+    ]);
+  });
+  test('a reviewer running when the session moves stays out of the worktree it reviews', async ($, on) => {
+    const w = fakeWorld(on);
+    const leg = await legUnderWay($);
+    w.root = '/wt';
+    const edit = await ($ as any).tool.call({
+      tool: 'Edit',
+      file_path: '/repo/a.ts',
+      old_string: 'a',
+      new_string: 'b',
+      agentId: leg,
+    });
+    expect(denied(edit, 'do not edit the repository under review (/repo)')).toBe(true);
+  });
+  test('a reviewer stays contained to the worktree it was given across later moves', async ($, on) => {
+    const w = fakeWorld(on);
+    const leg = await legUnderWay($);
+    w.root = '/wt';
+    await bash($, 'ls');
+    w.root = '/wt2';
+    await bash($, 'ls');
+    const edit = await ($ as any).tool.call({
+      tool: 'Edit',
+      file_path: '/repo/a.ts',
+      old_string: 'a',
+      new_string: 'b',
+      agentId: leg,
+    });
+    expect(denied(edit, 'do not edit the repository under review (/repo)')).toBe(true);
+  });
+  test("a reviewer's command after a move is watched in the worktree it was given", async ($, on) => {
+    const w = fakeWorld(on);
+    const leg = await legUnderWay($);
+    w.root = '/wt';
+    await bash($, 'ls');
+    const from = w.calls.length;
+    await bash($, 'ls', { agentId: leg });
+    const heads = w.calls
+      .slice(from)
+      .filter((c) => c.argv.join(' ') === 'git rev-parse --verify -q HEAD')
+      .map((c) => (c.init as { cwd?: string } | undefined)?.cwd);
+    expect(heads).toEqual(['/repo', '/repo']);
+  });
   test('shell aliases that could not be read are reported once', async ($, on) => {
     fakeWorld(on);
     const first = (await bash($, 'ls')) as { context?: string[] };
@@ -110,6 +203,24 @@ describe('the review nudge', () => {
     expect(reminders(w)[0]).toContain('/review-cycle:review');
     // The reminder is the agent's alone: nothing shows on the user's screen.
     expect(w.statuses ?? []).toEqual([]);
+  });
+  test('moving into a worktree with other changes is not a turn that left them', async ($, on) => {
+    const w = fakeWorld(on);
+    await say($, 'move over');
+    w.root = '/wt';
+    w.work = { 'b.ts': 'theirs' };
+    await endTurn($);
+    expect(await nudges($, w)).toEqual([]);
+  });
+  test('edits made after moving into a worktree are still the turn’s', async ($, on) => {
+    const w = fakeWorld(on);
+    await say($, 'move over and fix it');
+    w.root = '/wt';
+    w.work = { 'b.ts': 'theirs' };
+    await bash($, 'ls');
+    w.work = { 'b.ts': 'theirs', 'a.ts': 'mine' };
+    await endTurn($);
+    expect(await nudges($, w)).toHaveLength(1);
   });
   test('the reminder is built when the prompt is sent', async ($, on) => {
     const w = fakeWorld(on);

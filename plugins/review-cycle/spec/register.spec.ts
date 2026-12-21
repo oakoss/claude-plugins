@@ -151,7 +151,7 @@ describe('with the gate on', () => {
       env: { get: () => Promise.resolve(null) },
       plugin: { name: 'review-cycle', root: '/plugins/review-cycle' },
       fs: { ...$.fs, list: () => Promise.reject(new Error('none')) },
-      session: { cwd: () => Promise.resolve('/tmp') },
+      session: { cwd: () => Promise.resolve('/tmp'), root: () => Promise.resolve('/tmp') },
       settings: { read: () => Promise.resolve({}) },
       ui: { log: (text: string) => void logs.push(text) },
     };
@@ -185,7 +185,7 @@ describe('with the gate on', () => {
       env: { get: () => Promise.resolve(null) },
       plugin: { name: 'review-cycle', root: '/u/.claude/plugins/cache/oakoss/review-cycle/0.32.0' },
       fs: { ...$.fs, list: () => Promise.reject(new Error('none')) },
-      session: { cwd: () => Promise.resolve('/tmp') },
+      session: { cwd: () => Promise.resolve('/tmp'), root: () => Promise.resolve('/tmp') },
       settings: { read: () => Promise.resolve({}) },
       ui: { log: () => null },
     };

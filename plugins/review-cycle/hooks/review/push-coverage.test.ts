@@ -7,6 +7,7 @@ import {
   bash,
   contextOf,
   denied,
+  fakeStore,
   fakeWorld,
   github,
   has,
@@ -15,9 +16,11 @@ import {
   remoteSide,
   review,
   stops,
+  treeId,
   type Run,
   type World,
 } from '../fixtures';
+import { hashOf } from './ledger/ledger';
 import { LARGE_PUSH } from './push-coverage';
 
 const BASE = 'b'.repeat(40);
@@ -75,6 +78,20 @@ function commit(w: World, files: Record<string, string> = w.work): void {
 }
 
 describe('a push publishes only what a reviewer saw', () => {
+  test('a push right after a move rests on the reviews kept for that worktree', async ($, on) => {
+    const w = branch(on);
+    const store = fakeStore(on);
+    commit(w);
+    const tree = treeId(w, w.work);
+    store.set(`reviews:${hashOf('/wt')}@1-old`, {
+      type: 'review-cycle:code-reviewer',
+      trees: [tree, tree],
+      reviewedPaths: ['b.ts'],
+    });
+    await asked($, ASK.push);
+    w.root = '/wt';
+    expect(ran(await bash($, 'git push origin fix/x'))).toBe(true);
+  });
   test('a committed file no reviewer saw refuses the push, naming it', async ($, on) => {
     const w = branch(on);
     commit(w);

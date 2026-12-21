@@ -1,7 +1,6 @@
 import type { MatchedHook } from 'claude-code';
 
 import { ensureRoot, type $, type Input, type NextOf, type Output } from '../base/engine';
-import type { Repo } from '../base/git';
 import { deny } from '../base/refusal';
 import { insideRepo } from './containment';
 import { runningLeg } from './state';
@@ -17,19 +16,21 @@ async function containedEdit(
   agentId: string | undefined,
   path: string,
 ): Promise<{ deny: string } | null> {
-  if (runningLeg(agentId) === null) return null;
-  let root: Repo | null;
+  const leg = runningLeg(agentId);
+  if (leg === null) return null;
+  let top: string | null;
   try {
-    root = await ensureRoot($);
+    const session = leg.spawnTop === undefined ? await ensureRoot($) : null;
+    top = leg.spawnTop ?? session?.top ?? null;
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     return deny(
       `the gate could not find the repository under review (${why}), so it refuses a reviewer's edits. Report back instead.`,
     );
   }
-  if (root === null || !insideRepo(path, root.top)) return null;
+  if (top === null || !insideRepo(path, top)) return null;
   return deny(
-    `reviewers do not edit the repository under review (${root.top}). Copy what you need into a private directory from mktemp -d and change the copy.`,
+    `reviewers do not edit the repository under review (${top}). Copy what you need into a private directory from mktemp -d and change the copy.`,
   );
 }
 

@@ -51,6 +51,15 @@ describe('reviews kept across sessions', () => {
     expect(check?.env?.GIT_NO_LAZY_FETCH).toBe('1');
     expect(await uncovered($)).toEqual([]);
   });
+  test('a move into another worktree takes back the reviews kept for it', async ($, on) => {
+    const w = fakeWorld(on);
+    const store = fakeStore(on);
+    await startSession($);
+    store.set(`reviews:${hashOf('/wt')}@1-old`, storedFor(w));
+    expect(await uncovered($)).not.toEqual([]);
+    w.root = '/wt';
+    expect(await uncovered($)).toEqual([]);
+  });
   test('kept reviews do not count as the next push’s rounds', async ($, on) => {
     const w = fakeWorld(on);
     const store = fakeStore(on);

@@ -2,7 +2,6 @@ import type { HookFor } from 'claude-code';
 
 import { ensureRoot, gitOf, type $, type Input } from '../base/engine';
 import { messageOf, reviewablePaths, reviewBase, worktreeTree } from '../base/git';
-import { baseState } from '../base/state';
 import { coverageOf, type CoverageRows } from './coverage-git';
 import { legsStillRunning } from './hint-io';
 import { asksUser, nudgeOf, nudgeOn } from './nudge';
@@ -74,7 +73,7 @@ export async function reminderFor(
 ): Promise<string | null> {
   if (!(await nudgeWanted($))) return null;
   try {
-    const root = baseState.root;
+    const root = await ensureRoot($);
     if (!root || tree === null) throw new Error('the working tree could not be read');
     const c = await unreviewedSince($, root.top, since, tree);
     if (c === null) return null;
@@ -105,7 +104,7 @@ export async function nudgeWanted($: $): Promise<boolean> {
 export async function nudgeReview($: $, e: Input<HookFor<'turn.complete'>>): Promise<void> {
   const turn = reviewState.turn;
   if (turn.nudged || e.reason !== 'answer' || asksUser(e.answer)) return;
-  const root = baseState.root;
+  const root = await ensureRoot($);
   const since = turn.tree;
   if (!root || since === null) return;
   if (await legsStillRunning($)) return;
