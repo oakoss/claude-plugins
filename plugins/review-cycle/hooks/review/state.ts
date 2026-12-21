@@ -63,6 +63,8 @@ export type ReviewState = {
   // The review reminder the user's next prompt owes the agent, measured from
   // `since`. Apart from `turn`, so a prompt replacing it cannot lose one.
   owed: { since: string } | null;
+  // The session moved into a worktree whose kept reviews are not yet taken back.
+  movedUnread: boolean;
   // Reviews that ran but could not be recorded, and why: one per leg, since a
   // leg's later report supersedes its earlier one. `old` predates the latest
   // recorded review.
@@ -106,6 +108,7 @@ export const reviewState: ReviewState = {
   // No message yet, so nothing to nudge about.
   turn: { tree: null, nudged: true, prWindow: false },
   owed: null,
+  movedUnread: false,
   dropped: [],
   capped: [],
   scratch: [],
@@ -125,6 +128,7 @@ export const reviewState: ReviewState = {
 // Each kept field matches the gate's own type exactly, so a field added to one
 // and not the other fails the typecheck; the rest start over on a reload.
 type Unkept =
+  | 'movedUnread'
   | 'owed'
   | 'sweepServed'
   | 'nudge'
@@ -231,6 +235,7 @@ export function leaveWorktree(tree: string | null): void {
   reviewState.owed = null;
   reviewState.turn.tree = tree;
   reviewState.hint.stale = true;
+  reviewState.movedUnread = true;
 }
 
 // Counted or not: a review-pr leg's commands are contained too.

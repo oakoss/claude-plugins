@@ -48,6 +48,7 @@ import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
 import { anyInFlight, claimChurn, leaveWorktree, reviewState, runningLeg } from './review/state';
+import { recallMovedReviews } from './review/stored-reviews-io';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
 import { onTier, registerTier } from './review/tier-io';
@@ -200,6 +201,7 @@ async function keptSkill($: $, e: Args<typeof onSkill>[1], next: Args<typeof onS
 
 async function keptBash($: $, e: Args<typeof onBash>[1], next: Args<typeof onBash>[2]) {
   try {
+    await recallMovedReviews($);
     return await onBash($, e, next);
   } finally {
     void keep($);
@@ -212,10 +214,16 @@ async function keptGithubTool(
   next: Args<typeof onGithubTool>[2],
 ) {
   try {
+    await recallMovedReviews($);
     return await onGithubTool($, e, next);
   } finally {
     void keep($);
   }
+}
+
+async function keptStatus($: $, e: Args<typeof onStatus>[1], next: Args<typeof onStatus>[2]) {
+  await recallMovedReviews($);
+  return onStatus($, e, next);
 }
 
 async function onSessionStart(
@@ -376,7 +384,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Write' }, onWrite).catch(onWriteError);
   if (review) on('tool.call', { tool: 'NotebookEdit' }, onNotebookEdit);
   on('tool.call', { tool: 'Monitor' }, onMonitor).catch(onMonitorError);
-  on('tool.call', { tool: 'mcp__review-cycle__status' }, onStatus);
+  on('tool.call', { tool: 'mcp__review-cycle__status' }, keptStatus);
   on('tool.call', { tool: 'mcp__review-cycle__act_on' }, onActOn).catch(onActOnError);
   on('tool.call', { tool: 'mcp__review-cycle__consent_misread' }, onConsentMisread).catch(
     onConsentMisreadError,

@@ -25,6 +25,19 @@ export async function storeReview($: $, root: Repo, review: Review): Promise<voi
   }
 }
 
+// A move into another worktree takes back the reviews kept for it, as a session
+// start does; resolving the root first is what records the move.
+export async function recallMovedReviews($: $): Promise<void> {
+  try {
+    await ensureRoot($);
+  } catch {
+    return;
+  }
+  if (!reviewState.movedUnread) return;
+  reviewState.movedUnread = false;
+  await recallStoredReviews($);
+}
+
 // A session that starts with no reviews takes back the ones kept for this
 // worktree whose trees git still holds; they count for coverage, not for the
 // next push's rounds.
