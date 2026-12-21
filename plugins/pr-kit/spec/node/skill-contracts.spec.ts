@@ -54,6 +54,26 @@ function atLeast<T>(items: T[], min: number, what: string): T[] {
 
 describe('make-pr-easy-to-review: the tree guard', () => {
   const text = skillText('pr-kit', 'make-pr-easy-to-review');
+
+  test('Tier 1 preserves the current description when applying the template', () => {
+    const tier = section(
+      text,
+      'Tier 1 — safe by default (no history rewrite)',
+      'make-pr-easy-to-review',
+    );
+    expectAnchors(tier, 'Tier 1', [
+      [
+        `Write the description using \`\${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md\` and the repository template.`,
+        'tier one template',
+      ],
+      [
+        'From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.',
+        'tier one keeps human content',
+      ],
+      ['gh pr edit <number> --body-file <file>', 'body file'],
+    ]);
+  });
+
   const lines = fenceLines(shellFences(text, 'make-pr-easy-to-review'));
 
   test('no fence compares two command substitutions directly', () => {
@@ -821,6 +841,10 @@ describe('ship: what it may do unasked', () => {
 
   test('the body follows the repository template, then the reference, without attribution', () => {
     expectAnchors(text, 'ship body', [
+      [
+        'From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.',
+        'ship keeps human content',
+      ],
       ['/reference/pr-body.md` and write the title and body by it.', 'reference read'],
       [
         "read every file or directory the `find` lists; it sets the headings. Fill its headings by the reference's rules and remove its comment prompts.",
@@ -861,6 +885,27 @@ describe('ship: the pull request body reference', () => {
 
   test('a repository template takes priority', () => {
     expect(body).toContain("A repository's own `PULL_REQUEST_TEMPLATE.md` takes priority");
+    expectAnchors(body, 'template', [
+      [
+        'Keep required blocks and every heading the template does not mark optional.',
+        'required headings',
+      ],
+      [
+        'Follow the template’s comment instructions, including which empty sections to omit, before removing the comments.',
+        'comment instructions',
+      ],
+    ]);
+  });
+
+  test('verification distinguishes passed checks from outstanding work', () => {
+    expectAnchors(rules, 'verification', [
+      ['Tick a box only for a check that passed in step 3 of ship.', 'observed pass'],
+      ['Leave other boxes unticked and say what remains on a separate line.', 'unticked checks'],
+      [
+        'Give each skipped or deferred check its own line stating its status and when it will run.',
+        'deferred verification',
+      ],
+    ]);
   });
 
   test('the template carries the sections a reader relies on', () => {

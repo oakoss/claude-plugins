@@ -1,6 +1,6 @@
 # Pull request body
 
-The default title and body for a pull request the ship skill opens. A repository's own `PULL_REQUEST_TEMPLATE.md` takes priority: keep its headings and required blocks, write each section by the rules below, and remove its comment prompts.
+The default title and body for a pull request the ship skill opens. A repository's own `PULL_REQUEST_TEMPLATE.md` takes priority. Keep required blocks and every heading the template does not mark optional. Follow the template’s comment instructions, including which empty sections to omit, before removing the comments.
 
 In a repository that squash-merges with the pull request's title and body as the message, they become the commit on the default branch. The branch's commits stay on the pull request, one click away through the `(#N)` in the title, so the body summarizes; it does not retell.
 
@@ -46,7 +46,7 @@ Closes <id>
 - **Changes:** one line per change, stating the outcome, not the mechanism. A branch with several commits gets one bullet per change, not per commit. Keep a dropped approach when it rules out an obvious alternative, with the reason in one line.
 - **Release:** each package the bump files name, with its level (`pr-kit minor`, `review-cycle patch`), or `none` when the bump file releases nothing. Leave the line out in repositories without bump files.
 - **Review focus:** one or two places that carry the risk. Leave the section out when nothing stands out.
-- **Verification:** the checks that ran for this pull request and what they printed. Never a check that was only configured, and never a narrative of how review went.
+- **Verification:** the checks that ran for this pull request and what they printed. Never a check that was only configured, and never a narrative of how review went. Give each skipped or deferred check its own line stating its status and when it will run. Tick a box only for a check that passed in step 3 of ship. Leave other boxes unticked and say what remains on a separate line.
 - **Review:** what review-cycle recorded for the branch, from its status tool's `branch` field; leave the section out without review-cycle. It opens `Recorded by review-cycle:`, since only reviews run on this machine are recorded. One line per kept cycle, oldest first: its tier and the reason in parentheses, then its iterations, findings fixed and findings deferred, leaving out any the cycle did not record rather than writing zero. With no kept cycle, one line: `Reviewed in <rounds> rounds before push.`; with no rounds either, leave the section out. Add the section after Verification in a repository's own template too.
 - **Known issues:** only when something was deferred or left alone, or a question stays open, with the follow-up's tracker id when one exists. Open questions go under `### Open questions` inside it. Leave the section out otherwise.
 - **Closes:** one line per work item the branch finishes, in the tracker's own format (`cpl-v0gn`, `#42`, `ENG-123`). A related item the branch leaves open gets a `Refs` line instead.

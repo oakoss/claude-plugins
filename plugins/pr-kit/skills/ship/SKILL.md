@@ -123,7 +123,7 @@ gh pr create --base <default> --head <branch> --title '<title>' --body-file <fil
 
 Quote the title as **Single quotes** in the Stack path says. Add `--draft` only when the user asked for a draft. When the user asked for auto-merge, arm it after creating, with the repository's merge method.
 
-**Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. Change the title only when the branch's scope outgrew it.
+**Update path:** rewrite the body for the whole branch, not an appended note: the new changes join Changes, Verification comes from step 3's checks, and Known issues is current. From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it. Change the title only when the branch's scope outgrew it.
 
 ```bash
 gh pr edit <number> --body-file <file>

@@ -27,10 +27,10 @@ These don't touch code or history. Do them directly:
 - **Call out risk** — behavior changes, migration/rollout order, and test coverage (or its absence).
 - **Link intent** — the originating issue/PRD, dashboards, or design docs.
 
-Apply these by updating the PR description (a visible write to the PR, not to code):
+Write the description using `${CLAUDE_PLUGIN_ROOT}/reference/pr-body.md` and the repository template. From the current body, keep what the branch cannot regenerate, including human notes, risks, credits, links and standalone `Closes` and `Refs` lines, unless the branch contradicts it.
 
 ```bash
-gh pr edit <number> --body "<improved description>"
+gh pr edit <number> --body-file <file>
 ```
 
 Show the proposed body before writing it.
