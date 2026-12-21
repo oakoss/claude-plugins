@@ -156,6 +156,11 @@ export async function onTurnComplete(
     drop(e.agentId, `${leg.type}: the repository could not be found when it finished (${lookup})`);
   }
   if (!leg?.counts || leg.spawnTree === null || !root) return next(e);
+  // Its tree is read from the session's worktree, so a leg given another one counts for nothing.
+  if (leg.spawnTop !== undefined && leg.spawnTop !== root.top) {
+    drop(e.agentId, `${leg.type}: it reviewed ${leg.spawnTop}, not the worktree the session is in`);
+    return next(e);
+  }
   // A capped leg is already reported as capped, not as a dropped review.
   if (leg.capped && (e.isAborted || e.reason !== 'answer')) return next(e);
   const reported = !e.isAborted && e.reason === 'answer' && hasReceipt(e.answer);

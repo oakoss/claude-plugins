@@ -58,8 +58,9 @@ export function gitOf($: $): Git {
   return namedGit((argv, opts) => run($, argv, opts));
 }
 
-// Follows `session.root()`, which EnterWorktree moves; a shell `cd` and a
-// worktree-isolated subagent's own directory do not (measured on 2.1.353).
+// Follows `session.root()`, which EnterWorktree, `/cd` and a host's directory
+// change move; a shell `cd` and a worktree-isolated subagent's own directory do
+// not (measured on 2.1.353 for EnterWorktree, shell `cd` and subagents).
 export async function ensureRoot($: $): Promise<Repo | null> {
   const at = await $.session.root();
   if (baseState.root === undefined || at !== baseState.rootAt) {
