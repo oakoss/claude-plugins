@@ -6,6 +6,10 @@ function requireData(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+const NO_CHECKS = Symbol('no checks');
+// Measured on gh 2.108.0: a PR with no checks exits 1, prints nothing to stdout and only this line to stderr.
+const NO_CHECKS_LINE = /^no checks reported on the '[^\n]*' branch\n?$/;
+
 function read(command, args, checks = false) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -13,19 +17,16 @@ function read(command, args, checks = false) {
     maxBuffer: 16_000_000,
     env: {
       ...process.env,
+      // gh's debug traces would precede the no-checks line on stderr.
+      GH_DEBUG: '',
+      DEBUG: '',
       GH_PROMPT_DISABLED: '1',
       GIT_OPTIONAL_LOCKS: '0',
       GIT_NO_LAZY_FETCH: '1',
     },
   });
-  // Measured on gh 2.108.0: a PR with no checks exits 1, prints nothing and says so on stderr.
-  if (
-    checks &&
-    result.status === 1 &&
-    !result.stdout.trim() &&
-    result.stderr.startsWith('no checks reported')
-  )
-    return '[]';
+  if (checks && result.status === 1 && !result.stdout && NO_CHECKS_LINE.test(result.stderr))
+    return NO_CHECKS;
   requireData(
     result.status === 0 || (checks && [1, 8].includes(result.status) && result.stdout.trim()),
     `Cannot verify ${command} ${args[0]}`,
@@ -164,17 +165,16 @@ function squash(messages, body = '') {
     const conflict =
       conflicts.some((line) => line.endsWith(` ${key}`)) ||
       (closes && proposed.includes(`Refs ${key}`));
+    const archived = Boolean(fields.archived);
     items.push({
       key,
       status: fields.status,
-      ...(fields.archived && { archived: true }),
-      afterShip: fields.archived
-        ? 'archived'
-        : conflict
-          ? 'resolve footer conflict'
-          : closes && ['todo', 'in_progress'].includes(fields.status)
-            ? 'in_review'
-            : fields.status,
+      archived,
+      afterShip: conflict
+        ? 'resolve footer conflict'
+        : !archived && closes && ['todo', 'in_progress'].includes(fields.status)
+          ? 'in_review'
+          : fields.status,
     });
   }
   return {
@@ -298,11 +298,11 @@ function pull(workflow, id) {
   const details = api(path);
   const result = { pr, release: releaseBranch(pr.headRefName) };
   if (workflow !== 'make-pr-easy-to-review') {
-    const checks = JSON.parse(
-      read('gh', ['pr', 'checks', n, '--json', 'name,bucket,state,workflow,link'], true),
-    );
+    const raw = read('gh', ['pr', 'checks', n, '--json', 'name,bucket,state,workflow,link'], true);
+    const checks = raw === NO_CHECKS ? [] : JSON.parse(raw);
     requireData(
       Array.isArray(checks) &&
+        (raw === NO_CHECKS || checks.length > 0) &&
         checks.every((c) => ['pass', 'fail', 'pending', 'cancel', 'skipping'].includes(c.bucket)),
       'Unverified checks',
     );

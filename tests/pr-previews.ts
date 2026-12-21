@@ -31,9 +31,15 @@ else if(cmd==='pr view'){
 }
 else if(cmd==='pr list')answer(args.includes('--base')?[]:[args.includes('--head')?{...pr,headRefName:'topic',body:process.env.CONFLICT?'Refs DEM-2':pr.body}:pr]);
 else if(cmd==='pr checks'){
- if(process.env.NOCHECKS)console.error("no checks reported on the 'topic' branch");
+ if(process.env.NOCHECKS){
+  if(process.env.GH_DEBUG)console.error('* Request at 2026-12-21');
+  console.error("no checks reported on the 'it\\x27s-topic' branch");
+  if(process.env.NOCHECKS==='extra')console.error('HTTP 401: Bad credentials');
+ }
+ else if(process.env.GHFAIL)console.error('HTTP 401: Bad credentials (https://api.github.com/graphql)');
+ else if(process.env.EMPTYLIST)answer([]);
  else answer([{name:'Pullfrog approval',bucket:'pass'},{name:'CI Summary',bucket:'fail'},{name:'External',bucket:'pending'}]);
- process.exitCode=1;
+ process.exitCode=process.env.EMPTYLIST?0:process.env.NOCHECKS==='4'?4:1;
 }else if(cmd==='api --method' &&args[2]==='GET'){
  const path=args[3].split('?')[0];
  if(path.endsWith('/stacks'))answer([]);
@@ -111,6 +117,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
   const match = /^node "([^"]+)" ([\w-]+)$/m.exec(skill);
   expect(match?.[2]).toBe(name);
   expect(skill).toContain('No preview, check, review or queued message grants it.');
+  expect(skill).toContain('never report it as passing');
   expect(skill).not.toMatch(
     /gh pr (edit|merge|create)|git (push|checkout|add)|tm (move|edit|start|comment)|via the Skill tool/,
   );
@@ -148,6 +155,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     expect(result.layers).toMatchObject([[{ key: 'DEM-2' }], [{ key: 'DEM-3' }]]);
     expect(result.held.map((i: { key: string }) => i.key)).toEqual(['DEM-4', 'DEM-5', 'DEM-6']);
     expect(run({ WRONG: '1' }).unavailable).toMatch(/tm issue/);
+    expect(run({ ARCHIVED: 'DEM-3' }).unavailable).toMatch(/archived tm issue/);
   } else if (name === 'fix-merge-conflicts') {
     expect(result.operation).toBe('merge');
     expect(result.paths).toEqual(
@@ -176,22 +184,32 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
         ],
       });
     }
-    if (name === 'ship')
+    if (name === 'ship') {
       expect(run({ CONFLICT: '1' }).result.squash).toMatchObject({
         conflicts: ['Closes DEM-2'],
         proposed: ['Refs DEM-2', 'Refs DEM-3'],
       });
+      expect(run({ CONFLICT: '1', ARCHIVED: 'DEM-2' }).result.squash.items).toContainEqual(
+        expect.objectContaining({
+          key: 'DEM-2',
+          archived: true,
+          afterShip: 'resolve footer conflict',
+        }),
+      );
+    }
     if (name === 'ship')
       expect(result).toMatchObject({ branch: 'topic', publishedHeadMatches: false, files: ['a'] });
     if (name === 'make-pr-easy-to-review') expect(result.files).toHaveLength(2);
     if (name === 'merge') {
       expect(result.methods).toEqual(['squash']);
-      expect(run({ ARCHIVED: 'DEM-3' }).result.squash.items).toContainEqual({
-        key: 'DEM-3',
+      expect(run({ ARCHIVED: 'DEM-2' }).result.squash.items).toContainEqual({
+        key: 'DEM-2',
         status: 'todo',
         archived: true,
-        afterShip: 'archived',
+        afterShip: 'todo',
       });
+      expect(run({ NOCHECKS: '1' }).result?.checks).toEqual([]);
+      expect(run({ GHFAIL: '1' }).unavailable).toMatch(/Cannot verify gh pr/);
       expect(run({ DUPLICATE: '1' }).unavailable).toBe('Incomplete PR pages');
     }
     if (name === 'release-check')
@@ -205,6 +223,11 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
       expect(run({ LAZY: '1' }).result?.pr.mergeStateStatus).toBe('CLEAN');
       expect(run({ EDIT: '1' }).unavailable).toBe('PR changed during preview');
       expect(run({ NOCHECKS: '1' }).result?.checks).toEqual([]);
+      expect(run({ NOCHECKS: '4' }).unavailable).toMatch(/Cannot verify gh pr/);
+      expect(run({ NOCHECKS: 'extra' }).unavailable).toMatch(/Cannot verify gh pr/);
+      expect(run({ NOCHECKS: '1', GH_DEBUG: '1' }).result?.checks).toEqual([]);
+      expect(run({ EMPTYLIST: '1' }).unavailable).toBe('Unverified checks');
+      expect(run({ GHFAIL: '1' }).unavailable).toMatch(/Cannot verify gh pr/);
       expect(result.checks.map((check: { bucket: string }) => check.bucket)).toEqual([
         'pass',
         'fail',
