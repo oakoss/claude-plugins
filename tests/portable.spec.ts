@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { expect, test, vi } from 'vitest';
 
 import { publicationGate } from '../plugins/review-cycle/hooks/codex-publication';
+import { checkPreview, previews } from './pr-previews';
 import { checkStatus, fixture, scenarios, watchFixture } from './pr-status';
 
 const root = resolve(import.meta.dirname, '..');
@@ -84,7 +85,10 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
     'plugins/comment-check/hooks/slop.ts',
     'plugins/pr-kit/LICENSE',
     'plugins/pr-kit/plugin.json',
+    'plugins/pr-kit/preview.mjs',
+    'plugins/pr-kit/reference/pr-body.md',
     `plugins/pr-kit/${reader}`,
+    ...previews.map((name) => `plugins/pr-kit/skills/preview-${name}/SKILL.md`),
     'plugins/pr-watch/LICENSE',
     'plugins/pr-watch/plugin.json',
     'plugins/pr-watch/skills/pr-status/SKILL.md',
@@ -145,6 +149,15 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
     );
   expect(pack).toThrow(/EEXIST/);
 });
+
+test.for(previews)(
+  'read-only %s preview',
+  (name, { onTestFinished }) => {
+    const { cwd, catalog } = build(onTestFinished);
+    checkPreview(cwd, join(catalog, 'plugins/pr-kit/skills', `preview-${name}`, 'SKILL.md'), name);
+  },
+  20_000,
+);
 
 test.for(Object.entries(scenarios))(
   'one-shot status outside the checkout — %s',
@@ -365,6 +378,7 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
       installed.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
       expect(installed).toMatchObject([
         { name: 'pr-kit:get-pr-comments', enabled: true },
+        ...previews.map((name) => ({ name: `pr-kit:preview-${name}`, enabled: true })),
         { name: 'pr-watch:pr-status', enabled: true },
         { name: 'pr-watch:pr-updates', enabled: true },
       ]);
@@ -378,6 +392,16 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
       expect(readFileSync(installed[0].path, 'utf8')).toBe(
         readFileSync(join(catalog, 'plugins/pr-kit', reader), 'utf8'),
       );
+      for (const [i, name] of previews.entries()) {
+        const path = installed[i + 1].path;
+        expect(readFileSync(path, 'utf8')).toBe(
+          readFileSync(
+            join(catalog, 'plugins/pr-kit/skills', `preview-${name}`, 'SKILL.md'),
+            'utf8',
+          ),
+        );
+        await expectDisabled(checkPreview(cwd, path, name));
+      }
       checkStatus(fixture(cwd, join(dirname(status.path), 'status.mjs')));
       await checkClosedWatch(cwd, join(dirname(updatesSkill.path), '../pr-status/updates.mjs'));
       const hooks = await request(3, 'hooks/list', { cwds: [cwd] });

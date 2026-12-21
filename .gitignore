@@ -20,8 +20,10 @@ pnpm-debug.log
 /.stryker-tmp/
 /reports/
 
-# Local Claude Code overrides
+# Local agent overrides. Codex has no local hooks file, so `tm setup codex`
+# writes its per-machine hooks here.
 .claude/settings.local.json
+.codex/hooks.json
 mise.local.toml
 # Eval output that a rerun or the report builder regenerates.
 .claude/hillclimb/**/traces/

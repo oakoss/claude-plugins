@@ -1,10 +1,10 @@
 # pr-kit
 
-A pull-request workflow toolkit for Claude Code with a read-only feedback reader for Codex.
+A pull-request workflow toolkit for Claude Code with read-only feedback and workflow previews for Codex.
 
 ## Codex
 
-Build the portable marketplace from the repository root. It contains only the shared feedback reader. Some hosts discover every skill directory in the original Claude package, including `ship` and `merge`.
+Build the portable marketplace from the repository root. It contains the shared feedback reader and separate preview skills. Some hosts discover every skill directory in the original Claude package, including `ship` and `merge`.
 
 If you previously installed `pr-kit@oakoss` in Codex, remove that copy with `codex plugin remove pr-kit@oakoss` before switching. Keep the generated directory available to Codex. Choose a fresh path for each build so removed skills cannot linger.
 
@@ -14,7 +14,30 @@ codex plugin marketplace add "$HOME/oakoss-portable"
 codex plugin add pr-kit@oakoss-portable
 ```
 
-In a new Codex session with GitHub CLI access, ask "What feedback is still open on this PR?" or supply a GitHub PR URL. The reader uses your existing GitHub permissions. The remaining commands below require Claude Code.
+In a new Codex session with GitHub CLI access, ask "What feedback is still open on this PR?" or supply a GitHub PR URL. The reader uses your existing GitHub permissions. For previews use Node, Git and the relevant read access in `gh` and `tm`.
+
+| Codex skill | Preview |
+| --- | --- |
+| `preview-do-epic` | Dependency layers and held work for a mapped tm epic |
+| `preview-fix-ci` | Failing, pending and external checks on a PR |
+| `preview-fix-merge-conflicts` | Unmerged paths and the meaning of each side in this checkout |
+| `preview-make-pr-easy-to-review` | Proposed PR description and reading order |
+| `preview-ship` | Local branch changes, PR draft and proposed tm transitions |
+| `preview-merge` | Allowed methods, stack dependencies and missing squash footers |
+| `preview-release-check` | Version changes, release notes and consumed bump files |
+
+Specify a PR number or use the current branch. For a release, omit the number
+to look for a single open version PR. For ship, supply the local base ref when
+it differs from the PR base or the default branch on `origin`. No fetch runs.
+Review the base and head again before acting.
+
+Previews leave tracker and review state alone. A mapped `Closes` item can be
+proposed for `in_review`. A `Refs` item stays open. Check conflicting PR
+footers before a squash. Reconcile tm only after the merge reaches the default
+branch. Local review coverage remains unverified. Push, PR creation, merge and
+release require separate consent outside these previews.
+
+The remaining commands below require Claude Code.
 
 With both CLIs installed, run `pnpm test:discovery` to check the Claude manifests and the skills and hooks Codex discovers in a temporary installation. This check runs without a model turn. ChatGPT discovery still needs verification in a fresh session.
 
