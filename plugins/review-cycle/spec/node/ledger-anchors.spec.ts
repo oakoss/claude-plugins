@@ -16,6 +16,10 @@ test('the first review tests the guard and follows its consumers', () => {
       "**In iteration 1, `code-reviewer` and Codex both get this question first, then their own:** what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name a test that passed before the break, with the assertion that failed; an error that stops it from running proves nothing. When no test fails, or nothing guards the assumption, report that as a finding. Then check the consumers a text search misses (schemas and columns, wire formats, the pinned library's source) and name the ones you checked.",
       'shared question',
     ],
+    [
+      'omit it (and the `Settle this first...` sentence, when that leaves the leg no question)',
+      'the shared question survives an omitted one',
+    ],
   ]);
 });
 
@@ -80,7 +84,7 @@ test('a recurring class is proposed as a project rule, never written unasked', (
   expect(text).toContain('(code, then a check, then a line in the project');
   expectAnchors(phase(text, 9, 'review').join('\n'), 'propose', [
     [
-      "and ask which to make. Before proposing a check, draft it in a scratch directory (Phase 3's before the sweep, a new one after it). Run it on a copy that holds the defect, which is the current tree when it was never fixed, and on one where it is fixed. Quote the command, the line that names the defect, and both exit statuses, nonzero then 0: a check that never started also exits nonzero. When no copy with the defect can be made, propose the code or the line instead. Never add any of these to the project without the user's yes; under a job (Phase 1), report them instead.",
+      "and ask which to make. Before proposing a check, draft it in a scratch directory (Phase 3's before the sweep; after it, a new one, swept again). Run it on a copy that holds the defect, which is the current tree when it was never fixed, and on one where it is fixed. Quote the command, the line that names the defect, and both exit statuses, nonzero then 0: a check that never started also exits nonzero. When no copy with the defect can be made, propose the code or the line instead. Never add any of these to the project without the user's yes; under a job (Phase 1), report them instead.",
       'a proposed check is proven, and nothing is added unasked',
     ],
   ]);
@@ -91,7 +95,11 @@ test('a guard broken on purpose does not lower the grade of a leg', () => {
     path.join(REPO_ROOT, 'plugins/review-cycle/reference/grading.md'),
     'utf8',
   );
-  expect(grading).toContain(
-    'A test that failed because the leg broke a guard on purpose is a success, not a failed verification, when the same test passed unbroken.',
-  );
+  expectAnchors(grading, 'grading', [
+    [
+      'A test whose assertion fails on a guard the leg broke on purpose, after passing unbroken, is a verification that succeeded, on every receipt below; one an error kept from running failed.',
+      'broken on purpose is a success',
+    ],
+    ['every verification that `exited` (a guard broken on purpose aside, as above)', 'Codex too'],
+  ]);
 });

@@ -200,7 +200,7 @@ test("the Codex leg's receipt is written from its command log", () => {
       'line one source lost',
     ],
     [
-      'every verification that `exited`, was `rejected`, stayed `unfinished` or is `guessed`',
+      'every verification that `exited` (a guard broken on purpose aside, as above), was `rejected`, stayed `unfinished` or is `guessed`',
       'line two source lost',
     ],
     ['failed despite exit 0', 'a masked failure reads as success'],
