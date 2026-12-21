@@ -154,6 +154,28 @@ test('keeps unrelated unlocated claims separate and never credits a self-reporte
   });
 });
 
+test('an optional reviewer with unknown coverage cannot supply the only observed pass', async () => {
+  const request = await reviewRequest(plan);
+  const pass = reviewPass(request, 'coordinator');
+  for (const leg of plan.legs)
+    await pass.run(legId(leg), {
+      provider: leg.provider,
+      model: 'fixture',
+      run: (task) => ({ ...completed(task), observations: leg.required ? [] : [success] }),
+    });
+  const results = await pass.receipts();
+  const receipts = results.map((item) =>
+    item.outcome === 'completed' && item.legId === legId(codex)
+      ? { ...item, grade: 'unknown' as const }
+      : item,
+  );
+  expect(await combinedReview(request, receipts, () => Promise.resolve(request))).toMatchObject({
+    coverage: 'incomplete',
+    missingOptional: [legId(codex)],
+    checks: [{ passed: false, observations: [{ legId: legId(codex) }] }],
+  });
+});
+
 test('an observed failure or uncertain result blocks an otherwise passing check', async () => {
   for (const status of ['failed', 'uncertain'] as const) {
     const request = await reviewRequest(plan);
