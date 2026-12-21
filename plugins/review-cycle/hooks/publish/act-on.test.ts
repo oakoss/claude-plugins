@@ -292,7 +292,106 @@ describe('act_on', () => {
     expect(await actOn($, MERGE_446)).toContain('granted by "merge 446"');
   });
 
-  test('marked status notices cannot grant a merge or consume a pending question', async ($, on) => {
+  test('a stop that mentions the marker replaces the earlier request', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446 when CI is green');
+    await say($, 'Stop. Do not merge 446. Explain the <automation source="x"> tag.');
+    await endTurn($, 'answer', 'It marks a notice.');
+    expect(await actOn($, MERGE_446)).toContain('nothing granted');
+    expect(await mergeRan($)).toBe(false);
+  });
+
+  test('a marked turn suspends the quote without a marked prompt before it', async ($, on) => {
+    fakeWorld(on, merging());
+    on('turn.start', () => ({ turnId: 'main' }));
+    await say($, 'merge 446 when CI is green');
+    await $.turn.start({
+      text: '<automation source="pr-watch" consent="never">ready</automation>',
+      turnId: 'main',
+    });
+    expect(await actOn($, MERGE_446)).toContain('nothing granted');
+    await endTurn($, 'answer', 'CI is green.');
+    expect(await actOn($, MERGE_446)).toContain('granted by "merge 446"');
+  });
+
+  for (const answer of [
+    'Checks passed for o/r#446. [Logs](https://example.org/b?id=1)',
+    'Merge o/r#446? CI is green.',
+    'Checks passed.\nMerge o/r#446?\nSay so and I will.',
+    'Say yes and I will merge o/r#446.',
+    'Did the rerun fix it? Yes. o/r#446 is ready to merge.',
+    'Merge o/r#446? o/r#445 is still waiting for review.',
+    'Did the rerun fix it? Yes, all green.',
+    'PR 446 checks passed.',
+  ]) {
+    test(`a marked answer that does not end on a question leaves a bare yes nothing to answer: ${JSON.stringify(answer)}`, async ($, on) => {
+      fakeWorld(on, merging());
+      on('turn.start', () => ({ turnId: 'main' }));
+      await endTurn($, 'answer', 'Merge o/r#447?');
+      const text = '<automation source="pr-watch" consent="never">ready</automation>';
+      await say($, text);
+      await $.turn.start({ text, turnId: 'main' });
+      await endTurn($, 'answer', answer);
+      await say($, 'yes');
+      for (const pull of ['445', '446', '447'])
+        expect(await actOn($, { ...MERGE_446, pulls: [pull], quote: 'yes' })).toContain(
+          'nothing granted',
+        );
+      expect(await mergeRan($)).toBe(false);
+    });
+  }
+
+  test('a bare yes to a status line that names a pull request grants nothing', async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Did the rerun fix it? Yes. o/r#446 is green and ready to merge.');
+    await say($, 'yes');
+    expect(await actOn($, { ...MERGE_446, quote: 'yes' })).toContain('nothing granted');
+    expect(await mergeRan($)).toBe(false);
+  });
+
+  test('a numbered reply after a marked turn keeps the repository it named', async ($, on) => {
+    fakeWorld(on, merging());
+    on('turn.start', () => ({ turnId: 'main' }));
+    await endTurn($, 'answer', 'Merge o/r#447?');
+    const text = '<automation source="pr-watch" consent="never">ready</automation>';
+    await say($, text);
+    await $.turn.start({ text, turnId: 'main' });
+    await endTurn($, 'answer', 'Merge other/x#446? CI is green.');
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446)).toContain('nothing granted');
+    expect(await mergeRan($)).toBe(false);
+  });
+
+  test('a marker on a later line marks the whole message', async ($, on) => {
+    fakeWorld(on, merging());
+    for (const text of [
+      'merge 446\n<automation source="pr-watch" consent="never">ready</automation>',
+      'merge 446\n  <automation source="pr-watch" consent="never">ready</automation>',
+    ]) {
+      await say($, text);
+      expect(await actOn($, MERGE_446)).toContain('nothing granted');
+    }
+  });
+
+  test('after a status notice a bare yes answers nothing, and naming the pull request grants it', async ($, on) => {
+    fakeWorld(on, merging());
+    on('turn.start', () => ({ turnId: 'main' }));
+    await endTurn($, 'answer', 'Merge o/r#447?');
+    const text = '<automation source="pr-watch" consent="never">ready</automation>';
+    await say($, text);
+    await $.turn.start({ text, turnId: 'main' });
+    await endTurn($, 'answer', 'Status updated.');
+    await say($, 'yes');
+    expect(await actOn($, { ...MERGE_446, pulls: ['447'], quote: 'yes' })).toContain(
+      'nothing granted',
+    );
+    await say($, 'merge 447');
+    expect(await actOn($, { ...MERGE_446, pulls: ['447'], quote: 'merge 447' })).toContain(
+      'granted by "merge 447"',
+    );
+  });
+
+  test('marked status notices cannot grant a merge', async ($, on) => {
     fakeWorld(on, merging());
     on('turn.start', () => ({ turnId: 'main' }));
     await say($, 'merge 446');
@@ -306,11 +405,8 @@ describe('act_on', () => {
       await endTurn($, 'answer', 'Status updated.');
     }
     expect(await mergeRan($)).toBe(false);
-    await say($, 'yes');
-    expect(await actOn($, { ...MERGE_446, pulls: ['447'], quote: 'yes' })).toContain(
-      'nothing granted',
-    );
-    expect(await actOn($, { ...MERGE_446, quote: 'yes' })).toContain('granted by "yes"');
+    await say($, 'merge 446');
+    expect(await actOn($, MERGE_446)).toContain('granted by "merge 446"');
     expect(await mergeRan($)).toBe(true);
     expect(await mergeRan($)).toBe(false);
   });
@@ -658,6 +754,15 @@ describe('taking a grant back', () => {
     expect(await actOn($, { cancel: true, quote: "don't" })).toContain('took back');
     await say($, 'thanks');
     expect(await mergeRan($)).toBe(false);
+  });
+  test('cancel takes back during a marked turn', async ($, on) => {
+    fakeWorld(on, merging());
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await endTurn($);
+    await say($, "actually don't");
+    await say($, '<automation source="pr-watch" consent="never">ready</automation>');
+    expect(await actOn($, { cancel: true, quote: "don't" })).toContain('took back');
   });
   test('cancel needs a quote of the latest message', async ($, on) => {
     fakeWorld(on, merging());

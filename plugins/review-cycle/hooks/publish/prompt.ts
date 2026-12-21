@@ -18,7 +18,7 @@ export function heardPrompt(e: PromptEvent): PromptEvent {
   const queued = running && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge';
   publishState.said = {
     text: typed,
-    before: publishState.said.pending ?? publishState.lastAnswer,
+    before: publishState.lastAnswer,
     origin: e.origin.kind,
     queued,
   };
@@ -48,18 +48,6 @@ export function suspendQuote(): void {
 
 export function answeredTurn(e: Input<HookFor<'turn.complete'>>): void {
   if (e.agentId) return;
-  const { said, lastAnswer } = publishState;
-  const pending = said.pending ?? lastAnswer;
-  // Keep the pending question separate from a status-only answer.
-  if (said.stale || said.pending) {
-    publishState.said = {
-      ...said,
-      stale: false,
-      pending:
-        said.stale && !e.answer.includes('?') && pending.trimEnd().endsWith('?')
-          ? pending
-          : undefined,
-    };
-  }
   publishState.lastAnswer = e.answer;
+  if (publishState.said.stale) publishState.said = { ...publishState.said, stale: false };
 }

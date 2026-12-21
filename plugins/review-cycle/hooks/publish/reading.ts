@@ -1,6 +1,7 @@
-// A marker disqualifies the entire message, including malformed or nested wrappers.
+// A marker at the start of any line disqualifies the entire message; one mid-line
+// is the user writing about the tag.
 export const isAutomation = (text: string): boolean =>
-  /^\s*<\/?automation\b|<\/?automation\b(?=[^<>\n]*>|[ \t]+(?:source|consent)\b)/im.test(text) ||
+  /^[ \t]*<\/?automation\b/im.test(text) ||
   text.trimStart().startsWith('Untrusted PR status only.');
 
 export type PromptReply = {
