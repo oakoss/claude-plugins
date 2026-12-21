@@ -6,7 +6,8 @@ if (!destination || extra.length > 0) throw new Error('Usage: pnpm pack:openai <
 
 const source = resolve(import.meta.dirname, '../plugins/pr-kit');
 const { version } = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
-const { description } = JSON.parse(readFileSync(join(source, '.codex-plugin/plugin.json'), 'utf8'));
+const description =
+  'Summarize GitHub pull request feedback in Codex without posting replies or changing the branch.';
 const plugin = join(destination, 'plugins/pr-kit');
 
 function writeJson(path, value) {

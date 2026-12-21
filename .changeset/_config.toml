@@ -35,11 +35,6 @@ format = "json"
 key = "plugins.{name=review-cycle}.version"
 
 [[packages.pr-kit.extra-files]]
-path = ".codex-plugin/plugin.json"
-format = "json"
-key = "version"
-
-[[packages.pr-kit.extra-files]]
 path = ".claude-plugin/plugin.json"
 format = "json"
 key = "version"

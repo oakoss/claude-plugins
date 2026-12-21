@@ -61,11 +61,8 @@ describe.each(plugins)('the %s plugin', (name) => {
   });
 });
 
-test('Codex exposes only the shared PR feedback reader', () => {
-  const { name, skills } = json('plugins/pr-kit/.codex-plugin/plugin.json');
-  expect(name).toBe('pr-kit');
-  expect(skills).toBe('./skills/get-pr-comments');
-  expect(existsSync(path.join(ROOT, 'plugins/pr-kit', skills, 'SKILL.md'))).toBe(true);
+test('the Claude PR Kit tree does not advertise its write workflows to Codex', () => {
+  expect(existsSync(path.join(ROOT, 'plugins/pr-kit/.codex-plugin/plugin.json'))).toBe(false);
 });
 
 const byName = (a: string[], b: string[]) => (a[0] ?? '').localeCompare(b[0] ?? '');
