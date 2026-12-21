@@ -193,8 +193,8 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
         init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number };
       },
     ) => {
-      await w.hold?.(e.argv.join(' '));
       w.calls.push({ argv: e.argv, env: e.init?.env, init: e.init });
+      await w.hold?.(e.argv.join(' '));
       if (e.argv[1] === '-c' && e.argv[2] === '-l') {
         if (w.ownAliases === 'throw') return { deny: 'timed out' };
         const r = w.ownAliases ?? { exitCode: 127, stdout: '' };
@@ -211,8 +211,11 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
       const top = w.toplevel?.(a);
       if (top !== undefined) return ok(top);
       if (a.includes('--show-toplevel')) {
-        const here = !a.includes(' -C ') || a.includes(' -C . ');
-        const at = here ? (e.init?.cwd ?? w.root ?? '/repo') : '/repo';
+        const c = e.argv.indexOf('-C');
+        const dir = c === -1 ? '.' : (e.argv[c + 1] ?? '.');
+        const here = e.init?.cwd ?? w.root ?? '/repo';
+        const inRoot = w.root !== undefined && (dir === w.root || dir.startsWith(`${w.root}/`));
+        const at = dir === '.' ? here : inRoot ? w.root : '/repo';
         return ok(`${at}\n/repo/.git\n`);
       }
       if (a.includes('--verify -q HEAD^{commit}')) {

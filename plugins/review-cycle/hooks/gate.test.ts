@@ -220,6 +220,12 @@ describe('where the commit lands', () => {
     await say($, 'push it');
     expect(denied(await bash($, 'git push'), 'another worktree')).toBe(false);
   });
+  test('after a move, a command naming the worktree it moved to runs there', async ($, on) => {
+    const w = fakeWorld(on);
+    await bash($, 'ls');
+    w.root = '/wt';
+    expect(ran(await bash($, 'git -C /wt commit -m x'))).toBe(true);
+  });
   test('after a move, the worktree it left is the other one', async ($, on) => {
     const w = fakeWorld(on);
     await bash($, 'ls');

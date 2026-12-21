@@ -99,7 +99,7 @@ describe('reviews that do not count, and say so', () => {
     await held;
     await finishLeg($, agentId, false);
     release?.();
-    await moving;
+    expect(ran(await moving)).toBe(true);
     const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
     expect(status.reviews).toBe(0);
   });
