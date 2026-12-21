@@ -1,10 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { expect, test } from 'vitest';
+
+import { checkStatus, fixture, scenarios } from './pr-status';
 
 const root = resolve(import.meta.dirname, '..');
 const source = join(root, 'plugins/pr-kit');
@@ -56,6 +58,13 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
     'plugins/pr-kit/LICENSE',
     'plugins/pr-kit/plugin.json',
     `plugins/pr-kit/${reader}`,
+    'plugins/pr-watch/LICENSE',
+    'plugins/pr-watch/plugin.json',
+    'plugins/pr-watch/skills/pr-status/SKILL.md',
+    'plugins/pr-watch/skills/pr-status/hooks/github.ts',
+    'plugins/pr-watch/skills/pr-status/hooks/read.ts',
+    'plugins/pr-watch/skills/pr-status/hooks/watch.ts',
+    'plugins/pr-watch/skills/pr-status/status.mjs',
     'plugins/session/.codex-plugin/plugin.json',
     'plugins/session/LICENSE',
     'plugins/session/hooks/hooks.json',
@@ -91,6 +100,7 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
     name: 'oakoss-portable',
     plugins: [
       { name: 'pr-kit', source: { source: 'local', path: './plugins/pr-kit' } },
+      { name: 'pr-watch', source: { source: 'local', path: './plugins/pr-watch' } },
       { name: 'comment-check', source: { source: 'local', path: './plugins/comment-check' } },
       { name: 'session', source: { source: 'local', path: './plugins/session' } },
     ],
@@ -106,6 +116,15 @@ test('portable packages isolate the feedback reader and each plugin’s hooks', 
     );
   expect(pack).toThrow(/EEXIST/);
 });
+
+test.for(Object.entries(scenarios))(
+  'one-shot status outside the checkout — %s',
+  ([, check], { onTestFinished }) => {
+    const { cwd, catalog } = build(onTestFinished);
+    check(fixture(cwd, join(catalog, 'plugins/pr-watch/skills/pr-status/status.mjs')));
+  },
+  15_000,
+);
 
 // A manifest path alone cannot prove what a host actually exposes.
 test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
@@ -133,6 +152,7 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
     ).toEqual(claudeSkills);
     run('codex', 'plugin', 'marketplace', 'add', catalog);
     run('codex', 'plugin', 'add', 'pr-kit@oakoss-portable');
+    run('codex', 'plugin', 'add', 'pr-watch@oakoss-portable');
     const server = spawn('codex', ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] });
     const lines = createInterface({ input: server.stdout });
     const replies = lines[Symbol.asyncIterator]();
@@ -161,11 +181,21 @@ test.runIf(process.env.OAKOSS_DISCOVERY === '1')(
       const [entry] = skills.data;
       expect(entry.errors).toEqual([]);
       const installed = entry.skills.filter((skill: { scope: string }) => skill.scope !== 'system');
-      expect(installed).toMatchObject([{ name: 'pr-kit:get-pr-comments', enabled: true }]);
+      installed.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+      expect(installed).toMatchObject([
+        { name: 'pr-kit:get-pr-comments', enabled: true },
+        { name: 'pr-watch:pr-status', enabled: true },
+      ]);
+      expect(installed[1].path).toContain(join(home, 'plugins/cache/oakoss-portable/pr-watch/'));
+      for (const file of ['SKILL.md', 'status.mjs'])
+        expect(readFileSync(join(dirname(installed[1].path), file), 'utf8')).toBe(
+          readFileSync(join(root, 'plugins/pr-watch/portable', file), 'utf8'),
+        );
       expect(installed[0].path).toContain(join(home, 'plugins/cache/oakoss-portable/pr-kit/'));
       expect(readFileSync(installed[0].path, 'utf8')).toBe(
         readFileSync(join(catalog, 'plugins/pr-kit', reader), 'utf8'),
       );
+      checkStatus(fixture(cwd, join(dirname(installed[1].path), 'status.mjs')));
       const hooks = await request(3, 'hooks/list', { cwds: [cwd] });
       expect(hooks.data).toMatchObject([{ hooks: [], warnings: [], errors: [] }]);
     } finally {

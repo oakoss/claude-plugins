@@ -105,3 +105,31 @@ claude plugin install pr-watch@oakoss
 ```
 
 pr-watch is a mod: Claude Code runs its hooks module itself.
+
+## One-shot status in Codex
+
+Use Node with native TypeScript support and an authenticated `gh`. From this
+repository, choose an unused directory for the local marketplace.
+
+```bash
+pnpm pack:openai ./local-marketplace
+codex plugin marketplace add "$PWD/local-marketplace"
+codex plugin add pr-watch@oakoss-portable
+```
+
+Ask `pr-watch:pr-status` for a PR URL or a number and repository. The reader
+also accepts a head branch and defaults to the current branch inside a checkout.
+It resolves the PR, reads its status once and exits. It installs no hooks and
+starts no background watch.
+
+The installed skill's `status.mjs` writes JSON. A successful read exits zero
+even for failing checks. Look at `summary`, `required` and `reviewDecision`
+separately. Required checks describe the contexts GitHub returned for the head.
+For a merged PR, `checkedCommit` identifies the merge commit and `required` is
+null. The reader does not follow later commits on the base branch.
+
+An unsuccessful read exits nonzero with `stale`, `unavailable` or `rate-limited`.
+The reader follows pages of check suites, runs within each suite and rollup
+contexts. It withholds the verdict if pages are incomplete or the PR, checked
+commit or check counts change during the read. GitHub can update checks between
+requests. Recheck before acting on the sampled result.
