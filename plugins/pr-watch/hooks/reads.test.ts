@@ -731,7 +731,7 @@ describe('GitHub out of reach', () => {
     expect(await lineIn(ui)).toMatch(/^#128 ● CI \d+m\d\ds$/);
     // Back online, a running line is read every 10 s again, no more often.
     const before = reads(seen.runs);
-    await clock.advance(30_000);
+    await clock.advance(30_000, 1000);
     expect(reads(seen.runs) - before).toBe(3);
   });
 

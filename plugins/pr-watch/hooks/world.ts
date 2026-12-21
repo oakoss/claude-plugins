@@ -16,10 +16,12 @@ export function pollClock(on: any, firstPoll = 1000) {
     event === 'clock.now' ? on('clock.now', () => ({ value: now })) : on(event, hook),
   );
   const tickAfter = async (ms: number) => {
+    if (!(ms > 0)) throw new Error(`tickAfter needs a positive step, got ${ms}`);
     now += ms;
     await clock.advance(1000);
   };
-  // Sample each possible five-second burst poll and the requested endpoint.
+  // Ticks every `step` from firstPoll, and at the endpoint. A read due between ticks
+  // runs at the next one, so checking how often reads happen needs step 1000.
   const advance = async (ms: number, step: 1000 | 5000 = 5000) => {
     const first = T0 + (firstPoll % step);
     let remaining = ms;
