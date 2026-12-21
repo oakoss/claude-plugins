@@ -2,4 +2,4 @@
 review-cycle: minor
 ---
 
-With stopBefore set to merge, the assigned Codex workflow can push a reviewed topic commit and open its PR without repeated prompts. It requires an independent review and passing checks, then asks about the specific PR and stops. Merge remains a separate user decision. Native dry runs and portable PR Kit previews cannot publish.
+A trusted host must call `codexWorkflow` to publish assigned work. With `stopBefore` set to `merge`, it can push a topic commit and open its PR without further prompts after independent review and a passing `git diff --check`. Other planned checks leave the pass incomplete. The workflow asks about merging the specific PR and stops. Native dry runs and portable PR Kit previews cannot publish.

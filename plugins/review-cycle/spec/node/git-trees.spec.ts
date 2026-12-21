@@ -477,6 +477,60 @@ describe('assigned Codex workflow', () => {
     expect(pushes).not.toHaveBeenCalled();
     expect(gh).not.toHaveBeenCalled();
   });
+
+  test('a planned check other than git diff --check leaves the pass incomplete', async () => {
+    const { host, context, job } = await assignedFixture();
+    context.request = await liveReviewRequest(git, repo, {
+      ...context.request,
+      baseRef: context.request.base,
+      checks: ['git diff --check', 'pnpm test'],
+    });
+    job.passId = context.request.passId;
+    vi.spyOn(codex, 'codexReviewer').mockImplementation((_root, _signal, thread) => {
+      thread?.('independent');
+      return job.reviewer('codex/code-reviewer')!;
+    });
+    expect(await codexPreflight(host, job).preview()).toBe('incomplete');
+  });
+
+  test.each([true, false])('two Codex legs sharing a thread: %s', async (shared) => {
+    const { host, context, job } = await assignedFixture();
+    context.request = await liveReviewRequest(git, repo, {
+      ...context.request,
+      baseRef: context.request.base,
+      legs: [...context.request.legs, { provider: 'codex', role: 'general', required: true }],
+    });
+    job.passId = context.request.passId;
+    const reviewer = vi
+      .spyOn(codex, 'codexReviewer')
+      .mockImplementation((_root, _signal, thread) => {
+        const runner = job.reviewer('codex/code-reviewer')!;
+        return {
+          ...runner,
+          run(task) {
+            thread?.(shared ? 'same-thread' : task.legId);
+            return runner.run(task);
+          },
+        };
+      });
+    const client = codexPreflight(host, job);
+    expect(await client.preview()).toBe(shared ? 'incomplete' : 'preview');
+    expect(reviewer).toHaveBeenCalledTimes(2);
+  });
+
+  test('refuses a real default branch even when its tip matches the expected push', async () => {
+    const { context, remote, client, pushes, review } = await workflow();
+    context.previous = context.request.base;
+    g('push', '-q', remote, `${context.previous}:refs/heads/topic`);
+    review.mockImplementationOnce(() => {
+      g('--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/topic');
+    });
+    expect(await client.publish()).toBe('stale');
+    expect(review).toHaveBeenCalledOnce();
+    expect(g('ls-remote', '--symref', remote, 'HEAD')).toContain('ref: refs/heads/topic\tHEAD');
+    expect(pushes).not.toHaveBeenCalled();
+  });
+
   test('no write when the author is the only reviewer', async () => {
     const { client, context, job, pushes } = await workflow();
     vi.mocked(codex.codexReviewer).mockImplementation((_root, _signal, thread) => {
@@ -816,7 +870,17 @@ describe('Codex publication previews', () => {
     expect(events).toEqual([]);
   });
 
-  test('rechecks settings, remote default and snapshot after review', async () => {
+  test('the assigned branch cannot also be the base', async () => {
+    const { job, context, assigned, review, remote } = await assignedFixture();
+    context.previous = context.request.base;
+    g('push', '-q', remote, `${context.previous}:refs/heads/topic`);
+    context.baseBranch = context.branch;
+    job.baseBranch = context.branch;
+    expect(await assigned().preview()).toBe('unavailable');
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  test('rechecks settings, missing remote HEAD and snapshot after review', async () => {
     const { job, assigned, remote, review } = await assignedFixture();
     const settings = job.settings;
     review.mockImplementationOnce(() => {

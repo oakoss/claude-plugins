@@ -186,8 +186,9 @@ that displays the question in the conversation. Keep the assignment and
 executors in the coordinator. Never take them from tool arguments or chat.
 
 1. Call `publish()` with the topic push in the live context. A separate
-   report-only reviewer and successful checks are required. The workflow
-   pushes the reviewed commit without force and verifies the remote tip.
+   report-only reviewer and a passing `git diff --check` are required.
+   Any other planned check leaves the pass incomplete. The workflow pushes
+   the reviewed commit without force and verifies the remote tip.
 2. Update the context to the PR with that tip and call `publish()` again.
    The same review covers the unchanged pass. The workflow checks the
    destination and coverage again before creating the PR through GitHub.
@@ -208,8 +209,10 @@ and `</automation>`. PR Watch notices and reviewer timeout prompts use this
 format. An automation marker excludes the whole message from consent. A
 missing marker does not prove that a person wrote the message.
 
-Claude keeps the pending question across marked turns. Messages submitted
-into a running turn can still stop a step, but cannot grant one.
+Claude suspends the user's last quote during a marked turn. A status update
+leaves a pending question open. A new question replaces it. Claude accepts
+composer and Remote Control replies even during a running turn. An SDK
+message injected into a running turn cannot grant a step.
 
 For Codex, `ask(question, reply)` gives the client a private callback for
 the direct answer to that question. Never expose it to tools, queues or
