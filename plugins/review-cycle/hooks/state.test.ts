@@ -173,6 +173,18 @@ describe('a reload of the module', () => {
       expect.stringContaining('it reviewed /repo, not the worktree the session is in'),
     ]);
   });
+  test('a leg taken back that aborts in another worktree says it did not finish', async ($, on) => {
+    const w = fakeWorld(on);
+    reloadInto(
+      on,
+      keptRecord({ legs: [['leg-before', { ...runningLeg(w, NOW), spawnTop: '/repo' }]] }),
+    );
+    w.root = '/wt';
+    await startSession($);
+    await finishLeg($, 'leg-before', true);
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status' }));
+    expect(status.droppedReviews).toEqual([expect.stringContaining('it did not finish')]);
+  });
   test('takes back a finished review, so the commit goes through', async ($, on) => {
     const w = fakeWorld(on);
     const tree = treeId(w, w.work);
