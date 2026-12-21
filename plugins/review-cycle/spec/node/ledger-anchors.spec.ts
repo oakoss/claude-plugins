@@ -11,15 +11,15 @@ test('the first review tests the guard and follows its consumers', () => {
   const fanOut = text.split('### Phase 3: Fan-out (parallel)')[1]?.split('### Phase 4:')[0] ?? '';
   expectAnchors(fanOut, 'Phase 3', [
     [
-      'In iteration 1, ask `code-reviewer` and Codex the same question about the diff.',
+      '**In iteration 1, `code-reviewer` and Codex both get this question first, then their own:**',
       'shared first pass',
     ],
     [
-      'What single assumption makes this change safe, and which test fails when you break its guard in your private copy?',
+      'what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name that test, or say that none failed or that nothing guards it.',
       'guard mutation',
     ],
     [
-      'Report the failing test or say that none failed, then check consumers a text search can miss, including schemas and columns, wire formats and the pinned library’s source.',
+      "Then check the consumers a text search misses: schemas and columns, wire formats, the pinned library's source.",
       'uncovered consumers',
     ],
   ]);

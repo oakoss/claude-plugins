@@ -164,9 +164,12 @@ In a single conversation turn, invoke ALL of the following:
 
    `review-cycle:maintainability-auditor` is **not** in this loop: it runs once after the loop (Phase 7), on the code you will commit.
 
-   **Give each leg a falsifiable question, the Codex leg included**, composed before step 1 assembles the Codex invocation and appended to that leg's `<brief>` on the same single-line, no-double-quotes terms. A question is a claim this change depends on that a command could refute: "Are the tests thorough?" is a topic; "Which of these new assertions still pass when the code under them is broken?" is a question. Derive it from the diff, not from the agent's job description. The shapes that pay:
+   **Give each leg a falsifiable question, the Codex leg included**, composed before step 1 assembles the Codex invocation and appended to that leg's `<brief>` on the same single-line, no-double-quotes terms. A question is a claim this change depends on that a command could refute: "Are the tests thorough?" is a topic; "Which of these new assertions still pass when the code under them is broken?" is a question. Derive it from the diff, not from the agent's job description.
 
-   - In iteration 1, ask `code-reviewer` and Codex the same question about the diff. What single assumption makes this change safe, and which test fails when you break its guard in your private copy? Report the failing test or say that none failed, then check consumers a text search can miss, including schemas and columns, wire formats and the pinned library’s source.
+   **In iteration 1, `code-reviewer` and Codex both get this question first, then their own:** what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name that test, or say that none failed or that nothing guards it. Then check the consumers a text search misses: schemas and columns, wire formats, the pinned library's source.
+
+   The shapes that pay for a leg's own question:
+
    - `code-reviewer` — do the old path and the new path agree on the same inputs, or does some behavioral claim the change rests on survive being run? From iteration 2, when Phase 6 named importers outside the diff, ask instead which of those callers behave differently, measured old against new on their existing inputs.
    - `pr-test-analyzer` — which changed output paths survive being broken? From iteration 2, ask only about the guards this cycle's fixes added.
    - `silent-failure-hunter` — which of these error paths still reports success when the dependency genuinely fails?

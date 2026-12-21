@@ -2,4 +2,4 @@
 review-cycle: patch
 ---
 
-The first review asks the code reviewer and Codex to break a guard in a private copy, report which test catches it and trace less obvious consumers. A proposed check must catch the historical defect in a recorded run.
+In the first round of a review, the code reviewer and Codex now name the one assumption that makes the change safe, break the guard behind it in their own copy and report which test fails, if any. They also check consumers a text search misses, such as schemas, wire formats and a pinned library's source. A check proposed for a recurring finding comes with a run showing it fails on the old, bad state.
