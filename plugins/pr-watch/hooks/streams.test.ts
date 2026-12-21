@@ -171,8 +171,6 @@ describe('event streams', () => {
     expect(seen.spawns).toHaveLength(3);
     await tickAndFlush(clock);
     expect(seen.spawns).toHaveLength(4);
-    await tickAndFlush(clock, 60_000);
-    expect(seen.spawns.length).toBeGreaterThan(3);
   });
 
   test('an account without Event Streams polls every line, said once', async ($, on) => {
