@@ -24,7 +24,7 @@ const commits=[{sha:process.env.DUPLICATE?prefix[0].sha:pr.headRefOid,commit:{me
 const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'}];
 prefix[0].commit.message='Fixes typo';
 prefix[1].commit.message='Closes DEM-99';
-prefix[2].commit.message='Other work\\n\\nRefs XYZ-2';
+prefix[2].commit.message='Other work\\n\\nRefs XYZ-2\\nCloses #42\\nFixes typo';
 if(process.env.NESTED)files[0].patch='-    "version": "^1.0.0"\\n+    "version": "^1.1.0"';
 function answer(value){console.log(JSON.stringify(value))}
 if(cmd==='repo view')answer(repo);
@@ -191,10 +191,12 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     });
     if (name !== 'ship') expect(run({ DRIFT: '1' }).unavailable).toMatch(/changed/);
     if (['ship', 'merge', 'make-pr-easy-to-review'].includes(name)) {
+      // Another tracker's items are reported and never looked up in tm.
+      const others = name === 'ship' ? [] : ['Closes #42', 'Refs XYZ-2'];
       expect(result.squash).toMatchObject({
         tracker: { project: 'DEM' },
-        missing: ['Closes DEM-2'],
-        proposed: ['Refs DEM-3', 'Closes DEM-2'],
+        missing: [...others, 'Closes DEM-2'],
+        proposed: ['Refs DEM-3', ...others, 'Closes DEM-2'],
         items: [
           { key: 'DEM-3', afterShip: 'todo' },
           { key: 'DEM-2', afterShip: 'in_review' },

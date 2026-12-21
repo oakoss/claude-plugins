@@ -126,7 +126,10 @@ function epic(key) {
   return { tracker, key, layers, held: [...remaining.values()] };
 }
 
-function footers(messages, tracker) {
+// Any tracker's item is reported (`#42`, `ENG-123`, `cpl-v0gn`); only a mapped tm key is looked up.
+const itemRef = /^(?:#[1-9]\d*|[a-z]\w*-[\w.]+)$/i;
+
+function footers(messages) {
   const lines = new Set();
   for (const message of messages) {
     for (const line of message.trimEnd().split(/\r?\n/).toReversed()) {
@@ -134,7 +137,7 @@ function footers(messages, tracker) {
       const match = /^(Closes|Fixes|Refs)\s+([\w.-]+|#\d+)\s*$/i.exec(line);
       if (!match) {
         if (!/^[\w-]+: /.test(line)) break;
-      } else if (mappedKey(match[2], tracker)) {
+      } else if (itemRef.test(match[2])) {
         lines.add(`${/^refs$/i.test(match[1]) ? 'Refs' : 'Closes'} ${match[2]}`);
       }
     }
@@ -144,14 +147,11 @@ function footers(messages, tracker) {
 
 function squash(messages, body = '') {
   const tracker = mapping();
-  const trailers = footers(
-    messages.map((message) => message.split('\n').slice(1).join('\n')),
-    tracker,
-  );
+  const trailers = footers(messages.map((message) => message.split('\n').slice(1).join('\n')));
   const branch = trailers.filter(
     (line) => !line.startsWith('Refs ') || !trailers.includes(`Closes ${line.slice(5)}`),
   );
-  const existing = footers([body], tracker);
+  const existing = footers([body]);
   const conflicts = branch.filter((line) =>
     existing.some((old) => old !== line && old.split(' ')[1] === line.split(' ')[1]),
   );
@@ -160,6 +160,7 @@ function squash(messages, body = '') {
   ];
   const items = [];
   for (const key of new Set(proposed.map((line) => line.split(' ')[1]))) {
+    if (!mappedKey(key, tracker)) continue;
     // A footer can name an Issue archived since; report it rather than refuse the preview.
     const { fields } = issue(key, tracker, true);
     const closes = proposed.includes(`Closes ${key}`);
