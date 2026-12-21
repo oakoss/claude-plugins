@@ -2,4 +2,4 @@
 review-cycle: minor
 ---
 
-Add a publication gate for trusted Codex hosts. Branch pushes and PR creation require current review evidence, passing observed checks and one-use human approval. The gate checks the destination before dispatch and confirms the result before reporting success. Hosts without a trusted approval control and conditional writer must keep publishing disabled.
+Codex publication remains disabled. The gate requires a trusted host to verify the destination, execute planned checks on the reviewed snapshot, collect one-use human approval and confirm the write. The Claude and Codex runners do not yet supply observed check results. Only local fixtures exercise successful publication.

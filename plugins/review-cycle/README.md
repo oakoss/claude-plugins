@@ -174,6 +174,15 @@ The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp_
 
 ## Codex publication service
 
+Codex publication is disabled. No production host registers the gate or the
+Claude and Codex review runners. Both runners return empty check observations,
+so their reports alone leave publication coverage incomplete. A trusted host
+must execute the planned checks against the reviewed snapshot and attach
+observed results to the corresponding receipts. Reviewer claims cannot supply
+that evidence. Only local test fixtures exercise a successful write.
+
+### Requirements for a host integration
+
 `publicationGate` in `hooks/codex-publication.ts` is for a trusted host that owns
 the write credentials. The Claude plugin does not install this service or
 intercept Codex tools. Keep raw shell, GitHub CLI and direct MCP writes
