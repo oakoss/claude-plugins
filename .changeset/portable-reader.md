@@ -2,4 +2,4 @@
 pr-kit: patch
 ---
 
-Build a reader-only marketplace with `pnpm pack:openai <new-directory>` and install `pr-kit@oakoss-portable` in Codex. The package omits Claude's write workflows so hosts that scan every skill directory can only discover the PR feedback reader.
+Build the portable marketplace with `pnpm pack:openai <new-directory>` and install `pr-kit@oakoss-portable` in Codex. The package includes the read-only feedback reader and seven workflow previews. It excludes Claude's write workflows.
