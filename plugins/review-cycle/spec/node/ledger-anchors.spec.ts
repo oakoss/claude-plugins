@@ -4,7 +4,26 @@
 
 import { expect, test } from 'vitest';
 
-import { skillText } from './agents';
+import { expectAnchors, skillText } from '../../../../tests/skills';
+
+test('the first review tests the guard and follows its consumers', () => {
+  const text = skillText('review-cycle', 'review');
+  const fanOut = text.split('### Phase 3: Fan-out (parallel)')[1]?.split('### Phase 4:')[0] ?? '';
+  expectAnchors(fanOut, 'Phase 3', [
+    [
+      'In iteration 1, ask `code-reviewer` and Codex the same question about the diff.',
+      'shared first pass',
+    ],
+    [
+      'What single assumption makes this change safe, and which test fails when you break its guard in your private copy?',
+      'guard mutation',
+    ],
+    [
+      'Report the failing test or say that none failed, then check consumers a text search can miss, including schemas and columns, wire formats and the pinned library’s source.',
+      'uncovered consumers',
+    ],
+  ]);
+});
 
 test('every brief carries the ledger, and changed code reopens an entry', () => {
   const text = skillText('review-cycle', 'review');
@@ -64,6 +83,13 @@ test('a recurring class is proposed as a project rule, never written unasked', (
   expect(text).toContain('in the words of a class Phase 3 kept when one fits');
   expect(text).toContain("and keep the first read's `classes`; Phase 9 needs them.");
   expect(text).toContain('When the answer lists `propose`, a finding keeps recurring');
+  const summary = text.split('### Phase 9: Final summary')[1]?.split('### Phase 10:')[0] ?? '';
+  expectAnchors(summary, 'propose', [
+    [
+      'Before proposing a check, run it against a copy of the historical bad state and quote the command and nonzero exit status that show it caught the defect.',
+      'historical failure',
+    ],
+  ]);
   expect(text).toContain('(code, then a check, then a line in the project');
   expect(text).toContain(
     "Never write one without the user's yes; under a job (Phase 1), report them instead.",
