@@ -126,8 +126,8 @@ function epic(key) {
   return { tracker, key, layers, held: [...remaining.values()] };
 }
 
-// Any tracker's item is reported (`#42`, `ENG-123`, `cpl-v0gn`); only a mapped tm key is looked up.
-const itemRef = /^(?:#[1-9]\d*|[a-z]\w*-[\w.]+)$/i;
+// Any tracker's item is reported (`#42`, `ENG-123`, `my-app-a3f8`); only a mapped tm key is looked up.
+const itemRef = /^(?:#[1-9]\d*|[a-z][\w-]*-[\w.]+)$/i;
 
 function footers(messages) {
   const lines = new Set();
@@ -206,17 +206,24 @@ function versionAt(filename, ref) {
     .split('/')
     .map((part) => encodeURIComponent(part))
     .join('/');
+  const { version } = api(
+    `repos/{owner}/{repo}/contents/${path}?ref=${ref}`,
+    '-H',
+    'Accept: application/vnd.github.raw+json',
+  );
+  return typeof version === 'string' && version.trim() ? version : null;
+}
+
+// A null side has no version there; one that could not be read makes the entry unverified.
+function versionChange({ filename, previous_filename, status }, pr) {
   try {
-    const manifest = api(
-      `repos/{owner}/{repo}/contents/${path}?ref=${ref}`,
-      '-H',
-      'Accept: application/vnd.github.raw+json',
-    );
-    return typeof manifest.version === 'string' && manifest.version.trim()
-      ? manifest.version
-      : null;
+    return {
+      filename,
+      from: status === 'added' ? null : versionAt(previous_filename ?? filename, pr.baseRefOid),
+      to: status === 'removed' ? null : versionAt(filename, pr.headRefOid),
+    };
   } catch {
-    return null;
+    return { filename, unverified: true };
   }
 }
 
@@ -235,7 +242,7 @@ function ship(base) {
   const oid = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
   const head = git('rev-parse', 'HEAD').trim();
   const range = `${oid}..${head}`;
-  const commits = git('log', '--format=%B%x00', range, '--').split('\0');
+  const commits = git('log', '-z', '--format=%B', range, '--').split('\0');
   const result = {
     repository,
     branch,
@@ -375,15 +382,11 @@ function pull(workflow, id) {
           /(^|\/)(package\.json|CHANGELOG\.md)$|^\.changeset\/.*\.md$/.test(f.filename),
         )
         .map(({ filename, status, patch }) => ({ filename, status, patch: patch ?? null }));
-      const manifests = result.releaseFiles.filter((f) => /(^|\/)package\.json$/.test(f.filename));
+      const manifests = files.filter((f) => /(^|\/)package\.json$/.test(f.filename));
       requireData(manifests.length, 'Missing version evidence');
       result.versions = manifests
-        .map(({ filename }) => ({
-          filename,
-          from: versionAt(filename, pr.baseRefOid),
-          to: versionAt(filename, pr.headRefOid),
-        }))
-        .filter(({ from, to }) => !from || !to || from !== to);
+        .map((file) => versionChange(file, pr))
+        .filter(({ from, to, unverified }) => unverified || from !== to);
     } else
       result.files = files.map(({ filename, additions, deletions, status }) => ({
         filename,
