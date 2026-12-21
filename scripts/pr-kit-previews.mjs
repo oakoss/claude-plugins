@@ -30,7 +30,7 @@ const workflows = {
   'release-check': [
     'release versions and changelog risks',
     'a release PR number or no argument for discovery',
-    'List top-level version changes from the base and head manifests. A null side has no version there, as for a package the PR adds or removes; a renamed package is listed as both. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence. Separate failing and pending checks. Flag unavailable patches or base drift as unverified. Release approval remains separate.',
+    'List top-level version changes from the merge base and head manifests. A null side has no version there, as for a package the PR adds or removes; a renamed package is listed as both. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence. Separate failing and pending checks. Flag unavailable patches or base drift as unverified. Release approval remains separate.',
   ],
   ship: [
     'a branch push and PR draft',

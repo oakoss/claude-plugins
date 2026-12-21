@@ -230,12 +230,12 @@ function splitRename(file) {
 }
 
 // A null side has no version there; one that could not be read makes the entry unverified.
-function versionChange({ filename, status }, pr) {
+function versionChange({ filename, status }, base, head) {
   try {
     return {
       filename,
-      from: ['added', 'copied'].includes(status) ? null : versionAt(filename, pr.baseRefOid),
-      to: status === 'removed' ? null : versionAt(filename, pr.headRefOid),
+      from: ['added', 'copied'].includes(status) ? null : versionAt(filename, base),
+      to: status === 'removed' ? null : versionAt(filename, head),
     };
   } catch {
     return { filename, unverified: true };
@@ -400,8 +400,12 @@ function pull(workflow, id) {
         .map(({ filename, status, patch }) => ({ filename, status, patch: patch ?? null }));
       const manifests = result.releaseFiles.filter((f) => f.filename.endsWith('package.json'));
       requireData(manifests.length, 'Missing version evidence');
+      // GitHub's file list is measured from the merge base, not from the base branch's tip.
+      const { merge_base_commit: base } = api(
+        `repos/{owner}/{repo}/compare/${pr.baseRefOid}...${pr.headRefOid}?per_page=1`,
+      );
       result.versions = manifests
-        .map((manifest) => versionChange(manifest, pr))
+        .map((manifest) => versionChange(manifest, base.sha, pr.headRefOid))
         .filter(({ from, to, unverified }) => unverified || from !== to);
     } else
       result.files = files.map(({ filename, additions, deletions, status }) => ({

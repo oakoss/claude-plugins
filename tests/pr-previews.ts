@@ -29,6 +29,7 @@ prefix[0].commit.message='Closes DEM-98';
 prefix[1].commit.message='Closes DEM-99';
 prefix[2].commit.message='Other work\\n\\nRefs XYZ-2\\nRefs my-app-a3f8\\nCloses #42\\nFixes typo';
 if(process.env.NESTED)files[0].patch='-    "version": "^1.0.0"\\n+    "version": "^1.1.0"';
+const mergeBase='c'.repeat(40);
 function answer(value){console.log(JSON.stringify(value))}
 if(cmd==='repo view')answer(repo);
 else if(cmd==='pr view'){
@@ -51,11 +52,12 @@ else if(cmd==='pr checks'){
  const path=args[3].split('?')[0];
  const contents='repos/{owner}/{repo}/contents/';
  if(path.startsWith(contents)){
-  const side={[pr.baseRefOid]:'base',[pr.headRefOid]:'head'}[args[3].split('?ref=')[1]];
+  const side={[mergeBase]:'base',[pr.headRefOid]:'head'}[args[3].split('?ref=')[1]];
   const manifest=manifests[path.slice(contents.length)+'@'+side];
   if(!manifest||!args.includes('Accept: application/vnd.github.raw+json'))process.exit(3);
   answer(manifest);
  }
+ else if(path==='repos/{owner}/{repo}/compare/'+pr.baseRefOid+'...'+pr.headRefOid)answer({merge_base_commit:{sha:mergeBase}});
  else if(path.endsWith('/stacks'))answer([]);
  else if(path.endsWith('/commits')&&args.includes('--paginate'))answer([prefix,commits]);
  else if(path.endsWith('/files')&&args.includes('--paginate'))answer([files]);
@@ -245,7 +247,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     }
     if (name === 'release-check') {
       expect(skill).toContain(
-        'List top-level version changes from the base and head manifests. A null side has no version there, as for a package the PR adds or removes; a renamed package is listed as both. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence.',
+        'List top-level version changes from the merge base and head manifests. A null side has no version there, as for a package the PR adds or removes; a renamed package is listed as both. Report an unverified entry as unknown, never as unchanged. Use the patches to identify consumed bump files and missing evidence.',
       );
       const others = [
         { filename: 'plugins/added/package.json', from: null, to: '0.1.0' },
