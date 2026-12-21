@@ -18,6 +18,14 @@ function read(command, args, checks = false) {
       GIT_NO_LAZY_FETCH: '1',
     },
   });
+  // Measured on gh 2.108.0: a PR with no checks exits 1, prints nothing and says so on stderr.
+  if (
+    checks &&
+    result.status === 1 &&
+    !result.stdout.trim() &&
+    result.stderr.startsWith('no checks reported')
+  )
+    return '[]';
   requireData(
     result.status === 0 || (checks && [1, 8].includes(result.status) && result.stdout.trim()),
     `Cannot verify ${command} ${args[0]}`,
@@ -63,14 +71,14 @@ function tm(...args) {
   return answer.data;
 }
 
-function issue(key, tracker) {
+function issue(key, tracker, archivedOk = false) {
   requireData(
     tracker && /^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(key) && key.startsWith(`${tracker.project}-`),
     'Expected a mapped tm key',
   );
   const item = tm('show', key);
   requireData(
-    item.key === key && item.project === tracker.project && !item.fields.archived,
+    item.key === key && item.project === tracker.project && (archivedOk || !item.fields.archived),
     'Wrong or archived tm issue',
   );
   return item;
@@ -150,7 +158,8 @@ function squash(messages, body = '') {
       !/^\d+$/.test(key.slice(tracker.project.length + 1))
     )
       continue;
-    const { fields } = issue(key, tracker);
+    // A footer can name an Issue archived since; report it rather than refuse the preview.
+    const { fields } = issue(key, tracker, true);
     const closes = proposed.includes(`Closes ${key}`);
     const conflict =
       conflicts.some((line) => line.endsWith(` ${key}`)) ||
@@ -158,11 +167,14 @@ function squash(messages, body = '') {
     items.push({
       key,
       status: fields.status,
-      afterShip: conflict
-        ? 'resolve footer conflict'
-        : closes && ['todo', 'in_progress'].includes(fields.status)
-          ? 'in_review'
-          : fields.status,
+      ...(fields.archived && { archived: true }),
+      afterShip: fields.archived
+        ? 'archived'
+        : conflict
+          ? 'resolve footer conflict'
+          : closes && ['todo', 'in_progress'].includes(fields.status)
+            ? 'in_review'
+            : fields.status,
     });
   }
   return {
@@ -251,7 +263,7 @@ function conflictPreview() {
           : 'incoming branch',
     paths: paths.map((path) => ({
       path,
-      regenerate: /(?:lock(?:\.yaml|\.json)?|\.lockb?)$/.test(path),
+      regenerate: /(?:^|\/)[\w.-]*[.-]lock(?:\.yaml|\.json|b)?$/.test(path),
     })),
   };
 }
@@ -291,7 +303,6 @@ function pull(workflow, id) {
     );
     requireData(
       Array.isArray(checks) &&
-        checks.length > 0 &&
         checks.every((c) => ['pass', 'fail', 'pending', 'cancel', 'skipping'].includes(c.bucket)),
       'Unverified checks',
     );

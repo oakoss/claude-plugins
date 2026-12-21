@@ -31,7 +31,8 @@ else if(cmd==='pr view'){
 }
 else if(cmd==='pr list')answer(args.includes('--base')?[]:[args.includes('--head')?{...pr,headRefName:'topic',body:process.env.CONFLICT?'Refs DEM-2':pr.body}:pr]);
 else if(cmd==='pr checks'){
- answer([{name:'Pullfrog approval',bucket:'pass'},{name:'CI Summary',bucket:'fail'},{name:'External',bucket:'pending'}]);
+ if(process.env.NOCHECKS)console.error("no checks reported on the 'topic' branch");
+ else answer([{name:'Pullfrog approval',bucket:'pass'},{name:'CI Summary',bucket:'fail'},{name:'External',bucket:'pending'}]);
  process.exitCode=1;
 }else if(cmd==='api --method' &&args[2]==='GET'){
  const path=args[3].split('?')[0];
@@ -45,7 +46,7 @@ else if(cmd==='pr checks'){
 const tm = `#!/usr/bin/env node
 const [json,command,key]=process.argv.slice(2);
 const children=['DEM-2','DEM-3','DEM-4','DEM-5','DEM-6'];
-const item={key,id:key,project:process.env.WRONG?'OTHER':'DEM',fields:{type:key==='DEM-1'?'epic':'task',parent:'DEM-1',status:key==='DEM-4'?'in_review':key==='DEM-6'?'triage':'todo',title:key,archived:false},links:[]};
+const item={key,id:key,project:process.env.WRONG?'OTHER':'DEM',fields:{type:key==='DEM-1'?'epic':'task',parent:'DEM-1',status:key==='DEM-4'?'in_review':key==='DEM-6'?'triage':'todo',title:key,archived:process.env.ARCHIVED===key},links:[]};
 if(key==='DEM-3'||key==='DEM-5')item.links=[{direction:'inward',type:'blocks',other:{key:key==='DEM-3'?'DEM-2':'DEM-4',category:'active'}}];
 if(json!=='--json'||!['list','show'].includes(command))process.exit(3);
 console.log(JSON.stringify({schema_version:1,warnings:[],data:command==='show'?item:{issues:children.map(key=>({key})),total:children.length}}));
@@ -83,9 +84,11 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     'workspace = "00000000-0000-0000-0000-000000000001"\nproject = "DEM"\n',
   );
   git('init', '-qb', 'main');
+  // The conflicts preview also gets a lockfile and a name that only ends in "lock".
+  const files = name === 'fix-merge-conflicts' ? ['a', 'deadlock', 'pnpm-lock.yaml'] : ['a'];
   const commit = (content: string) => {
-    writeFileSync(join(dir, 'a'), content);
-    git('add', 'a', '.config/tm.toml');
+    for (const file of files) writeFileSync(join(dir, file), content);
+    git('add', ...files, '.config/tm.toml');
     git('commit', '-qm', 'Change a', '-m', 'Refs DEM-2\nCloses DEM-2\nRefs DEM-3');
   };
   commit('base');
@@ -146,7 +149,15 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     expect(result.held.map((i: { key: string }) => i.key)).toEqual(['DEM-4', 'DEM-5', 'DEM-6']);
     expect(run({ WRONG: '1' }).unavailable).toMatch(/tm issue/);
   } else if (name === 'fix-merge-conflicts') {
-    expect(result).toMatchObject({ operation: 'merge', paths: [{ path: 'a' }] });
+    expect(result.operation).toBe('merge');
+    expect(result.paths).toEqual(
+      expect.arrayContaining([
+        { path: 'a', regenerate: false },
+        { path: 'deadlock', regenerate: false },
+        { path: 'pnpm-lock.yaml', regenerate: true },
+      ]),
+    );
+    expect(result.paths).toHaveLength(3);
   } else {
     expect(result.pr).toMatchObject({
       isDraft: true,
@@ -175,6 +186,12 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     if (name === 'make-pr-easy-to-review') expect(result.files).toHaveLength(2);
     if (name === 'merge') {
       expect(result.methods).toEqual(['squash']);
+      expect(run({ ARCHIVED: 'DEM-3' }).result.squash.items).toContainEqual({
+        key: 'DEM-3',
+        status: 'todo',
+        archived: true,
+        afterShip: 'archived',
+      });
       expect(run({ DUPLICATE: '1' }).unavailable).toBe('Incomplete PR pages');
     }
     if (name === 'release-check')
@@ -187,6 +204,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     if (name === 'fix-ci') {
       expect(run({ LAZY: '1' }).result?.pr.mergeStateStatus).toBe('CLEAN');
       expect(run({ EDIT: '1' }).unavailable).toBe('PR changed during preview');
+      expect(run({ NOCHECKS: '1' }).result?.checks).toEqual([]);
       expect(result.checks.map((check: { bucket: string }) => check.bucket)).toEqual([
         'pass',
         'fail',
