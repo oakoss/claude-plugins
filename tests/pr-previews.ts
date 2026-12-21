@@ -22,6 +22,10 @@ const pr={isCrossRepository:false,number:7,body:'## Review\\nRecorded by review-
 const prefix=Array.from({length:100},(_,index)=>({sha:index.toString(16).padStart(40,'0'),commit:{message:'fixture'}}));
 const commits=[{sha:process.env.DUPLICATE?prefix[0].sha:pr.headRefOid,commit:{message:'Work\\n\\nFixes DEM-2\\nRefs DEM-3'}}];
 const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'}];
+prefix[0].commit.message='Fixes typo';
+prefix[1].commit.message='Closes DEM-99';
+prefix[2].commit.message='Other work\\n\\nRefs XYZ-2';
+if(process.env.NESTED)files[0].patch='-    "version": "^1.0.0"\\n+    "version": "^1.1.0"';
 function answer(value){console.log(JSON.stringify(value))}
 if(cmd==='repo view')answer(repo);
 else if(cmd==='pr view'){
@@ -42,7 +46,14 @@ else if(cmd==='pr checks'){
  process.exitCode=process.env.EMPTYLIST?0:process.env.NOCHECKS==='4'?4:1;
 }else if(cmd==='api --method' &&args[2]==='GET'){
  const path=args[3].split('?')[0];
- if(path.endsWith('/stacks'))answer([]);
+ if(path==='repos/{owner}/{repo}/contents/package.json'){
+  const ref=args[3].split('?ref=')[1];
+  if(![pr.baseRefOid,pr.headRefOid].includes(ref)||!args.includes('Accept: application/vnd.github.raw+json'))process.exit(3);
+  const base=ref===pr.baseRefOid;
+  if(process.env.MISSING&&!base)process.exit(3);
+  answer({dependencies:{version:base?'^1.0.0':'^1.1.0'},version:base||process.env.NESTED?'1.0.0':'1.1.0'});
+ }
+ else if(path.endsWith('/stacks'))answer([]);
  else if(path.endsWith('/commits')&&args.includes('--paginate'))answer([prefix,commits]);
  else if(path.endsWith('/files')&&args.includes('--paginate'))answer([files]);
  else if(path.endsWith('/pulls/7'))answer({commits:101,changed_files:2,head:{sha:process.env.DRIFT?'x':pr.headRefOid},base:{sha:pr.baseRefOid}});
@@ -90,8 +101,11 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
     'workspace = "00000000-0000-0000-0000-000000000001"\nproject = "DEM"\n',
   );
   git('init', '-qb', 'main');
-  // The conflicts preview also gets a lockfile and a name that only ends in "lock".
-  const files = name === 'fix-merge-conflicts' ? ['a', 'deadlock', 'pnpm-lock.yaml'] : ['a'];
+  // A name ending in "lock" alone does not make it a lockfile.
+  const files =
+    name === 'fix-merge-conflicts'
+      ? ['a', 'deadlock', 'pnpm-lock.yaml', '.terraform.lock.hcl', 'npm-shrinkwrap.json']
+      : ['a'];
   const commit = (content: string) => {
     for (const file of files) writeFileSync(join(dir, file), content);
     git('add', ...files, '.config/tm.toml');
@@ -99,6 +113,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
   };
   commit('base');
   git('switch', '-qc', 'topic');
+  if (name === 'ship') git('commit', '--allow-empty', '-qm', 'Fixes typo');
   commit('work');
   if (name === 'fix-merge-conflicts') {
     git('switch', '-q', 'main');
@@ -163,9 +178,11 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
         { path: 'a', regenerate: false },
         { path: 'deadlock', regenerate: false },
         { path: 'pnpm-lock.yaml', regenerate: true },
+        { path: '.terraform.lock.hcl', regenerate: true },
+        { path: 'npm-shrinkwrap.json', regenerate: true },
       ]),
     );
-    expect(result.paths).toHaveLength(3);
+    expect(result.paths).toHaveLength(files.length);
   } else {
     expect(result.pr).toMatchObject({
       isDraft: true,
@@ -212,13 +229,20 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
       expect(run({ GHFAIL: '1' }).unavailable).toMatch(/Cannot verify gh pr/);
       expect(run({ DUPLICATE: '1' }).unavailable).toBe('Incomplete PR pages');
     }
-    if (name === 'release-check')
+    if (name === 'release-check') {
+      expect(skill).toContain(
+        'List top-level version changes from the base and head manifests. Treat a null version as unverified. Use the patches to identify consumed bump files and missing evidence.',
+      );
       expect(result.versions).toEqual([{ filename: 'package.json', from: '1.0.0', to: '1.1.0' }]);
-    if (name === 'release-check')
+      expect(run({ NESTED: '1' }).result.versions).toEqual([]);
+      expect(run({ MISSING: '1' }).result.versions).toEqual([
+        { filename: 'package.json', from: '1.0.0', to: null },
+      ]);
       expect(result.releaseFiles).toMatchObject([
         { patch: expect.stringContaining('1.1.0') },
         { status: 'removed' },
       ]);
+    }
     if (name === 'fix-ci') {
       expect(run({ LAZY: '1' }).result?.pr.mergeStateStatus).toBe('CLEAN');
       expect(run({ EDIT: '1' }).unavailable).toBe('PR changed during preview');

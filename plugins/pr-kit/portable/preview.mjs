@@ -72,11 +72,12 @@ function tm(...args) {
   return answer.data;
 }
 
+function mappedKey(key, tracker) {
+  return tracker && /^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(key) && key.startsWith(`${tracker.project}-`);
+}
+
 function issue(key, tracker, archivedOk = false) {
-  requireData(
-    tracker && /^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(key) && key.startsWith(`${tracker.project}-`),
-    'Expected a mapped tm key',
-  );
+  requireData(mappedKey(key, tracker), 'Expected a mapped tm key');
   const item = tm('show', key);
   requireData(
     item.key === key && item.project === tracker.project && (archivedOk || !item.fields.archived),
@@ -125,14 +126,17 @@ function epic(key) {
   return { tracker, key, layers, held: [...remaining.values()] };
 }
 
-function footers(messages) {
+function footers(messages, tracker) {
   const lines = new Set();
   for (const message of messages) {
     for (const line of message.trimEnd().split(/\r?\n/).toReversed()) {
       if (!line.trim()) break;
       const match = /^(Closes|Fixes|Refs)\s+([\w.-]+|#\d+)\s*$/i.exec(line);
-      if (match) lines.add(`${/^refs$/i.test(match[1]) ? 'Refs' : 'Closes'} ${match[2]}`);
-      else if (!/^[\w-]+: /.test(line)) break;
+      if (!match) {
+        if (!/^[\w-]+: /.test(line)) break;
+      } else if (mappedKey(match[2], tracker)) {
+        lines.add(`${/^refs$/i.test(match[1]) ? 'Refs' : 'Closes'} ${match[2]}`);
+      }
     }
   }
   return [...lines];
@@ -140,11 +144,14 @@ function footers(messages) {
 
 function squash(messages, body = '') {
   const tracker = mapping();
-  const trailers = footers(messages);
+  const trailers = footers(
+    messages.map((message) => message.split('\n').slice(1).join('\n')),
+    tracker,
+  );
   const branch = trailers.filter(
     (line) => !line.startsWith('Refs ') || !trailers.includes(`Closes ${line.slice(5)}`),
   );
-  const existing = footers([body]);
+  const existing = footers([body], tracker);
   const conflicts = branch.filter((line) =>
     existing.some((old) => old !== line && old.split(' ')[1] === line.split(' ')[1]),
   );
@@ -153,12 +160,6 @@ function squash(messages, body = '') {
   ];
   const items = [];
   for (const key of new Set(proposed.map((line) => line.split(' ')[1]))) {
-    if (
-      !tracker ||
-      !key.startsWith(`${tracker.project}-`) ||
-      !/^\d+$/.test(key.slice(tracker.project.length + 1))
-    )
-      continue;
     // A footer can name an Issue archived since; report it rather than refuse the preview.
     const { fields } = issue(key, tracker, true);
     const closes = proposed.includes(`Closes ${key}`);
@@ -198,6 +199,25 @@ const repo = () =>
   );
 const local = () => git('status', '--porcelain=v1', '-z').split('\0').filter(Boolean);
 const releaseBranch = (name) => /(^|\/)version-packages$|^changeset-release\//.test(name);
+
+function versionAt(filename, ref) {
+  const path = filename
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+  try {
+    const manifest = api(
+      `repos/{owner}/{repo}/contents/${path}?ref=${ref}`,
+      '-H',
+      'Accept: application/vnd.github.raw+json',
+    );
+    return typeof manifest.version === 'string' && manifest.version.trim()
+      ? manifest.version
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function ship(base) {
   const branch = git('branch', '--show-current').trim();
@@ -263,7 +283,10 @@ function conflictPreview() {
           : 'incoming branch',
     paths: paths.map((path) => ({
       path,
-      regenerate: /(?:^|\/)[\w.-]*[.-]lock(?:\.yaml|\.json|b)?$/.test(path),
+      regenerate:
+        /(?:^|\/)(?:[\w.-]*[.-]lock(?:\.yaml|\.json|b)?|\.terraform\.lock\.hcl|npm-shrinkwrap\.json)$/.test(
+          path,
+        ),
     })),
   };
 }
@@ -351,17 +374,15 @@ function pull(workflow, id) {
           /(^|\/)(package\.json|CHANGELOG\.md)$|^\.changeset\/.*\.md$/.test(f.filename),
         )
         .map(({ filename, status, patch }) => ({ filename, status, patch: patch ?? null }));
-      requireData(
-        result.releaseFiles.some((f) => f.filename.endsWith('package.json') && f.patch),
-        'Missing version evidence',
-      );
-      result.versions = result.releaseFiles
-        .filter((f) => /(^|\/)package\.json$/.test(f.filename))
-        .map(({ filename, patch }) => ({
+      const manifests = result.releaseFiles.filter((f) => /(^|\/)package\.json$/.test(f.filename));
+      requireData(manifests.length, 'Missing version evidence');
+      result.versions = manifests
+        .map(({ filename }) => ({
           filename,
-          from: /^-\s*"version"\s*:\s*"([^"]+)"/m.exec(patch)?.[1] ?? null,
-          to: /^\+\s*"version"\s*:\s*"([^"]+)"/m.exec(patch)?.[1] ?? null,
-        }));
+          from: versionAt(filename, pr.baseRefOid),
+          to: versionAt(filename, pr.headRefOid),
+        }))
+        .filter(({ from, to }) => !from || !to || from !== to);
     } else
       result.files = files.map(({ filename, additions, deletions, status }) => ({
         filename,

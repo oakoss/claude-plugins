@@ -30,7 +30,7 @@ const workflows = {
   'release-check': [
     'release versions and changelog risks',
     'a release PR number or no argument for discovery',
-    'From the patches list version changes, consumed bump files and missing evidence. Separate failing and pending checks. Flag unavailable patches or base drift as unverified. Release approval remains separate.',
+    'List top-level version changes from the base and head manifests. Treat a null version as unverified. Use the patches to identify consumed bump files and missing evidence. Separate failing and pending checks. Flag unavailable patches or base drift as unverified. Release approval remains separate.',
   ],
   ship: [
     'a branch push and PR draft',
