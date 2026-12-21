@@ -61,7 +61,7 @@ Start from the current body (`gh pr view <number> --json body --jq .body`) and c
 
 - **What you can write again** (the lead, Changes, Release, Review focus and Known issues from the branch; Review from what review-cycle records now): write those words again. A line or a detail in them that the source could not have given you stays, such as the reason a person added to a bullet.
 - **A check's result:** replace it with a run you made. One you did not run again keeps its words and its tick; when you know commits came after it, say so beside it.
-- **Everything else** stays word for word where it is: notes, risks, credits, links, screenshots, and `Closes` and `Refs` lines, which end the body. Remove a line only when the branch contradicts it.
+- **Everything else** stays word for word where it is: notes, risks, credits, links, screenshots, and `Closes` and `Refs` lines, which end the body. Add a `Closes` line there for each item the branch now finishes, in place of its `Refs` line if it has one. Remove a line only when the branch contradicts it.
 - **Before publishing,** read the current body again and fold in any edit made since.
 - **Tell the user** each line or detail you removed, with why, and each result or Review entry you kept without checking it again.
 

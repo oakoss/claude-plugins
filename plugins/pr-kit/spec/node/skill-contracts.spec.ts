@@ -969,6 +969,7 @@ describe('ship: the pull request body reference', () => {
         '- **Everything else**',
         [
           'stays word for word where it is: notes, risks, credits, links, screenshots, and `Closes` and `Refs` lines, which end the body.',
+          'Add a `Closes` line there for each item the branch now finishes, in place of its `Refs` line if it has one.',
           'Remove a line only when the branch contradicts it.',
         ],
       ],
