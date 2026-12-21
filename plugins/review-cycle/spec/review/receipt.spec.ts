@@ -1,8 +1,9 @@
 import { expect, test, vi } from 'vitest';
 
 import { readCodexLog } from '../../hooks/review/codex-log';
+import { combinedReview } from '../../hooks/review/combined';
 import { codexCheck, reviewPass, type Task } from '../../hooks/review/receipt';
-import { reviewRequest, type Provider } from '../../hooks/review/request';
+import { legId, reviewRequest, type Provider } from '../../hooks/review/request';
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
@@ -62,6 +63,218 @@ async function runWith(fields: Record<string, unknown>, provider: Provider = 'cl
     },
   });
 }
+
+for (const legs of [
+  [claude, codex],
+  [codex, claude],
+]) {
+  test(`combines independent evidence starting with ${legs[0]?.provider}`, async () => {
+    const request = await reviewRequest({ ...plan, legs });
+    const pass = reviewPass(request, 'coordinator');
+    const other = {
+      ...issue,
+      severity: 'critical',
+      description: 'Refund rounded again',
+      evidence: '1.005 becomes 1.00',
+      recommendation: 'Use cents',
+    };
+    for (const leg of legs) {
+      await pass.run(legId(leg), {
+        provider: leg.provider,
+        model: 'fixture',
+        run: (task) => {
+          const result = completed(task);
+          if (leg.provider === 'codex')
+            return {
+              ...result,
+              observations: [success],
+              report: { ...result.report, findings: [other] },
+            };
+          return {
+            ...result,
+            observations: [],
+            report: {
+              ...result.report,
+              checks: [],
+              findings: [issue, issue, { ...issue, line: 13 }],
+            },
+          };
+        },
+      });
+    }
+    const summary = await pass.summary(() => Promise.resolve(request));
+    expect(summary).toMatchObject({
+      coverage: 'complete',
+      reviewers: [
+        { provider: 'claude', verification: 'static-analysis-only' },
+        { provider: 'codex', verification: 'executed' },
+      ],
+      checks: [{ passed: true, observations: [{ ...success, legId: legId(codex) }] }],
+      findings: [
+        {
+          severity: 'critical',
+          reports: [
+            { ...issue, provider: 'claude' },
+            { ...other, provider: 'codex' },
+          ],
+        },
+        { line: 13 },
+      ],
+    });
+  });
+}
+
+test('keeps unrelated unlocated claims separate and never credits a self-reported pass', async () => {
+  const request = await reviewRequest(plan);
+  const pass = reviewPass(request, 'coordinator');
+  await pass.run(legId(claude), {
+    provider: 'claude',
+    model: 'fixture',
+    run: (task) => {
+      const result = completed(task);
+      const claim = { ...issue, line: null, path: null };
+      return {
+        ...result,
+        report: {
+          ...result.report,
+          findings: [claim, { ...claim, description: 'Another concern' }],
+        },
+      };
+    },
+  });
+  const summary = await pass.summary(() => Promise.resolve(request));
+  expect(summary.findings).toHaveLength(2);
+  expect(summary).toMatchObject({
+    coverage: 'incomplete',
+    checks: [{ passed: false, observations: [] }],
+    reviewers: [
+      { verification: 'reported-only', checks: [{ source: 'reported' }] },
+      { outcome: 'skipped' },
+    ],
+  });
+});
+
+test('an optional reviewer with unknown coverage cannot supply the only observed pass', async () => {
+  const request = await reviewRequest(plan);
+  const pass = reviewPass(request, 'coordinator');
+  for (const leg of plan.legs)
+    await pass.run(legId(leg), {
+      provider: leg.provider,
+      model: 'fixture',
+      run: (task) => ({ ...completed(task), observations: leg.required ? [] : [success] }),
+    });
+  const results = await pass.receipts();
+  const receipts = results.map((item) =>
+    item.outcome === 'completed' && item.legId === legId(codex)
+      ? { ...item, grade: 'unknown' as const }
+      : item,
+  );
+  expect(await combinedReview(request, receipts, () => Promise.resolve(request))).toMatchObject({
+    coverage: 'incomplete',
+    missingOptional: [legId(codex)],
+    checks: [{ passed: false, observations: [{ legId: legId(codex) }] }],
+  });
+});
+
+test('an observed failure or uncertain result blocks an otherwise passing check', async () => {
+  for (const status of ['failed', 'uncertain'] as const) {
+    const request = await reviewRequest(plan);
+    const pass = reviewPass(request, 'coordinator');
+    for (const leg of plan.legs)
+      await pass.run(legId(leg), {
+        provider: leg.provider,
+        model: 'fixture',
+        run: (task) => ({
+          ...completed(task),
+          observations: [
+            leg.required ? success : { ...success, status, evidence: 'test interrupted' },
+          ],
+        }),
+      });
+    expect(await pass.summary(() => Promise.resolve(request))).toMatchObject({
+      coverage: 'incomplete',
+      checks: [{ passed: false }],
+      reviewers: [{ verification: 'executed' }, { verification: status }],
+    });
+  }
+});
+
+test('only an optional assignment can be lost and at least one reviewer must participate', async () => {
+  for (const leg of plan.legs) {
+    const request = await reviewRequest({ ...plan, checks: [] });
+    const pass = reviewPass(request, 'coordinator');
+    await pass.run(legId(leg), {
+      provider: leg.provider,
+      model: 'fixture',
+      run: (task) => ({ ...completed(task), observations: [] }),
+    });
+    const summary = await pass.summary(() => Promise.resolve(request));
+    expect(summary).toMatchObject({
+      coverage: leg.required ? 'complete' : 'incomplete',
+      missingOptional: leg.required ? [legId(codex)] : [],
+      missingRequired: leg.required ? [] : [legId(claude)],
+    });
+    expect(summary.findings).toHaveLength(1);
+  }
+  const request = await reviewRequest({ ...plan, checks: [], legs: [codex] });
+  expect(await combinedReview(request, [], () => Promise.resolve(request))).toMatchObject({
+    coverage: 'incomplete',
+  });
+});
+
+test('invalidates mixed, duplicate, and changed-tree receipts even when the current tree matches', async () => {
+  const request = await reviewRequest({ ...plan, checks: [], legs: [claude] });
+  const read = () => Promise.resolve(request);
+  const pass = reviewPass(request, 'coordinator');
+  const receipt = await pass.run(legId(claude), {
+    provider: 'claude',
+    model: 'fixture',
+    run: completed,
+  });
+  for (const receipts of [
+    [receipt, receipt],
+    [{ ...receipt, passId: 'different' }],
+    [receipt, { ...receipt, legId: legId(codex) }],
+  ]) {
+    expect(await combinedReview(request, receipts, read)).toMatchObject({ coverage: 'stale' });
+  }
+  const changed = reviewPass(request, 'coordinator');
+  await changed.run(legId(claude), {
+    provider: 'claude',
+    model: 'fixture',
+    run: (task) => ({ ...completed(task), observedTrees: [tree, head] }),
+  });
+  expect(await changed.summary(read)).toMatchObject({ coverage: 'stale', stale: [legId(claude)] });
+  expect(
+    await pass.summary(() =>
+      reviewRequest({ ...plan, intent: 'New intent', checks: [], legs: [claude] }),
+    ),
+  ).toMatchObject({ coverage: 'stale', stale: ['request'] });
+});
+
+test('a stopped reviewer cannot supply a pass or hide an observed failure', async () => {
+  const request = await reviewRequest(plan);
+  const pass = reviewPass(request, 'coordinator');
+  await pass.run(legId(claude), {
+    provider: 'claude',
+    model: 'fixture',
+    run: (task) => ({ ...completed(task), observations: [success] }),
+  });
+  await pass.run(legId(codex), {
+    provider: 'codex',
+    model: 'fixture',
+    run: () => ({
+      outcome: 'timed-out',
+      reason: 'timeout',
+      observations: [{ ...success, status: 'failed', evidence: 'one failure' }],
+    }),
+  });
+  expect(await pass.summary(() => Promise.resolve(request))).toMatchObject({
+    coverage: 'incomplete',
+    missingOptional: [legId(codex)],
+    checks: [{ passed: false }],
+  });
+});
 
 test('each change to the pass invalidates an earlier receipt', async () => {
   const first = await reviewRequest(plan);
