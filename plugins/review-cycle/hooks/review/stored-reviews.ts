@@ -12,7 +12,7 @@ const isStrings = (x: unknown): x is string[] =>
   Array.isArray(x) && x.every((s) => typeof s === 'string');
 // A full SHA-1 or SHA-256 object name: git reads anything else as a revision,
 // or fails on it, which would stop every kept review from being taken back.
-const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+export const objectId = (value: string): boolean => /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(value);
 
 export function isReview(x: unknown): x is Review {
   if (typeof x !== 'object' || x === null) return false;
@@ -21,7 +21,7 @@ export function isReview(x: unknown): x is Review {
     typeof r.type === 'string' &&
     isStrings(r.trees) &&
     r.trees.length === 2 &&
-    r.trees.every((t) => OBJECT_ID.test(t)) &&
+    r.trees.every((t) => objectId(t)) &&
     isStrings(r.reviewedPaths)
   );
 }

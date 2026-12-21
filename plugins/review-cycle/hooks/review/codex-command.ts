@@ -1,3 +1,5 @@
+import type { Tier } from './tier';
+
 // The command a review cycle's Codex leg runs: its scope, its reasoning
 // effort, the read-only permission profile, and the brief as one config
 // override. Pure: codex-io.ts reads the config file and the scratch path.
@@ -22,7 +24,8 @@ export function configuredEffort(toml: string | null): Effort | null {
 }
 
 export type Pass = 'review' | 'confirmation';
-export type Tier = 'full' | 'light';
+export type Scope = { uncommitted: true } | { base: string };
+export type { Tier };
 
 // An explicit effort wins on any tier. Otherwise the full tier keeps the
 // user's own, and the light tier and a confirmation pass lower it to `low`,
@@ -69,7 +72,7 @@ function checkRemedies(checks: string): string[] {
 }
 
 export type CodexRequest = {
-  scope: { uncommitted: true } | { base: string };
+  scope: Scope;
   tier: Tier;
   pass: Pass;
   effort: Effort | null;
