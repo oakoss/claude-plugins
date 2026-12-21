@@ -1080,6 +1080,7 @@ describe('reads that fail', () => {
 
   test('another limit waits a minute, longer each time, and never ends the watch', async ($, on) => {
     // Run the real poller at each pause boundary without replaying thousands of idle ticks.
+    // Pauses are timed by clock.now, which follows `now`; the mock's own time does not.
     let now = T0;
     const clock = mock.clock((event: any, hook: any) =>
       event === 'clock.now' ? on('clock.now', () => ({ value: now })) : on(event, hook),
@@ -1103,9 +1104,12 @@ describe('reads that fail', () => {
       await tickAfter(1000);
       expect(reads(seen.runs)).toBe(3 + i);
     }
+    const lastRead = now;
     await tickAfter(MINUTE + 1000);
     expect(reads(seen.runs) - 1).toBe(GIVE_UP + 1);
-    expect(await lineIn(await band($))).toMatch(/rate limited until/);
+    expect(await lineIn(await band($))).toMatch(
+      `rate limited until ${hhmm(lastRead + 15 * MINUTE)}`,
+    );
     expect(seen.toasts.filter((t) => t.includes('stopped watching'))).toEqual([]);
   });
 
