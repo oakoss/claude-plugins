@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:net';
+import { lstatSync, unlinkSync } from 'node:fs';
+import { createConnection, createServer } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import { PASSED } from './hooks/github.ts';
@@ -59,6 +60,28 @@ export async function follow(target, signal, deliver, read = snapshot, sleep = w
   }
 }
 
+async function recoverSocket(path, signal) {
+  const before = lstatSync(path, { throwIfNoEntry: false });
+  if (!before) return true;
+  if (!before.isSocket() || before.uid !== process.getuid()) return false;
+  const probe = createConnection(path);
+  try {
+    await once(probe, 'connect', { signal });
+    return false;
+  } catch (error) {
+    if (error.code === 'ENOENT') return true;
+    if (error.code !== 'ECONNREFUSED') throw error;
+    // Another contender may have replaced the stale socket during the probe.
+    const current = lstatSync(path, { throwIfNoEntry: false });
+    if (!current) return true;
+    if (current.dev !== before.dev || current.ino !== before.ino) return false;
+    unlinkSync(path);
+    return true;
+  } finally {
+    probe.destroy();
+  }
+}
+
 export async function monitor(url, deliver, cancel) {
   const target = typeof url === 'string' && pullAt(url);
   if (!target || target.url !== url) throw new Error('Expected a single PR URL');
@@ -67,12 +90,17 @@ export async function monitor(url, deliver, cancel) {
   const key = createHash('sha256').update(url.toLowerCase()).digest('hex').slice(0, 32);
   const name = `pr-watch-${process.getuid?.() ?? 'local'}-${key}`;
   const lock = createServer((socket) => socket.destroy());
-  try {
-    lock.listen(process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : `/tmp/${name}.sock`);
-    await once(lock, 'listening');
-  } catch (error) {
-    if (error.code === 'EADDRINUSE') return 'already-watching';
-    throw error;
+  const path = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : `/tmp/${name}.sock`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      lock.listen(path);
+      await once(lock, 'listening');
+      break;
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE') throw error;
+      if (attempt || process.platform === 'win32' || !(await recoverSocket(path, signal)))
+        return 'already-watching';
+    }
   }
   try {
     return await follow(target, signal, deliver);

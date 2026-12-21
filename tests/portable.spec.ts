@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -199,6 +200,25 @@ test('bounded updates deduplicate by head and change, slow down and stop', async
   expect(await run()).toBe('limit');
   expect(index).toBe(5);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a killed watcher releases its PR on the next run',
+  async ({ onTestFinished }) => {
+    const { catalog, cwd } = build(onTestFinished);
+    const script = join(catalog, 'plugins/pr-watch/skills/pr-status/updates.mjs');
+    const { url, env } = watchFixture(cwd);
+    const child = spawn(process.execPath, [script, url], { cwd, env });
+    onTestFinished(() => {
+      child.kill();
+    });
+    const exited = once(child, 'exit');
+    const output = await Promise.race([once(child.stdout, 'data'), exited]);
+    expect(String(output[0])).toContain('Untrusted PR status');
+    child.kill('SIGKILL');
+    expect(await exited).toEqual([null, 'SIGKILL']);
+    checkClosedWatch(cwd, script);
+  },
+);
 
 test('one owner per PR, cancellation and queue acknowledgement', async ({ onTestFinished }) => {
   const { catalog, cwd } = build(onTestFinished);
