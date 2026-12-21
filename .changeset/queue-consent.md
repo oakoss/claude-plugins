@@ -2,4 +2,4 @@
 review-cycle: patch
 ---
 
-Queued messages cannot approve a step even if the automation marker is missing. Reply directly to the pending question. Codex clients must pass the delivery path and turn trigger with the reply. Claude still honors a queued request to stop.
+Claude accepts replies from the composer or Remote Control while a turn is running. An automated notice suspends the previous quote for that turn, and a new question replaces the pending one. Codex clients must supply the delivery path and turn trigger. Queued Codex messages cannot approve a step even without an automation marker.

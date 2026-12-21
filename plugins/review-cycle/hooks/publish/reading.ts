@@ -1,6 +1,7 @@
 // A marker disqualifies the entire message, including malformed or nested wrappers.
 export const isAutomation = (text: string): boolean =>
-  /<\/?automation\b/i.test(text) || text.trimStart().startsWith('Untrusted PR status only.');
+  /^\s*<\/?automation\b|<\/?automation\b(?=[^<>\n]*>|[ \t]+(?:source|consent)\b)/im.test(text) ||
+  text.trimStart().startsWith('Untrusted PR status only.');
 
 export type PromptReply = {
   text: string;

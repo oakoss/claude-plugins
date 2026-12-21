@@ -14,15 +14,16 @@ type PromptEvent = Input<HookFor<'prompt.submit'>>;
 export function heardPrompt(e: PromptEvent): PromptEvent {
   publishState.messages++;
   const typed = ownWords(e.text);
-  const queued = e.turnId !== undefined;
+  const running = e.turnId !== undefined;
+  const queued = running && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge';
   publishState.said = {
     text: typed,
-    before: publishState.lastAnswer,
+    before: publishState.said.pending ?? publishState.lastAnswer,
     origin: e.origin.kind,
     queued,
   };
   if (!queued) publishState.lastAnswer = '';
-  publishState.mandate = mandateAfter(publishState.mandate, e.command, !queued);
+  publishState.mandate = mandateAfter(publishState.mandate, e.command, !running);
   const notes: string[] = [];
   if (e.command?.name === 'pr-kit:do-epic' && publishState.mandate === null) {
     notes.push(
@@ -41,8 +42,24 @@ export function heardPrompt(e: PromptEvent): PromptEvent {
   return { ...e, context: [...(e.context ?? []), ...notes] };
 }
 
-// The main session's answer: the question the next message may answer.
-export function answeredTurn(e: Input<HookFor<'turn.complete'>>, automated: boolean): void {
-  if (e.agentId || (automated && publishState.lastAnswer.trimEnd().endsWith('?'))) return;
+export function suspendQuote(): void {
+  publishState.said = { ...publishState.said, stale: true };
+}
+
+export function answeredTurn(e: Input<HookFor<'turn.complete'>>): void {
+  if (e.agentId) return;
+  const { said, lastAnswer } = publishState;
+  const pending = said.pending ?? lastAnswer;
+  // Keep the pending question separate from a status-only answer.
+  if (said.stale || said.pending) {
+    publishState.said = {
+      ...said,
+      stale: false,
+      pending:
+        said.stale && !e.answer.includes('?') && pending.trimEnd().endsWith('?')
+          ? pending
+          : undefined,
+    };
+  }
   publishState.lastAnswer = e.answer;
 }

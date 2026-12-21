@@ -244,6 +244,8 @@ export async function onActOn(
   const quote = typeof input.quote === 'string' ? input.quote : '';
   const message = publishState.messages;
   const said = publishState.said;
+  if (said.stale)
+    return { result: 'review-cycle: nothing granted: an automated turn cannot quote the user.' };
   if (input.cancel === true) {
     const why = quoteRefusal(quote, said);
     if (why !== null) return { result: `review-cycle: nothing taken back: ${why}.` };
