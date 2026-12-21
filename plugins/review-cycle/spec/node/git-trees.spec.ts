@@ -234,6 +234,18 @@ async function publicationFixture(tool: 'git' | 'gh' | 'mcp' = 'git') {
 }
 
 describe('Codex publication service', () => {
+  test.each(['git', 'gh', 'mcp'] as const)(
+    '%s refuses a remote tip ahead of the reviewed head even when it matches previous',
+    async (tool) => {
+      const { gate, approve, context, events, remote } = await publicationFixture(tool);
+      const tip = g('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'remote change');
+      g('push', '-q', remote, `${tip}:refs/heads/topic`);
+      context.previous = tip;
+      expect(await gate.publish(await approve())).toBe('stale');
+      expect(events).not.toContain(tool);
+    },
+  );
+
   for (const tool of ['git', 'gh', 'mcp'] as const) {
     test(`${tool} rejects a direct call, a copied decision, approval drift and replay`, async () => {
       const { gate, approve, context, events, refresh, host } = await publicationFixture(tool);
