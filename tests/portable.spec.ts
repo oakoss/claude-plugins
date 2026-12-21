@@ -38,7 +38,7 @@ function build(onTestFinished: (cleanup: () => void) => void) {
   return { cwd, catalog, pack };
 }
 
-test('portable packages isolate the feedback reader and Comment Check hooks', ({
+test('portable packages isolate the feedback reader and each plugin’s hooks', ({
   onTestFinished,
 }) => {
   const { catalog, pack } = build(onTestFinished);
@@ -56,6 +56,11 @@ test('portable packages isolate the feedback reader and Comment Check hooks', ({
     'plugins/pr-kit/LICENSE',
     'plugins/pr-kit/plugin.json',
     `plugins/pr-kit/${reader}`,
+    'plugins/session/.codex-plugin/plugin.json',
+    'plugins/session/LICENSE',
+    'plugins/session/hooks/hooks.json',
+    'plugins/session/hooks/title.ts',
+    'plugins/session/session.mjs',
   ]);
   const pkg = join(catalog, 'plugins/pr-kit');
   expect(readFileSync(join(pkg, 'LICENSE'), 'utf8')).toBe(
@@ -87,12 +92,17 @@ test('portable packages isolate the feedback reader and Comment Check hooks', ({
     plugins: [
       { name: 'pr-kit', source: { source: 'local', path: './plugins/pr-kit' } },
       { name: 'comment-check', source: { source: 'local', path: './plugins/comment-check' } },
+      { name: 'session', source: { source: 'local', path: './plugins/session' } },
     ],
   });
   const comments = join(catalog, 'plugins/comment-check');
   for (const file of ['comment-check.mjs', 'hooks/slop.ts', 'LICENSE'])
     expect(readFileSync(join(comments, file), 'utf8')).toBe(
       readFileSync(join(root, 'plugins/comment-check', file), 'utf8'),
+    );
+  for (const file of ['session.mjs', 'hooks/title.ts', 'LICENSE'])
+    expect(readFileSync(join(catalog, 'plugins/session', file), 'utf8')).toBe(
+      readFileSync(join(root, 'plugins/session', file), 'utf8'),
     );
   expect(pack).toThrow(/EEXIST/);
 });
