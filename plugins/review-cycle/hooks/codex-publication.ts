@@ -1,3 +1,4 @@
+import { approvalChannel } from '../scripts/codex-approval.mjs';
 import { must, sha, sha256, treeOf, type Git } from './base/git';
 import { asks, effective, stopBeforeOf, type StopBefore } from './publish/ladder';
 import { inputOf, isBranchName, isRemoteName } from './publish/offers';
@@ -23,25 +24,10 @@ export type Context = Destination &
     receipts: readonly ExecutionReceipt[];
   };
 
-type Channel = {
-  request: (scope: object) => { display: object; confirm: () => object | null } | null;
-  consume: (scope: object, proof: unknown) => boolean;
-  cancel: () => void;
-};
-
-// Only the trusted coordinator supplies these bindings. An RPC caller never supplies
-// a command, review, channel, destination resolver or write implementation.
 export type ReviewHost = {
   root: string;
   git: Git;
   current: () => Promise<Context>;
-  approval: Channel;
-};
-
-export type PublicationHost = ReviewHost & {
-  inspect: (write: Publication, key: string) => Promise<'absent' | 'applied' | 'unknown'>;
-  // Atomically check the expected refs and reserve the operation key before writing.
-  commitIfUnchanged: (write: Publication, key: string) => Promise<void>;
 };
 
 // Issued by the coordinator for one assigned pass, never parsed from chat or tool arguments.
@@ -164,12 +150,7 @@ async function scopeOf(c: Context, write: Publication) {
   };
 }
 
-async function refresh(
-  host: ReviewHost,
-  write: Publication,
-  request: ReviewRequest,
-  assigned: boolean,
-) {
+async function refresh(host: ReviewHost, write: Publication, request: ReviewRequest) {
   const { git, root } = host;
   const { repository, remote, branch, baseBranch, base, head, tool } = write;
   const run = async (...args: string[]) => {
@@ -187,11 +168,9 @@ async function refresh(
     throw new Error('Push destination changed');
   const baseRef = `refs/heads/${baseBranch}`;
   const target = `refs/heads/${branch}`;
-  if (assigned) {
-    const headRef = await run('ls-remote', '--symref', url, 'HEAD');
-    const defaultBranch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(headRef)?.[1];
-    if (!defaultBranch || defaultBranch === branch) throw new Error('Expected a topic branch');
-  }
+  const headRef = await run('ls-remote', '--symref', url, 'HEAD');
+  const defaultBranch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(headRef)?.[1];
+  if (!defaultBranch || defaultBranch === branch) throw new Error('Expected a topic branch');
   const refs = await run('ls-remote', '--refs', url, baseRef, target);
   const tips = new Map<string, string>();
   for (const line of refs.split('\n')) {
@@ -233,7 +212,7 @@ function incompletePlan(request: ReviewRequest) {
   );
 }
 
-async function coverage(host: ReviewHost, c: Context, write: Publication, assigned: boolean) {
+async function coverage(host: ReviewHost, c: Context, write: Publication) {
   const { request, receipts } = c;
   if (
     receipts.some(
@@ -245,9 +224,7 @@ async function coverage(host: ReviewHost, c: Context, write: Publication, assign
     )
   )
     return 'incomplete';
-  const summary = await combinedReview(request, receipts, () =>
-    refresh(host, write, request, assigned),
-  );
+  const summary = await combinedReview(request, receipts, () => refresh(host, write, request));
   if (summary.coverage !== 'complete') return summary.coverage;
   if (summary.findings.some((f) => f.severity !== 'minor' && f.severity !== 'suggestion'))
     return 'blocking';
@@ -269,61 +246,24 @@ function hasWorkspace(host: ReviewHost) {
   return typeof host.root === 'string' && host.root.trim() !== '' && typeof host.git === 'function';
 }
 
-export function publicationGate(host?: PublicationHost, assignment?: Assignment) {
-  return gateFor(host, assignment, host);
-}
-
-export function previewGate(host: ReviewHost, assignment: Assignment) {
-  return gateFor(host, assignment);
-}
-
-function gateFor(host?: ReviewHost, assignment?: Assignment, writer?: PublicationHost) {
+export function publicationGate(host?: ReviewHost, assignment?: Assignment) {
+  const approval = approvalChannel();
   const job = assignment && Object.freeze({ ...assignment, settings: () => assignment.settings() });
   let reviewed: ReturnType<typeof independentReview> | undefined;
-  const attempted = new Set<string>();
   let busy = false;
-  let generation = 0;
-  let pending: object | null = null;
-  let binding = '';
   let revoked = false;
-  function clearDecision() {
-    generation++;
-    pending = null;
-    binding = '';
-    host?.approval?.cancel?.();
-  }
 
   async function prepare() {
-    if (!host || busy) return null;
+    if (!host || !job || busy || revoked || !hasWorkspace(host)) return null;
+    approval.cancel();
     busy = true;
     try {
-      clearDecision();
-      const at = generation;
       const c = await host.current();
       const write = publication(c);
       const scope = await scopeOf(c, write);
-      if (
-        at !== generation ||
-        !hasWorkspace(host) ||
-        (writer &&
-          (typeof writer.inspect !== 'function' ||
-            typeof writer.commitIfUnchanged !== 'function')) ||
-        typeof host.approval?.cancel !== 'function' ||
-        typeof host.approval?.consume !== 'function'
-      )
-        return null;
-      const prompt = host.approval.request(scope);
-      if (!prompt) return null;
-      return {
-        display: prompt.display,
-        write,
-        confirm() {
-          if (at !== generation || busy || pending) return;
-          binding = JSON.stringify(scope);
-          pending = prompt.confirm();
-          return pending;
-        },
-      };
+      if ((await permission(job, c, write)) !== 'ask' || revoked) return null;
+      const prompt = approval.request(scope);
+      return prompt && { ...prompt, write };
     } catch {
       return null;
     } finally {
@@ -331,46 +271,24 @@ function gateFor(host?: ReviewHost, assignment?: Assignment, writer?: Publicatio
     }
   }
 
-  async function dispatch(response: unknown, assigned: boolean) {
-    if (!host) return 'unavailable';
+  async function preview(proof?: unknown) {
+    if (!host || !job || !hasWorkspace(host)) return 'unavailable';
     if (busy) return 'busy';
+    if (revoked) return 'unapproved';
     busy = true;
-    const at = generation;
-    const proof = pending;
-    pending = null;
-    let started = false;
     try {
-      if (!assigned && (!proof || typeof proof !== 'object' || proof !== response))
-        return 'unapproved';
       const c = await host.current();
       const evidence = JSON.stringify(c);
       const write = publication(c);
-      const scope = await scopeOf(c, write);
-      if (!assigned && JSON.stringify(scope) !== binding) return 'unapproved';
-      const policy = job && (assigned || !writer) ? await permission(job, c, write) : 'refuse';
-      if ((assigned || !writer) && (revoked || policy === 'refuse')) return 'unapproved';
-      if (writer && assigned && policy !== 'automatic') return 'unapproved';
-      // A retry over a different transport must reconcile the same logical write.
-      const key = await sha256(
-        JSON.stringify([
-          write.repository.toLowerCase(),
-          write.branch,
-          write.baseBranch,
-          write.head,
-          write.tool === 'git' ? 'push' : 'open',
-        ]),
-      );
-      if (writer) {
-        const prior = await writer.inspect(write, key);
-        if (prior === 'applied') return 'already-applied';
-        if (prior !== 'absent') return 'unknown';
-      }
-      if (assigned && attempted.has(key)) return 'unapproved';
-      if (at !== generation || JSON.stringify(c) !== evidence) return 'stale';
-      if (!hasWorkspace(host)) return 'unavailable';
+      const policy = await permission(job, c, write);
+      if (policy === 'refuse' || revoked) return 'unapproved';
+      if (
+        proof !== undefined &&
+        (policy !== 'ask' || !approval.consume(await scopeOf(c, write), proof))
+      )
+        return 'unapproved';
       if (incompletePlan(c.request)) return 'incomplete';
       if (
-        job &&
         c.receipts.some(
           (r) =>
             r.passId === job.passId &&
@@ -379,46 +297,34 @@ function gateFor(host?: ReviewHost, assignment?: Assignment, writer?: Publicatio
         )
       )
         return 'blocking';
-      if (job && !reviewed) {
-        const current = await refresh(host, write, c.request, true).catch(() => null);
-        if (current?.passId !== job.passId || at !== generation) return 'stale';
+      if (!reviewed) {
+        const current = await refresh(host, write, c.request).catch(() => null);
+        if (current?.passId !== job.passId) return 'stale';
+        if (revoked) return 'unapproved';
         reviewed = independentReview(job, current);
       }
-      const result = await coverage(
-        host,
-        reviewed ? { ...c, receipts: await reviewed } : c,
-        write,
-        job !== undefined,
-      );
+      const result = await coverage(host, { ...c, receipts: await reviewed }, write);
       if (result !== 'complete') return result;
-      if (job && (assigned || !writer) && (await permission(job, c, write)) !== policy)
-        return 'unapproved';
+      if ((await permission(job, c, write)) !== policy) return 'unapproved';
       if (JSON.stringify(c) !== evidence || JSON.stringify(await host.current()) !== evidence)
         return 'stale';
-      if (at !== generation || (!assigned && !Object.is(host.approval.consume(scope, proof), true)))
-        return 'unapproved';
-      if (!writer) return assigned && policy === 'ask' ? 'approval-required' : 'preview';
-      attempted.add(key);
-      started = true;
-      await writer.commitIfUnchanged(write, key);
-      if (at !== generation) return 'unknown';
-      const observed = await writer.inspect(write, key);
-      return observed === 'applied' && at === generation ? 'published' : 'unknown';
+      if (revoked) return 'unapproved';
+      return policy === 'ask' && proof === undefined ? 'approval-required' : 'preview';
     } catch {
-      return started ? 'unknown' : 'unavailable';
+      return 'unavailable';
     } finally {
       busy = false;
-      clearDecision();
+      approval.cancel();
     }
   }
+
   return {
     prepare,
+    preview,
     cancel() {
       revoked = true;
-      clearDecision();
+      approval.cancel();
     },
-    publish: (response: unknown) => dispatch(response, false),
-    publishAssigned: () => dispatch(undefined, true),
     receipts: async () => structuredClone((await reviewed) ?? []),
   };
 }

@@ -172,12 +172,14 @@ The review skill keeps a per-repository ledger of the findings a cycle settled w
 
 The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp__review-cycle__ledger_record` tools, also while the gate is switched off. It lives in the plugin's own store under your Claude Code configuration directory, not in the repository, so it needs no gitignore entry and never shows up as a change. Worktrees of one repository share it. It keeps the newest entries that fit in 384 KiB per repository (several hundred at a typical 470 bytes each), and ledgers for the 10 repositories recorded to most recently; to drop an entry sooner, ask the agent to resolve it by id. A carried entry whose file is gone is dropped. When the code an entry cites moved to another file, ask the agent to move the entry to that path: it keeps its date and comes back on reviews of the new file instead of the old one. Stored entries this version cannot read, such as ones a newer version wrote, are dropped by the next record, which says how many.
 
-## Codex publication service
+## Codex publication previews
 
-Codex publication is disabled. No production host registers the gate or the
-Claude and Codex review runners. Both runners return empty check observations,
-so their reports alone leave publication coverage incomplete. Only local test
-fixtures exercise a successful write.
+Codex publication is disabled. The adapter has no writer or merge operation.
+It shares Claude's `stopBefore` policy. The default `push` asks before a push
+or PR. With `open PR`, only the PR needs confirmation. With `merge`, a reviewed
+topic push and PR can both be previewed without a prompt. A setting that
+would also allow merging is refused. Merging needs a separate explicit
+request, even after passing CI or a Pullfrog approval.
 
 ### On-demand Codex preflight
 
@@ -185,6 +187,9 @@ An App Server client can load `codex-preflight.ts` and create one
 `codexPreflight(host, work, signal)` per assigned pass. Supply the checkout,
 Git executor and live context through the host. Bind the work to the assigned
 session, pass and destination, with a callback that reads the current settings.
+Read user, project and local settings on each call, using `configured` for
+project and local plugin settings. A read failure must throw. Never accept
+an assignment from a tool, reviewer or queued message.
 The adapter accepts no writer. It does not install hooks or change desktop settings.
 
 Call `preview()` to run a separate report-only Codex thread and inspect
@@ -192,6 +197,18 @@ Call `preview()` to run a separate report-only Codex thread and inspect
 the pinned base and head. An unsupported required reviewer or check leaves the
 pass incomplete. A clean result is either `preview` or `approval-required`.
 Neither authorizes a later write.
+
+The same assigned pass can cover a push and its PR. Each preview rechecks
+settings, the remote destination, base, head and working tree. A changed pass
+needs a fresh independent review. A saved report cannot replace it.
+
+A client with a private, direct reply control can supply `host.askDirect`.
+Show the question and exact action to the person and return their reply
+directly to the pending prompt. A short affirmative such as “yes” must also
+pass Claude's consent check. Each decision expires after five minutes and
+applies once. Never wire this callback to a transcript, hook, queue or model.
+Codex delivers generated and queued text with the user role. Without a
+verified input path, omit the callback and leave the preview awaiting approval.
 
 For a native Git push or PR creation dry run, pass the original
 `item/commandExecution/requestApproval` request and the client's human
@@ -201,59 +218,6 @@ a prompted preview. Return `{ decision: "cancel" }` to Codex even on success.
 Keep the preview status local. Call `cancel()` on interruption or session end.
 Without a trusted renderer, leave the request unapproved. The bundled App Server
 protocol has been exercised locally. Desktop approval UI routing remains unverified.
-
-### Assigned work
-
-With both gates enabled, Claude Code's `stopBefore: merge` lets a reviewed
-topic push and PR proceed and waits for your explicit merge request. Codex's
-host adapter uses the same ladder. The default `push` asks before either step,
-`open PR` allows the push only, and `merge` allows both. The adapter declines
-automatic publication if the setting would also allow a merge. It has no
-merge operation. Neither CI nor Pullfrog's checks or approval grant a merge.
-
-For an authorized task, the coordinator passes an assignment to
-`publicationGate(host, assignment)` and calls `publishAssigned()` internally.
-Bind the session, repository, remote, topic, base branch and pinned review pass
-to the task. Read the user, project and local settings on each call, using
-`configured` for project and local plugin settings. A read failure must throw.
-Never accept an assignment from a tool, reviewer or queued message.
-
-Register separate report-only reviewer sessions and execute the planned
-checks on the reviewed snapshot through the host's check callback. Use the
-subscription-only Claude runner without fallback. The gate runs each leg once
-per assignment and shares its receipts between push and PR. Read `receipts()`
-for findings. After fixes or PR feedback change the snapshot, start a new pass
-within the original task scope. Stop for unresolved blockers, an exhausted
-review budget or uncertain write outcomes.
-
-### Requirements for a host integration
-
-`publicationGate` in `hooks/codex-publication.ts` is for a trusted host that owns
-the write credentials. The Claude plugin does not install this service or
-intercept Codex tools. Keep raw shell, GitHub CLI and direct MCP writes
-unavailable to the agent. A hook alone cannot protect a call that skips it.
-
-The host supplies the live session, turn and tool call, the pinned review
-request and coordinator receipts, the resolved GitHub destination, an isolated
-approval channel and a conditional writer. Only a normal branch push or opening
-a PR from a published branch is supported. The host must bind the selected
-base branch to the review plan. Use the full push URL's repository and the
-expected target tip (`null` for a new branch).
-
-1. For steps requiring approval, keep `prepare()` and its result inside the trusted UI. Show the exact write
-   and review identity. Only a human control may invoke `confirm()`. Never
-   expose that callback to a model, a queue or a tool.
-2. Pass its original in-memory response to `publish`. Each attempt consumes
-   the decision. On both paths the gate reads the remote tips, checks the committed tree and
-   rebuilds the review request. The plan must require at least one reviewer
-   and one check. Every required leg needs current evidence, every planned
-   check needs an observed pass, and critical or important findings block the write.
-3. Implement `inspect` against the destination and `commitIfUnchanged` with
-   atomic ref checks and durable deduplication by operation key. Refuse writes
-   if that guarantee is unavailable. Only a confirmed readback yields
-   `published`. On interruption call `cancel()`, reconcile the destination
-   and require fresh approval before retrying. Never retry an unknown outcome
-   automatically.
 
 ## Requirements
 

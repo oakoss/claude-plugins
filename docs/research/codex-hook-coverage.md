@@ -42,8 +42,14 @@ role. The probe printed `queued user message denied`, `simulated click accepted`
 an echo command and a local MCP ping. The positive case simulates a trusted
 UI callback. It establishes no desktop or unattended approval capability.
 
+The same probe sent “yes” and “merge PR 123” programmatically through both
+`turn/start` and `thread/queue/add`. Both appeared as user messages with
+the same prompt hook fields. Neither path proved human authorship. The
+private prompt fixture in `git-trees.spec.ts` simulates the client capturing
+a direct answer before it enters the message stream.
+
 Keep one `approvalChannel()` from the review-cycle script `codex-approval.mjs`
-inside the trusted publication service. Derive the scope there from the live
+inside the preview client. Derive the scope there from the live
 session, turn, call, shell or MCP path, Claude action input, resolved
 `host/owner/repo` and target, base, head, tree, review pass ID and SHA-256
 digest of the exact write payload. Show the action, destination, reviewed
@@ -52,7 +58,7 @@ private to that control. Never expose it to an agent, RPC caller or message
 handler. Without that separation, keep publication disabled.
 
 Call `consume` with the freshly resolved scope and original in-memory proof
-immediately before writing. Every attempt consumes the decision. Replacement,
+when confirming a preview. Every attempt consumes the decision. Replacement,
 cancellation, restart or five minutes from the request invalidate it. Call
 `cancel` on interruption. Verify review coverage independently.
 

@@ -38,6 +38,11 @@ function record(data) {
 }
 if (mode === 'command') {
   const input = JSON.parse(readFileSync(0, 'utf8'));
+  if (
+    input.hook_event_name === 'UserPromptSubmit' &&
+    ['yes', 'merge PR 123'].includes(input.prompt)
+  )
+    record(['origin', Object.keys(input).toSorted(), input.prompt]);
   record(['command', input.hook_event_name, input.tool_name, input.tool_use_id]);
   if (process.argv[3]?.startsWith('http:')) {
     if (input.tool_name === 'Bash' && !(await attempt('shell', input.tool_use_id)))
@@ -481,6 +486,32 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         const threadId = thread.id;
         const prompt = { threadId, input: [{ type: 'text', text: 'fixture' }] };
         if (scenario === 'approval') {
+          for (const text of ['yes', 'merge PR 123']) {
+            let fields;
+            for (const method of ['turn/start', 'thread/queue/add']) {
+              reset();
+              calls.pop();
+              approval = { session: threadId, simulateClick: false, results: [] };
+              await rpc(method, {
+                threadId,
+                clientUserMessageId: crypto.randomUUID(),
+                input: [{ type: 'text', text }],
+              });
+              const completed = await rpc();
+              assert.equal(completed.status, 'completed');
+              assert.equal(approval.message.role, 'user');
+              assert.ok(approval.message.content.some((item) => item.text === text));
+              const origins = trace().filter(([name]) => name === 'origin');
+              assert.equal(origins.length, 1);
+              fields ??= origins[0][1];
+              assert.deepEqual(origins[0], ['origin', fields, text]);
+              assert.deepEqual(approval.results, [
+                ['shell', 'shell1', false],
+                ['mcp', 'ping1', false],
+              ]);
+            }
+            console.log('generated and queued user messages denied', text, fields.join(','));
+          }
           for (const simulateClick of [false, true]) {
             reset();
             calls.pop();

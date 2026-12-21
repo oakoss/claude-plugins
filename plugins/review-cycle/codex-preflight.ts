@@ -1,13 +1,35 @@
 import { codexReviewer } from './codex-review';
 import {
-  previewGate,
+  publicationGate,
   type Assignment,
   type Publication,
   type ReviewHost,
 } from './hooks/codex-publication';
-import { approvalChannel, approvalLifetime } from './scripts/codex-approval.mjs';
+import { actOnRefusal } from './hooks/publish/act-on';
+import { offerOf } from './hooks/publish/offers';
+import { approvalLifetime, type ApprovalDisplay } from './scripts/codex-approval.mjs';
 
-type Host = Omit<ReviewHost, 'approval'>;
+// Only a client that captures a reply directly in its prompt can provide this.
+type Host = ReviewHost & {
+  askDirect?: (display: ApprovalDisplay, write: Publication) => Promise<string>;
+};
+
+function affirmative(display: ApprovalDisplay, write: Publication, reply: unknown) {
+  if (typeof reply !== 'string') return false;
+  const text = reply.trim();
+  if (!/^(?:yes|yes please|go ahead|do it)[.!]?$/i.test(text)) return false;
+  const { offer } = offerOf(JSON.parse(display.action));
+  return (
+    !!offer &&
+    actOnRefusal(
+      offer,
+      text,
+      { text, before: display.question },
+      { current: write.branch, defaults: [write.baseBranch] },
+    ) === null
+  );
+}
+
 type Work = Omit<Assignment, 'reviewer' | 'check'>;
 type NativeRequest = {
   method: string;
@@ -25,11 +47,16 @@ type NativeRequest = {
 
 type Present = (
   request: NativeRequest,
-  display: object,
+  display: ApprovalDisplay,
   write: Publication,
 ) => Promise<{ decision: string }>;
 
-function matches(request: NativeRequest, root: string, write: Publication, display: object) {
+function matches(
+  request: NativeRequest,
+  root: string,
+  write: Publication,
+  display: ApprovalDisplay,
+) {
   const p = request.params;
   if (
     request.method !== 'item/commandExecution/requestApproval' ||
@@ -38,7 +65,6 @@ function matches(request: NativeRequest, root: string, write: Publication, displ
     !Array.isArray(p.availableDecisions) ||
     !p.availableDecisions.includes('accept') ||
     write.tool === 'mcp' ||
-    !('session' in display && 'turn' in display && 'call' in display) ||
     p.threadId !== display.session ||
     p.turnId !== display.turn ||
     p.itemId !== display.call
@@ -59,8 +85,8 @@ export function codexPreflight(host: Host, work: Work, signal?: AbortSignal) {
   const { root, git } = host;
   const threads = new Set<string>();
   const controller = new AbortController();
-  const gate = previewGate(
-    { root, git, current: () => host.current(), approval: approvalChannel() },
+  const gate = publicationGate(
+    { root, git, current: () => host.current() },
     {
       ...work,
       settings: () => work.settings(),
@@ -123,13 +149,16 @@ export function codexPreflight(host: Host, work: Work, signal?: AbortSignal) {
           return 'unapproved';
         binding = JSON.stringify(candidate.display);
       }
-      const result = await gate.publishAssigned();
-      if (result !== 'approval-required' || !request || !present) return result;
+      const result = await gate.preview();
+      if (result !== 'approval-required') return result;
+      const ask = host.askDirect;
+      if (request ? !present : !ask) return result;
       const prompt = await gate.prepare();
       if (
         !prompt ||
-        JSON.stringify(prompt.display) !== binding ||
-        !matches(request, root, prompt.write, prompt.display)
+        (request &&
+          (JSON.stringify(prompt.display) !== binding ||
+            !matches(request, root, prompt.write, prompt.display)))
       )
         return 'unapproved';
       if (controller.signal.aborted) return 'unapproved';
@@ -140,15 +169,19 @@ export function codexPreflight(host: Host, work: Work, signal?: AbortSignal) {
       try {
         const response = await Promise.race([
           interrupted.promise,
-          present(request, prompt.display, prompt.write),
+          request && present
+            ? present(request, prompt.display, prompt.write).then((r) => r?.decision === 'accept')
+            : ask?.(prompt.display, prompt.write).then((reply) =>
+                affirmative(prompt.display, prompt.write, reply),
+              ),
         ]);
-        if (response?.decision !== 'accept' || controller.signal.aborted) return 'unapproved';
+        if (response !== true || controller.signal.aborted) return 'unapproved';
       } finally {
         clearTimeout(timer);
         controller.signal.removeEventListener('abort', stop);
       }
       const proof = prompt.confirm();
-      return await gate.publish(proof);
+      return await gate.preview(proof);
     } catch {
       cancel();
       return 'unavailable';

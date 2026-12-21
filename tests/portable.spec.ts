@@ -39,8 +39,9 @@ async function checkClosedWatch(cwd: string, script: string) {
 
 async function expectDisabled(...inputs: unknown[]) {
   const gate = publicationGate();
+  expect(gate).not.toHaveProperty('publish');
   expect(await gate.prepare()).toBeNull();
-  for (const input of inputs) expect(await gate.publish(input)).toBe('unavailable');
+  for (const input of inputs) expect(await gate.preview(input)).toBe('unavailable');
   gate.cancel();
 }
 
