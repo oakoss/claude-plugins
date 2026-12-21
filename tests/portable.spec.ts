@@ -38,7 +38,7 @@ function build(onTestFinished: (cleanup: () => void) => void) {
   return { cwd, catalog, pack };
 }
 
-test('the portable marketplace contains exactly the shared feedback reader', ({
+test('portable packages isolate the feedback reader and Comment Check hooks', ({
   onTestFinished,
 }) => {
   const { catalog, pack } = build(onTestFinished);
@@ -48,6 +48,11 @@ test('the portable marketplace contains exactly the shared feedback reader', ({
     .toSorted();
   expect(files).toEqual([
     '.agents/plugins/marketplace.json',
+    'plugins/comment-check/.codex-plugin/plugin.json',
+    'plugins/comment-check/LICENSE',
+    'plugins/comment-check/comment-check.mjs',
+    'plugins/comment-check/hooks/hooks.json',
+    'plugins/comment-check/hooks/slop.ts',
     'plugins/pr-kit/LICENSE',
     'plugins/pr-kit/plugin.json',
     `plugins/pr-kit/${reader}`,
@@ -79,8 +84,16 @@ test('the portable marketplace contains exactly the shared feedback reader', ({
     JSON.parse(readFileSync(join(catalog, '.agents/plugins/marketplace.json'), 'utf8')),
   ).toMatchObject({
     name: 'oakoss-portable',
-    plugins: [{ name: 'pr-kit', source: { source: 'local', path: './plugins/pr-kit' } }],
+    plugins: [
+      { name: 'pr-kit', source: { source: 'local', path: './plugins/pr-kit' } },
+      { name: 'comment-check', source: { source: 'local', path: './plugins/comment-check' } },
+    ],
   });
+  const comments = join(catalog, 'plugins/comment-check');
+  for (const file of ['comment-check.mjs', 'hooks/slop.ts', 'LICENSE'])
+    expect(readFileSync(join(comments, file), 'utf8')).toBe(
+      readFileSync(join(root, 'plugins/comment-check', file), 'utf8'),
+    );
   expect(pack).toThrow(/EEXIST/);
 });
 

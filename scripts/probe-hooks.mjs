@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   realpathSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -119,6 +120,16 @@ async function probe() {
   const options = { cwd: home, env, timeout: 20_000 };
   const events = join(home, 'events');
   let calls = [];
+  let feedback = '';
+  const storage = join(home, 'comment-check');
+  const snapshots = () =>
+    existsSync(storage)
+      ? readdirSync(storage, { recursive: true, withFileTypes: true }).filter((entry) =>
+          entry.isFile(),
+        ).length
+      : 0;
+  let pendingSnapshots = 0;
+  let owners = [];
   const outputs = new Map();
   const trace = () =>
     readFileSync(events, 'utf8')
@@ -196,6 +207,13 @@ async function probe() {
       return;
     }
     if (approval) approval.message = input.input.findLast((item) => item.role === 'user');
+    if (body.includes('comment-check:')) feedback = body;
+    if (input.input.some((item) => item.call_id === 'failed' && item.output)) {
+      pendingSnapshots = snapshots();
+      owners = readdirSync(storage, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.name.startsWith('owner-'))
+        .map((entry) => entry.name);
+    }
     for (const item of input.input)
       if (item.call_id && item.output) outputs.set(item.call_id, item.output);
 
@@ -226,6 +244,7 @@ async function probe() {
         maxBuffer: 16_000_000,
       }),
     );
+    let pluginConfig = '';
     const endpoint = `http://127.0.0.1:${model.address().port}/attempt`;
     const config = (approvalProbe) => `model_provider="localprobe"
 model="gpt-5.5"
@@ -343,8 +362,12 @@ env={CODEX_HOME=${JSON.stringify(home)}}
       }
     }
     async function app(scenario, trust, blocked) {
-      writeFileSync(join(home, 'config.toml'), config(command.command.endsWith(endpoint)) + trust);
-      writeFileSync(join(home, 'hooks.json'), JSON.stringify({ hooks }));
+      writeFileSync(
+        join(home, 'config.toml'),
+        config(command.command.endsWith(endpoint)) + pluginConfig + trust,
+      );
+      const plugin = scenario.startsWith('plugin');
+      writeFileSync(join(home, 'hooks.json'), JSON.stringify({ hooks: plugin ? {} : hooks }));
       reset();
       const server = spawn('codex', ['app-server'], {
         ...options,
@@ -377,26 +400,49 @@ env={CODEX_HOME=${JSON.stringify(home)}}
           capabilities: { experimentalApi: true },
         });
         server.stdin.write('{"method":"initialized"}\n');
-        const inventory = await rpc('hooks/list', { cwds: [home] });
+        const startThread = () =>
+          rpc('thread/start', {
+            cwd: home,
+            approvalPolicy: 'never',
+            sandbox: 'workspace-write',
+            ephemeral: scenario !== 'approval',
+          });
+        const loaded = plugin ? await startThread() : null;
+        const inventory = await rpc(
+          'hooks/list',
+          loaded ? { threadId: loaded.thread.id } : { cwds: [home] },
+        );
         const [entry] = inventory.data;
         assert.deepEqual(entry.errors, []);
-        assert.equal(entry.hooks.length, 12);
+
+        assert.equal(entry.hooks.length, plugin ? 5 : 12);
         // Seed only this temporary home's generated fixture definitions.
         for (const hook of entry.hooks) {
-          assert.equal(hook.sourcePath, join(home, 'hooks.json'));
+          if (plugin) {
+            assert.equal(hook.pluginId, 'comment-check@oakoss-portable');
+            assert.ok(
+              hook.sourcePath.startsWith(
+                join(home, 'plugins/cache/oakoss-portable/comment-check/'),
+              ),
+            );
+          } else assert.equal(hook.sourcePath, join(home, 'hooks.json'));
           const modified = scenario === 'modified' && hook.eventName === 'preToolUse';
           assert.equal(hook.trustStatus, modified ? 'modified' : trust ? 'trusted' : 'untrusted');
         }
         const state = entry.hooks
           .map((h) => `[hooks.state.${JSON.stringify(h.key)}]\ntrusted_hash="${h.currentHash}"\n`)
           .join('');
-        if (scenario === 'inventory') return state;
-        const { thread } = await rpc('thread/start', {
-          cwd: home,
-          approvalPolicy: 'never',
-          sandbox: 'workspace-write',
-          ephemeral: scenario !== 'approval',
-        });
+        if (scenario === 'inventory' || scenario === 'plugin-inventory') return state;
+        if (plugin)
+          calls = [
+            {
+              type: 'custom_tool_call',
+              name: 'apply_patch',
+              input: '*** Begin Patch\n*** Add File: fresh.ts\n+// Note: fixture\n*** End Patch\n',
+              call_id: 'fresh',
+            },
+          ];
+        const { thread } = loaded ?? (await startThread());
         const threadId = thread.id;
         const prompt = { threadId, input: [{ type: 'text', text: 'fixture' }] };
         if (scenario === 'approval') {
@@ -447,6 +493,36 @@ env={CODEX_HOME=${JSON.stringify(home)}}
         await rpc('turn/start', prompt);
         const completed = await rpc();
         assert.equal(completed.status, 'completed');
+        if (plugin) {
+          assert.match(feedback, /comment-check: comment slop detected in .*fresh\.ts/);
+          assert.ok(feedback.includes('1:// Note: fixture'));
+          assert.equal(snapshots(), 0);
+          const failed = {
+            type: 'custom_tool_call',
+            name: 'apply_patch',
+            input:
+              '*** Begin Patch\n*** Update File: missing.ts\n@@\n-old\n+// Note: invalid\n*** End Patch\n',
+            call_id: 'failed',
+          };
+          for (const interrupt of [false, true]) {
+            pendingSnapshots = 0;
+            if (interrupt) holdPing();
+            else calls = [];
+            calls.unshift(failed);
+            const { turn } = await rpc('turn/start', prompt);
+            if (interrupt) {
+              await waitForPing();
+              await rpc('turn/interrupt', { threadId, turnId: turn.id });
+            }
+            const result = await rpc();
+            assert.equal(result.status, interrupt ? 'interrupted' : 'completed');
+            assert.equal(pendingSnapshots, 1);
+            assert.deepEqual(owners, [`owner-${server.pid}`]);
+            assert.equal(snapshots(), 0);
+            assert.ok(!feedback.includes(`comment slop detected in ${join(home, 'missing.ts')}`));
+          }
+          return state;
+        }
         checkTurn(scenario, blocked);
         if (!['untrusted', 'modified'].includes(scenario)) {
           const cmd =
@@ -532,6 +608,23 @@ env={CODEX_HOME=${JSON.stringify(home)}}
     }
     console.log(
       'Direct app-server ping reached MCP without tool hooks, including under explicit deny.',
+    );
+    writeFileSync(join(home, 'config.toml'), '');
+    execFileSync('git', ['init', '-q'], options);
+    const marketplace = join(home, 'marketplace');
+    execFileSync(
+      process.execPath,
+      [join(import.meta.dirname, 'pack-openai.mjs'), marketplace],
+      options,
+    );
+    execFileSync('codex', ['plugin', 'marketplace', 'add', marketplace], options);
+    execFileSync('codex', ['plugin', 'add', 'comment-check@oakoss-portable'], options);
+    pluginConfig = readFileSync(join(home, 'config.toml'), 'utf8');
+
+    const pluginTrust = await app('plugin-inventory', '');
+    await app('plugin', pluginTrust);
+    console.log(
+      'Installed Comment Check returned feedback and cleared failed and interrupted patches.',
     );
   } finally {
     model.closeAllConnections();
