@@ -490,8 +490,7 @@ describe('a pull request Claude opens', () => {
   });
 
   test('after the bottom layer merges, the next follows its rebase and the top waits on it', async ($, on) => {
-    // The layers start on successive ticks. After the rebase both survivors poll with #235.
-    const clock = pollClock(on, 2000);
+    const clock = pollClock(on);
     const stack = stackJson(236, [234, 235, 237]);
     const merged = JSON.parse(mergedJson('COMPLETED', 'SUCCESS'));
     Object.assign(merged.data.repository.pullRequest, { number: 234, url: pullUrl(234) });
@@ -524,7 +523,7 @@ describe('a pull request Claude opens', () => {
     ]);
     // Once the merged line leaves, the top layer's older stack list still
     // has #234 open, and #235 on the trunk stands for it.
-    await clock.advance(5 * 60_000);
+    await clock.advance(5 * 60_000, 1000);
     expect(await rowsIn(await band($))).toEqual([
       '#237 ≡ #236 3/3 ✓ ready to merge',
       '#235 ≡ #236 2/3 ✓ ready to merge',
