@@ -2,25 +2,19 @@
 // and records to it at the end; nothing but these anchors notices either step
 // going missing.
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
-import { expectAnchors, skillText } from '../../../../tests/skills';
+import { expectAnchors, phase, REPO_ROOT, skillText } from './agents';
 
 test('the first review tests the guard and follows its consumers', () => {
-  const text = skillText('review-cycle', 'review');
-  const fanOut = text.split('### Phase 3: Fan-out (parallel)')[1]?.split('### Phase 4:')[0] ?? '';
+  const fanOut = phase(skillText('review-cycle', 'review'), 3, 'review').join('\n');
   expectAnchors(fanOut, 'Phase 3', [
     [
-      '**In iteration 1, `code-reviewer` and Codex both get this question first, then their own:**',
-      'shared first pass',
-    ],
-    [
-      'what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name that test, or say that none failed or that nothing guards it.',
-      'guard mutation',
-    ],
-    [
-      "Then check the consumers a text search misses: schemas and columns, wire formats, the pinned library's source.",
-      'uncovered consumers',
+      "**In iteration 1, `code-reviewer` and Codex both get this question first, then their own:** what single assumption makes this change safe, and which test fails when you break the guard that enforces it in your copy? Name a test that passed before the break, with the assertion that failed; an error that stops it from running proves nothing. When no test fails, or nothing guards the assumption, report that as a finding. Then check the consumers a text search misses (schemas and columns, wire formats, the pinned library's source) and name the ones you checked.",
+      'shared question',
     ],
   ]);
 });
@@ -83,15 +77,21 @@ test('a recurring class is proposed as a project rule, never written unasked', (
   expect(text).toContain('in the words of a class Phase 3 kept when one fits');
   expect(text).toContain("and keep the first read's `classes`; Phase 9 needs them.");
   expect(text).toContain('When the answer lists `propose`, a finding keeps recurring');
-  const summary = text.split('### Phase 9: Final summary')[1]?.split('### Phase 10:')[0] ?? '';
-  expectAnchors(summary, 'propose', [
+  expect(text).toContain('(code, then a check, then a line in the project');
+  expectAnchors(phase(text, 9, 'review').join('\n'), 'propose', [
     [
-      'Before proposing a check, run it against a copy of the historical bad state and quote the command and nonzero exit status that show it caught the defect.',
-      'historical failure',
+      "and ask which to make. Before proposing a check, draft it in a scratch directory (Phase 3's before the sweep, a new one after it). Run it on a copy that holds the defect, which is the current tree when it was never fixed, and on one where it is fixed. Quote the command, the line that names the defect, and both exit statuses, nonzero then 0: a check that never started also exits nonzero. When no copy with the defect can be made, propose the code or the line instead. Never add any of these to the project without the user's yes; under a job (Phase 1), report them instead.",
+      'a proposed check is proven, and nothing is added unasked',
     ],
   ]);
-  expect(text).toContain('(code, then a check, then a line in the project');
-  expect(text).toContain(
-    "Never write one without the user's yes; under a job (Phase 1), report them instead.",
+});
+
+test('a guard broken on purpose does not lower the grade of a leg', () => {
+  const grading = readFileSync(
+    path.join(REPO_ROOT, 'plugins/review-cycle/reference/grading.md'),
+    'utf8',
+  );
+  expect(grading).toContain(
+    'A test that failed because the leg broke a guard on purpose is a success, not a failed verification, when the same test passed unbroken.',
   );
 });

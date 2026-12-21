@@ -12,7 +12,7 @@ If either receipt line is absent, or present with nothing after it, the leg is `
 | yes                                          | anything else           | `partial (<what was unreachable>)` |
 | no                                           | —                       | `static-analysis-only`             |
 
-`execution: none`, a line one naming no verification, and one naming a verification that failed are the same row: a receipt quoting a compile error is `static-analysis-only`, never `executed`. A category the leg says it could not exercise at all also makes it `partial`; a claim it labelled `inferred` does not, since that reflects a budget spent elsewhere, and naming what you inferred must never cost the grade a silent leg keeps.
+`execution: none`, a line one naming no verification, and one naming a verification that failed are the same row: a receipt quoting a compile error is `static-analysis-only`, never `executed`. A test that failed because the leg broke a guard on purpose is a success, not a failed verification, when the same test passed unbroken. A category the leg says it could not exercise at all also makes it `partial`; a claim it labelled `inferred` does not, since that reflects a budget spent elsewhere, and naming what you inferred must never cost the grade a silent leg keeps.
 
 A leg that was skipped, failed, dropped, or capped carries no execution label: its outcome already says why, and calling it `unknown` would blur "we cannot tell what it did" into "it never ran".
 
