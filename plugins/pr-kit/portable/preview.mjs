@@ -72,11 +72,12 @@ function tm(...args) {
   return answer.data;
 }
 
+function mappedKey(key, tracker) {
+  return tracker && /^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(key) && key.startsWith(`${tracker.project}-`);
+}
+
 function issue(key, tracker, archivedOk = false) {
-  requireData(
-    tracker && /^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(key) && key.startsWith(`${tracker.project}-`),
-    'Expected a mapped tm key',
-  );
+  requireData(mappedKey(key, tracker), 'Expected a mapped tm key');
   const item = tm('show', key);
   requireData(
     item.key === key && item.project === tracker.project && (archivedOk || !item.fields.archived),
@@ -125,14 +126,20 @@ function epic(key) {
   return { tracker, key, layers, held: [...remaining.values()] };
 }
 
+// Any tracker's item is reported (`#42`, `ENG-123`, `my-app-a3f8`); only a mapped tm key is looked up.
+const itemRef = /^(?:#[1-9]\d*|[a-z][\w-]*-[\w.]+)$/i;
+
 function footers(messages) {
   const lines = new Set();
   for (const message of messages) {
     for (const line of message.trimEnd().split(/\r?\n/).toReversed()) {
       if (!line.trim()) break;
       const match = /^(Closes|Fixes|Refs)\s+([\w.-]+|#\d+)\s*$/i.exec(line);
-      if (match) lines.add(`${/^refs$/i.test(match[1]) ? 'Refs' : 'Closes'} ${match[2]}`);
-      else if (!/^[\w-]+: /.test(line)) break;
+      if (!match) {
+        if (!/^[\w-]+: /.test(line)) break;
+      } else if (itemRef.test(match[2])) {
+        lines.add(`${/^refs$/i.test(match[1]) ? 'Refs' : 'Closes'} ${match[2]}`);
+      }
     }
   }
   return [...lines];
@@ -140,7 +147,7 @@ function footers(messages) {
 
 function squash(messages, body = '') {
   const tracker = mapping();
-  const trailers = footers(messages);
+  const trailers = footers(messages.map((message) => message.split('\n').slice(1).join('\n')));
   const branch = trailers.filter(
     (line) => !line.startsWith('Refs ') || !trailers.includes(`Closes ${line.slice(5)}`),
   );
@@ -153,12 +160,7 @@ function squash(messages, body = '') {
   ];
   const items = [];
   for (const key of new Set(proposed.map((line) => line.split(' ')[1]))) {
-    if (
-      !tracker ||
-      !key.startsWith(`${tracker.project}-`) ||
-      !/^\d+$/.test(key.slice(tracker.project.length + 1))
-    )
-      continue;
+    if (!mappedKey(key, tracker)) continue;
     // A footer can name an Issue archived since; report it rather than refuse the preview.
     const { fields } = issue(key, tracker, true);
     const closes = proposed.includes(`Closes ${key}`);
@@ -199,6 +201,47 @@ const repo = () =>
 const local = () => git('status', '--porcelain=v1', '-z').split('\0').filter(Boolean);
 const releaseBranch = (name) => /(^|\/)version-packages$|^changeset-release\//.test(name);
 
+function versionAt(filename, ref) {
+  const path = filename
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+  const { version } = api(
+    `repos/{owner}/{repo}/contents/${path}?ref=${ref}`,
+    '-H',
+    'Accept: application/vnd.github.raw+json',
+  );
+  requireData(
+    version === undefined || (typeof version === 'string' && version.trim()),
+    'Invalid version',
+  );
+  return version ?? null;
+}
+
+// GitHub calls two similar files a rename even when they are unrelated, so a rename is read as the
+// removal and the addition it was made from.
+function splitRename(file) {
+  return file.status === 'renamed'
+    ? [
+        { ...file, filename: file.previous_filename, status: 'removed' },
+        { ...file, status: 'added' },
+      ]
+    : [file];
+}
+
+// A null side has no version there; one that could not be read makes the entry unverified.
+function versionChange({ filename, status }, base, head) {
+  try {
+    return {
+      filename,
+      from: ['added', 'copied'].includes(status) ? null : versionAt(filename, base),
+      to: status === 'removed' ? null : versionAt(filename, head),
+    };
+  } catch {
+    return { filename, unverified: true };
+  }
+}
+
 function ship(base) {
   const branch = git('branch', '--show-current').trim();
   requireData(branch, 'Detached HEAD');
@@ -214,7 +257,7 @@ function ship(base) {
   const oid = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
   const head = git('rev-parse', 'HEAD').trim();
   const range = `${oid}..${head}`;
-  const commits = git('log', '--format=%B%x00', range, '--').split('\0');
+  const commits = git('log', '-z', '--format=%B', range, '--').split('\0');
   const result = {
     repository,
     branch,
@@ -263,7 +306,10 @@ function conflictPreview() {
           : 'incoming branch',
     paths: paths.map((path) => ({
       path,
-      regenerate: /(?:^|\/)[\w.-]*[.-]lock(?:\.yaml|\.json|b)?$/.test(path),
+      regenerate:
+        /(?:^|\/)(?:[\w.-]*[.-]lock(?:\.yaml|\.json|b)?|\.terraform\.lock\.hcl|npm-shrinkwrap\.json)$/.test(
+          path,
+        ),
     })),
   };
 }
@@ -347,21 +393,20 @@ function pull(workflow, id) {
     if (workflow === 'release-check') {
       requireData(result.release, 'Unrecognized release branch');
       result.releaseFiles = files
+        .flatMap((file) => splitRename(file))
         .filter((f) =>
           /(^|\/)(package\.json|CHANGELOG\.md)$|^\.changeset\/.*\.md$/.test(f.filename),
         )
         .map(({ filename, status, patch }) => ({ filename, status, patch: patch ?? null }));
-      requireData(
-        result.releaseFiles.some((f) => f.filename.endsWith('package.json') && f.patch),
-        'Missing version evidence',
+      const manifests = result.releaseFiles.filter((f) => f.filename.endsWith('package.json'));
+      requireData(manifests.length, 'Missing version evidence');
+      // GitHub's file list is measured from the merge base, not from the base branch's tip.
+      const { merge_base_commit: base } = api(
+        `repos/{owner}/{repo}/compare/${pr.baseRefOid}...${pr.headRefOid}?per_page=1`,
       );
-      result.versions = result.releaseFiles
-        .filter((f) => /(^|\/)package\.json$/.test(f.filename))
-        .map(({ filename, patch }) => ({
-          filename,
-          from: /^-\s*"version"\s*:\s*"([^"]+)"/m.exec(patch)?.[1] ?? null,
-          to: /^\+\s*"version"\s*:\s*"([^"]+)"/m.exec(patch)?.[1] ?? null,
-        }));
+      result.versions = manifests
+        .map((manifest) => versionChange(manifest, base.sha, pr.headRefOid))
+        .filter(({ from, to, unverified }) => unverified || from !== to);
     } else
       result.files = files.map(({ filename, additions, deletions, status }) => ({
         filename,
