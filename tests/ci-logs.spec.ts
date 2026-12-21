@@ -8,6 +8,8 @@ import { expect, test } from 'vitest';
 function fixture(cleanup: (fn: () => void) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'ci logs-'));
   cleanup(() => rmSync(dir, { recursive: true, force: true }));
+  const home = mkdtempSync(join(dir, 'home-'));
+  const runnerTemp = mkdtempSync(join(dir, 'runner-'));
   const output = join(dir, 'output');
   const stub = (name: string, body: string) =>
     writeFileSync(join(dir, name), `#!/bin/sh\n${body}`, { mode: 0o700 });
@@ -15,8 +17,8 @@ function fixture(cleanup: (fn: () => void) => void) {
     return spawnSync('bash', ['scripts/ci-test.sh', suite], {
       env: {
         PATH: `${dir}:${process.env.PATH}`,
-        HOME: dir,
-        RUNNER_TEMP: dir,
+        HOME: home,
+        RUNNER_TEMP: runnerTemp,
         GITHUB_OUTPUT: output,
         EXAMPLE_TOKEN: 'private-canary',
       },
@@ -24,7 +26,7 @@ function fixture(cleanup: (fn: () => void) => void) {
       timeout: 10_000,
     });
   }
-  return { dir, output, run, stub };
+  return { runnerTemp, output, run, stub };
 }
 
 test.for(['full', 'discovery'])(
@@ -66,12 +68,17 @@ test.for(['full', 'discovery'])(
   },
 );
 
-test('success leaves no log or upload path', ({ onTestFinished }) => {
-  const { stub, run, dir } = fixture(onTestFinished);
-  stub('pnpm', 'echo passed');
-  expect(run('full').status).toBe(0);
-  expect(readdirSync(dir)).toEqual(['pnpm']);
-});
+test.for(['full', 'discovery'])(
+  '%s success leaves no log or upload path',
+  (suite, { onTestFinished }) => {
+    const { stub, run, runnerTemp, output } = fixture(onTestFinished);
+    stub('pnpm', 'mkdir -p "$HOME/.cache" "$HOME/.local" && echo passed');
+    const result = run(suite);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readdirSync(runnerTemp)).toEqual([]);
+    expect(existsSync(output)).toBe(false);
+  },
+);
 
 test.for([0, 42])('a broken sanitizer blocks upload after exit %i', (code, { onTestFinished }) => {
   const { stub, run, output } = fixture(onTestFinished);
