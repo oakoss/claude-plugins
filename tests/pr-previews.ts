@@ -24,7 +24,11 @@ const commits=[{sha:process.env.DUPLICATE?prefix[0].sha:pr.headRefOid,commit:{me
 const files=[{filename:'package.json',status:'modified',patch:'- "version": "1.0.0"\\n+ "version": "1.1.0"'},{filename:'.changeset/example.md',status:'removed'}];
 function answer(value){console.log(JSON.stringify(value))}
 if(cmd==='repo view')answer(repo);
-else if(cmd==='pr view')answer(pr);
+else if(cmd==='pr view'){
+ if(process.env.LAZY)pr.mergeStateStatus=args[2]==='--json'?'UNKNOWN':'CLEAN';
+ if(process.env.EDIT && args[2]==='7')pr.body='Edited';
+ answer(pr);
+}
 else if(cmd==='pr list')answer(args.includes('--base')?[]:[args.includes('--head')?{...pr,headRefName:'topic',body:process.env.CONFLICT?'Refs DEM-2':pr.body}:pr]);
 else if(cmd==='pr checks'){
  answer([{name:'Pullfrog approval',bucket:'pass'},{name:'CI Summary',bucket:'fail'},{name:'External',bucket:'pending'}]);
@@ -114,7 +118,7 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
       ? ['DEM-1']
       : name === 'ship'
         ? ['main']
-        : ['fix-merge-conflicts', 'release-check'].includes(name)
+        : ['fix-ci', 'fix-merge-conflicts', 'release-check'].includes(name)
           ? []
           : ['7'];
   function run(extra = {}, more: string[] = []) {
@@ -180,12 +184,15 @@ export function checkPreview(cwd: string, skillPath: string, name: string) {
         { patch: expect.stringContaining('1.1.0') },
         { status: 'removed' },
       ]);
-    if (name === 'fix-ci')
+    if (name === 'fix-ci') {
+      expect(run({ LAZY: '1' }).result?.pr.mergeStateStatus).toBe('CLEAN');
+      expect(run({ EDIT: '1' }).unavailable).toBe('PR changed during preview');
       expect(result.checks.map((check: { bucket: string }) => check.bucket)).toEqual([
         'pass',
         'fail',
         'pending',
       ]);
+    }
   }
   expect(run({}, ['--publish']).unavailable).toBeTruthy();
   return preview;

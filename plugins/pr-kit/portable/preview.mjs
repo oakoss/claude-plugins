@@ -363,9 +363,10 @@ function pull(workflow, id) {
   requireData(
     details.head.sha === pr.headRefOid &&
       details.base.sha === pr.baseRefOid &&
-      JSON.stringify(last) === JSON.stringify(pr),
+      fields.split(',').every((key) => key === 'mergeStateStatus' || last[key] === pr[key]),
     'PR changed during preview',
   );
+  result.pr = last;
   return result;
 }
 
