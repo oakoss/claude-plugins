@@ -164,7 +164,7 @@ function collect(target, state, head) {
 
 function requiredOf(commit) {
   const rollup = commit.statusCheckRollup;
-  if (rollup === null && commit.checkSuites.nodes.length === 0) return [];
+  if (rollup === null) return [];
   return rollup.contexts.nodes.flatMap((check) => {
     if (typeof check?.isRequired !== 'boolean') unavailable('Missing check requirements');
     if (!check.isRequired) return [];

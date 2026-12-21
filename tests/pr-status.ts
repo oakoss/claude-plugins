@@ -270,6 +270,12 @@ function verdicts({ status }: Fixture) {
       { ...gate, id: 'lint', name: 'lint', isRequired: false, conclusion: 'FAILURE' },
     ]),
   };
+  expect(
+    status(onCommit({ checkSuites: page([optional]), statusCheckRollup: null })),
+  ).toMatchObject({
+    required: [],
+    summary: expect.stringContaining('Optional: lint failed'),
+  });
   expect(status(onCommit({ checkSuites: page([suite, optional]) }))).toMatchObject({
     verdict: 'ready',
     summary: expect.stringContaining('Optional ✗'),
@@ -334,6 +340,7 @@ function incomplete({ status }: Fixture) {
   for (const fields of [
     { reviewDecision: undefined },
     { commits: null },
+    onCommit({ statusCheckRollup: null }),
     onCommit({ statusCheckRollup: { contexts: page([]) } }),
     onCommit({ checkSuites: page([{ ...suite, conclusion: null }]) }),
     onCommit({ checkSuites: truncated }),
