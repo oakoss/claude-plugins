@@ -1078,37 +1078,40 @@ describe('reads that fail', () => {
     expect(await lineIn(ui)).not.toMatch('rate limited');
   });
 
-  // Over an hour of 1 s ticks, longer than TIMEOUT_MS allows on CI's runners.
-  test(
-    'another limit waits a minute, longer each time, and never ends the watch',
-    { timeoutMs: 20_000 },
-    async ($, on) => {
-      const clock = mock.clock(on, { now: T0 });
-      const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
-      const seen = world(on, gh);
-      await start($);
-      await create($);
+  test('another limit waits a minute, longer each time, and never ends the watch', async ($, on) => {
+    // Run the real poller at each pause boundary without replaying thousands of idle ticks.
+    // Pauses are timed by clock.now, which follows `now`; the mock's own time does not.
+    let now = T0;
+    const clock = mock.clock((event: any, hook: any) =>
+      event === 'clock.now' ? on('clock.now', () => ({ value: now })) : on(event, hook),
+    );
+    const tickAfter = async (ms: number) => {
+      now += ms;
       await clock.advance(1000);
-      gh.limited = true;
-      await clock.advance(10_000);
-      const first = reads(seen.runs);
-      expect(await lineIn(await band($))).toMatch(/rate limited until \d\d:\d\d$/);
-      await clock.advance(59_000);
-      expect(reads(seen.runs)).toBe(first);
-      await clock.advance(2000);
-      expect(reads(seen.runs)).toBe(first + 1);
-      await clock.advance(118_000);
-      expect(reads(seen.runs)).toBe(first + 1);
-      await clock.advance(2000);
-      expect(reads(seen.runs)).toBe(first + 2);
-      // The ninth limited read is at 4511 s, after pauses of 60, 120, 240, 480
-      // and then 900 s; the watch stays.
-      await clock.advance(73 * MINUTE);
-      expect(reads(seen.runs) - 1).toBe(GIVE_UP + 1);
-      expect(await lineIn(await band($))).toMatch(/rate limited until/);
-      expect(seen.toasts.filter((t) => t.includes('stopped watching'))).toEqual([]);
-    },
-  );
+    };
+    const gh: Gh = { pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]) };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await tickAfter(1000);
+    gh.limited = true;
+    for (let second = 0; second < 10; second++) await tickAfter(1000);
+    expect(reads(seen.runs)).toBe(2);
+    expect(await lineIn(await band($))).toMatch(/rate limited until \d\d:\d\d$/);
+    for (const [i, minutes] of [1, 2, 4, 8, 15, 15, 15, 15].entries()) {
+      await tickAfter(minutes * MINUTE - 1000);
+      expect(reads(seen.runs)).toBe(2 + i);
+      await tickAfter(1000);
+      expect(reads(seen.runs)).toBe(3 + i);
+    }
+    const lastRead = now;
+    await tickAfter(MINUTE + 1000);
+    expect(reads(seen.runs) - 1).toBe(GIVE_UP + 1);
+    expect(await lineIn(await band($))).toMatch(
+      `rate limited until ${hhmm(lastRead + 15 * MINUTE)}`,
+    );
+    expect(seen.toasts.filter((t) => t.includes('stopped watching'))).toEqual([]);
+  });
 
   test('a read that fails waits longer each time, and after 8 in a row the watch ends', async ($, on) => {
     const clock = mock.clock(on, { now: T0 });
