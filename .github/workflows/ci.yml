@@ -224,7 +224,7 @@ jobs:
       - name: Install dependencies
         uses: $/.github/actions/install
 
-      - name: Check Claude and Codex discovery
+      - name: Check Claude inventory, combined Codex discovery and publication denials
         uses: $/.github/actions/test
         with:
           suite: discovery

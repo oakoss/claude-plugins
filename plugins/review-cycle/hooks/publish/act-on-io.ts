@@ -254,12 +254,19 @@ export async function onActOn(
     $.ui.log(line);
     return { result: line };
   }
+  if (said.stale)
+    return { result: 'review-cycle: nothing granted: an automated turn cannot quote the user.' };
+  if (said.queued)
+    return {
+      result:
+        'review-cycle: nothing granted: a queued message cannot authorize a step. Ask for a direct reply.',
+    };
   const c = offerOf(e);
   if ('error' in c) return { result: `review-cycle: nothing granted: ${c.error}` };
   const remote = typeof input.remote === 'string' ? input.remote : 'origin';
   const branches = await branchesOf($, remote);
   const here = namesPull(c.offer) ? await sessionRepo($) : null;
-  if (publishState.messages !== message) return { result: NEWER };
+  if (publishState.said !== said) return { result: NEWER };
   const why = actOnRefusal(c.offer, quote, said, branches, here);
   if (why !== null) return { result: `review-cycle: nothing granted: ${why}.` };
   const targets = targetsFor(c.offer);
@@ -296,7 +303,7 @@ export async function onActOn(
     };
   }
   const at = await $.clock.now();
-  if (publishState.messages !== message) return { result: NEWER };
+  if (publishState.said !== said) return { result: NEWER };
   const id = `${STORE_TAG}.${++granted}`;
   const refs = refsFor(c.offer);
   const s: StandingGrant = {

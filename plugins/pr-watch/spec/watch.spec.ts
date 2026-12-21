@@ -1476,6 +1476,9 @@ describe('wakeOf', () => {
       'pulls ["',
       'mcp__review-cycle__reply',
       'Never merge it unasked',
+      // review-cycle reads a bare yes only against a reply that ends on a question.
+      'while a merge question you asked is still unanswered, end your reply by asking it again',
+      'but only while that pull request is still ready and nothing is left to do on it',
       // A failure or review on its own pull request is fixed unasked, a few rounds at most.
       'a check failed for an open pull request you opened in this session',
       'push the fix without asking first',

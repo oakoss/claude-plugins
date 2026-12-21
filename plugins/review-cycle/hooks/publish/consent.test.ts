@@ -25,6 +25,16 @@ import {
 const tagLine = (v: string) => `*\trefs/tags/${v}:refs/tags/${v}\t[new tag]`;
 
 describe('consent through the session', () => {
+  test('stop before merge allows the topic push and PR but waits for the user to merge', async ($, on) => {
+    const remote = remoteSide();
+    const pr = github('fix/x');
+    fakeWorld(on, pushing({ settings: { local: stops('merge') }, git: (a) => remote(a) ?? pr(a) }));
+    expect(await pushRan($)).toBe(true);
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(denied(await bash($, 'gh pr merge 5 --squash'), 'merge')).toBe(true);
+    await grant($, { step: 'merge', pulls: ['5'] }, 'merge #5');
+    expect(ran(await bash($, 'gh pr merge 5 --squash'))).toBe(true);
+  });
   test('a push the user asked for, granted with act_on, runs without a dialog', async ($, on) => {
     const w = fakeWorld(on);
     await asked($, ASK.push);

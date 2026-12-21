@@ -76,6 +76,20 @@ async function review(signal?: AbortSignal) {
   return reviewPass(request, 'coordinator').run(legId(leg), codexReviewer(repo, signal));
 }
 
+test('the host can require exactly one observed reviewer thread', async () => {
+  const request = await seededReview(repo, [leg]);
+  const observe = vi.fn();
+  const run = () =>
+    reviewPass(request, 'coordinator').run(legId(leg), codexReviewer(repo, undefined, observe));
+  expect(await run()).toMatchObject({ outcome: 'failed', reason: 'Missing reviewer thread' });
+  const thread = { type: 'thread.started', thread_id: 'reviewer' };
+  events = [thread, thread, answer, done];
+  expect(await run()).toMatchObject({ outcome: 'failed', reason: 'Invalid reviewer thread' });
+  events = [thread, answer, done];
+  expect(await run()).toMatchObject({ outcome: 'completed' });
+  expect(observe).toHaveBeenCalledExactlyOnceWith('reviewer');
+});
+
 test('the Claude seed has the same findings, verification gaps and pinned input in Codex', async () => {
   started = (cwd) => {
     const path = join(cwd, 'tree/total.js');

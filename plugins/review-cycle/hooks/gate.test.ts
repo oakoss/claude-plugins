@@ -3110,7 +3110,7 @@ describe('the stop-before setting', () => {
   });
   test("a yes to a question in the agent's own words grants nothing until act_on quotes it", async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
-    await endTurn($, 'answer', 'Should I squash-merge #3, then #4? They touch different files.');
+    await endTurn($, 'answer', 'They touch different files. Should I squash-merge #3, then #4?');
     await say($, 'Ok, lets do that');
     expect(denied(await bash($, 'gh pr merge 3 --squash'), 'has not asked for a merge')).toBe(true);
     const quote = 'Ok, lets do that';
@@ -3123,6 +3123,19 @@ describe('the stop-before setting', () => {
     } as never);
     expect((r as { result: string }).result).toContain('granted by');
     expect(ran(await bash($, 'gh pr merge 3 --squash'))).toBe(true);
+  });
+  test('a yes to a question the reply did not end on grants nothing', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });
+    await endTurn($, 'answer', 'Should I squash-merge #3? It touches one file.');
+    await say($, 'yes');
+    const r = await $.tool.call({
+      tool: 'mcp__review-cycle__act_on',
+      step: 'merge',
+      pulls: ['3'],
+      method: 'squash',
+      quote: 'yes',
+    } as never);
+    expect((r as { result: string }).result).toContain('nothing granted');
   });
   test('a grant to squash-merge several pull requests merges each, and no other', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('merge') }, git: github('fix/x') });

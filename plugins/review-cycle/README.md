@@ -172,6 +172,101 @@ The review skill keeps a per-repository ledger of the findings a cycle settled w
 
 The ledger is served by the hooks module's `mcp__review-cycle__ledger` and `mcp__review-cycle__ledger_record` tools, also while the gate is switched off. It lives in the plugin's own store under your Claude Code configuration directory, not in the repository, so it needs no gitignore entry and never shows up as a change. Worktrees of one repository share it. It keeps the newest entries that fit in 384 KiB per repository (several hundred at a typical 470 bytes each), and ledgers for the 10 repositories recorded to most recently; to drop an entry sooner, ask the agent to resolve it by id. A carried entry whose file is gone is dropped. When the code an entry cites moved to another file, ask the agent to move the entry to that path: it keeps its date and comes back on reviews of the new file instead of the old one. Stored entries this version cannot read, such as ones a newer version wrote, are dropped by the next record, which says how many.
 
+## Codex review and publication
+
+For a task authorized through PR creation, use `stopBefore: merge` with
+`codexWorkflow(host, work, signal)` in `codex-preflight.ts`. It uses Claude's
+settings ladder. Only an effective `merge` enables this workflow. A missing
+setting defaults to `push`. Earlier stops and a setting that would allow
+a merge keep this workflow from writing. The portable PR Kit stays preview-only.
+
+Supply the same assigned pass and live context as for preflight, a Git
+executor, a `gh` executor accepting JSON on stdin and an `ask` callback
+that displays the question in the conversation. Keep the assignment and
+executors in the coordinator. Never take them from tool arguments or chat.
+
+1. Call `publish()` with the topic push in the live context. A separate
+   report-only reviewer and a passing `git diff --check` are required.
+   Any other planned check leaves the pass incomplete. The workflow pushes
+   the reviewed commit without force and verifies the remote tip.
+2. Update the context to the PR with that tip and call `publish()` again.
+   The same review covers the unchanged pass. The workflow checks the
+   destination and coverage again before creating the PR through GitHub.
+3. After confirming the PR number, repository and both revisions, the
+   workflow asks “Merge acme/project#123?” and stops. It cannot merge or
+   enable auto-merge. Keep merge a separate explicit user decision. A
+   queued PR update, generated message, CI result or reviewer approval
+   never authorizes it.
+
+Each operation runs at most once per assignment. If an operation returns
+`unknown`, inspect the destination before starting another assignment.
+Cancel on interruption. A changed review pass requires a new review.
+
+### Automated messages and direct replies
+
+Wrap each generated prompt in `<automation source="plugin-name" consent="never">`
+and `</automation>`. PR Watch notices and reviewer timeout prompts use this
+format. A marker at the start of any line excludes the whole message from
+consent; a tag the user mentions mid-line does not. A missing marker does not
+prove that a person wrote the message.
+
+Claude suspends the user's last quote during a marked turn, though the user's
+words can still take a grant back. A bare reply afterwards answers the marked
+turn's own reply, like any other, so it grants only when that reply ends on a
+question. Claude accepts
+composer and Remote Control replies even during a running turn. An SDK
+message injected into a running turn cannot grant a step.
+
+For Codex, `ask(question, reply)` gives the client a private callback for
+the direct answer to that question. Never expose it to tools, queues or
+transcript handlers. Both `reply` and `host.askDirect` use a `PromptReply`
+with the text, delivery path and turn trigger. The client must independently
+capture direct input. Only that path with a composer turn is eligible.
+Steered messages can share a composer turn. A composer label alone proves
+nothing about authorship. Queued, marked or unattributed replies return
+`ignored` without consuming the merge question.
+A direct “yes” rechecks the PR and assigned pass before returning `confirmed`.
+The first direct answer consumes the question. Cancellation or five minutes
+without an answer ends it. Confirmation does not execute a merge.
+
+### On-demand Codex preflight
+
+An App Server client can load `codex-preflight.ts` and create one
+`codexPreflight(host, work, signal)` per assigned pass. Supply the checkout,
+Git executor and live context through the host. Bind the work to the assigned
+session, pass and destination, with a callback that reads the current settings.
+Read user, project and local settings on each call, using `configured` for
+project and local plugin settings. A read failure must throw. Never accept
+an assignment from a tool, reviewer or queued message.
+The adapter accepts no writer. It does not install hooks or change desktop settings.
+
+Call `preview()` to run a separate report-only Codex thread and inspect
+`receipts()` for findings. The supported check is `git diff --check` against
+the pinned base and head. An unsupported required reviewer or check leaves the
+pass incomplete. A clean result is either `preview` or `approval-required`.
+Neither authorizes a later write.
+
+The same assigned pass can cover a push and its PR. Each preview rechecks
+settings, the remote destination, base, head and working tree. A changed pass
+needs a fresh independent review. A saved report cannot replace it.
+
+A client with a private, direct reply control can supply `host.askDirect`.
+Show the question and exact action to the person and return their `PromptReply`
+directly to the pending prompt. A short affirmative such as “yes” must also
+pass Claude's consent check. Each decision expires after five minutes and
+applies once. Never wire this callback to a transcript, hook, queue or model.
+Codex delivers generated and queued text with the user role. Without a
+verified input path, omit the callback and leave the preview awaiting approval.
+
+For a native Git push or PR creation dry run, pass the original
+`item/commandExecution/requestApproval` request and the client's human
+approval renderer to `onApproval`. Display the reviewed identity and full
+proposed action alongside the request. Only a one-time acceptance can complete
+a prompted preview. Return `{ decision: "cancel" }` to Codex even on success.
+Keep the preview status local. Call `cancel()` on interruption or session end.
+Without a trusted renderer, leave the request unapproved. The bundled App Server
+protocol has been exercised locally. Desktop approval UI routing remains unverified.
+
 ## Requirements
 
 The gate and the findings ledger are a mod, which Claude Code loads by default from v2.1.287. Where mods do not load — an older Claude Code, a session started with `--bare`, `disableAllHooks` in your settings, or an organization policy that stops user-installed mods — nothing is gated: the review skill still runs, and says in its summary that no gate is active. `/review-cycle:init` checks whether the gate loaded, and `/plugin` names the mods a session loaded. `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`, which turned mods on during early access, no longer does anything; remove it from your settings.
@@ -254,7 +349,7 @@ The gate reads these gh commands wherever they run as a command, as it reads git
 
 ### Granting a step
 
-When you ask for a step, the agent calls `mcp__review-cycle__act_on` with your words, verbatim from your latest message, and the step (`merge`, `merge-release`, `release`, `push`, `force-push`, `force-push-bare`, `delete`, `pr`, `push-pr`, `push-tag`, `force-push-tag`, `approve`, `stack`, `stack-push`, `stack-submit` or `comment`) with its pull requests, branch, remote, version or versions. A `stack-submit` for a stack gaining layers names them as `branches`: that grant covers one `gh stack push`, a `gh pr create` whose literal `--head` is one of those layers, and the `gh stack submit` that spends it, and no other pull request, `gh stack link` or `gh stack sync`. A refusal hands the agent that step: when your latest message already asks for it ("merge 446"), the agent quotes it at once and runs the step, and otherwise asks you and quotes your answer. act_on checks your words, not the agent's: the quote must stand in your latest message, outside any paste, hold no stop word, and have no negation directly before its step, in the quote or just ahead of it ("don't" or another "n't", "cannot", "do not", "not", "never", "no need to"), so neither "don't merge 446" nor "I wouldn't merge 446" grants, whether or not the quote includes the negation. A negation further back ("if CI is not red merge 446") is the agent's to read. A stop word elsewhere in the message is the agent's to read: "lets merge 450 while we wait" grants "merge 450" when the wait is about something else. Both act_on's description and the gate's refusal tell the agent to ask when a stop word may be about the step. Words in a question ("should we merge 116?", "any reason not to merge 446?") grant nothing, so the agent answers it and then asks; only a question that opens with "can you", "could you", "will you", "would you" or "please", or that is the request alone ("merge 446?"), grants. A newline ends a sentence too. Words that name a step or a pull request, branch or version are read on their own; a bare "yes" or "do it" takes them from the question it answered. A release, a force push or a delete must be named outright, and a pull request, branch or version always, except "push it" or "ship it" for the branch checked out when it is not a default branch. A pull request in another repository is named with it ("merge oakoss/linesmith#53"). Each grant shows one line on your screen ("merge #446 granted by "merge 446"") and is recorded per repository. A grant stands across messages until its step has run, so "merge 446 once CI is green" holds while CI runs; a step that fails leaves it standing, except a release, force push or delete, which may have run anyway. A message with "wait", "stop", "don't", "do not", "not yet", "hold", "cancel", "abort" or "no" ("no problem", "no worries", "no rush" and "no doubt" aside) holds every standing grant, and a later grant releases only the held ones of its own step and targets. Tell the agent to cancel and it takes every grant back; `/clear` drops them too. When the agent misread you, it calls `mcp__review-cycle__consent_misread`, which takes the grant back, records the misread, and shows it on screen at once if the step already ran. The status tool's `consent` section lists the standing grants and counts this version's grants and misreads.
+When you ask for a step, the agent calls `mcp__review-cycle__act_on` with your words, verbatim from your latest message, and the step (`merge`, `merge-release`, `release`, `push`, `force-push`, `force-push-bare`, `delete`, `pr`, `push-pr`, `push-tag`, `force-push-tag`, `approve`, `stack`, `stack-push`, `stack-submit` or `comment`) with its pull requests, branch, remote, version or versions. A `stack-submit` for a stack gaining layers names them as `branches`: that grant covers one `gh stack push`, a `gh pr create` whose literal `--head` is one of those layers, and the `gh stack submit` that spends it, and no other pull request, `gh stack link` or `gh stack sync`. A refusal hands the agent that step: when your latest message already asks for it ("merge 446"), the agent quotes it at once and runs the step, and otherwise asks you and quotes your answer. act_on checks your words, not the agent's: the quote must stand in your latest message, outside any paste, hold no stop word, and have no negation directly before its step, in the quote or just ahead of it ("don't" or another "n't", "cannot", "do not", "not", "never", "no need to"), so neither "don't merge 446" nor "I wouldn't merge 446" grants, whether or not the quote includes the negation. A negation further back ("if CI is not red merge 446") is the agent's to read. A stop word elsewhere in the message is the agent's to read: "lets merge 450 while we wait" grants "merge 450" when the wait is about something else. Both act_on's description and the gate's refusal tell the agent to ask when a stop word may be about the step. Words in a question ("should we merge 116?", "any reason not to merge 446?") grant nothing, so the agent answers it and then asks; only a question that opens with "can you", "could you", "will you", "would you" or "please", or that is the request alone ("merge 446?"), grants. A newline ends a sentence too. Words that name a step or a pull request, branch or version are read on their own; a bare "yes" or "do it" takes them from the question it answered, which must be the last line of the agent's reply and end on a question mark; after a reply that ends on a statement, name the step and pull request. A release, a force push or a delete must be named outright, and a pull request, branch or version always, except "push it" or "ship it" for the branch checked out when it is not a default branch. A pull request in another repository is named with it ("merge oakoss/linesmith#53"). Each grant shows one line on your screen ("merge #446 granted by "merge 446"") and is recorded per repository. A grant stands across messages until its step has run, so "merge 446 once CI is green" holds while CI runs; a step that fails leaves it standing, except a release, force push or delete, which may have run anyway. A message with "wait", "stop", "don't", "do not", "not yet", "hold", "cancel", "abort" or "no" ("no problem", "no worries", "no rush" and "no doubt" aside) holds every standing grant, and a later grant releases only the held ones of its own step and targets. Tell the agent to cancel and it takes every grant back; `/clear` drops them too. When the agent misread you, it calls `mcp__review-cycle__consent_misread`, which takes the grant back, records the misread, and shows it on screen at once if the step already ran. The status tool's `consent` section lists the standing grants and counts this version's grants and misreads.
 
 ### The review state on the hint line
 

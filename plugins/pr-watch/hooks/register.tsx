@@ -96,6 +96,7 @@ import {
   settingsOf,
   tellsOf,
   verdictOf,
+  automationNotice,
   noticeOf,
   WAKE_RULES,
   heldWith,
@@ -224,7 +225,7 @@ async function writeWatches<O>(
 // drops it has its reason shown by the engine.
 function wake($: $, text: string, label: string): void {
   Promise.resolve()
-    .then(() => $.prompt.submit({ text }))
+    .then(() => $.prompt.submit({ text: automationNotice(text) }))
     .catch((error: unknown) => {
       $.ui.toast(`pr-watch could not tell Claude about ${label}: ${errorText(error)}`);
     })

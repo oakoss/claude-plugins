@@ -442,8 +442,10 @@ export function actOnRefusal(
   if (negated !== null) {
     return `"${negated}" comes just before the step, so the user may be asking not to; ask them`;
   }
-  // The question answers only what the quote leaves unnamed.
-  const question = questionOf(said.before);
+  // The question answers only what the quote leaves unnamed, and only a line that
+  // asks one does; any last line still tells which repository a number means.
+  const last = questionOf(said.before);
+  const question = asks(last) ? last : '';
   const ownStep = ANY_STEP.some((w) => w.test(q));
   const targets = targetsOf(o);
   const ownTarget = TARGETISH.test(q) || targets.some((t) => t.pattern.test(q));
@@ -468,8 +470,8 @@ export function actOnRefusal(
     return `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
   if (ownTarget) {
-    const missed = targets.filter((t) => !namedIn(t, q, question, here));
-    const mentions = [...new Set(missed.flatMap((t) => otherMentions(t, q, question, here)))];
+    const missed = targets.filter((t) => !namedIn(t, q, last, here));
+    const mentions = [...new Set(missed.flatMap((t) => otherMentions(t, q, last, here)))];
     if (mentions.length > 0) {
       return `the number may mean any of ${mentions.join(', ')} in the question it answered; ask the user which one, naming each in full`;
     }
@@ -479,8 +481,7 @@ export function actOnRefusal(
       const alone =
         here === null
           ? missed.filter(
-              (t) =>
-                t.repo !== undefined && t.number !== undefined && namedIn(t, q, question, t.repo),
+              (t) => t.repo !== undefined && t.number !== undefined && namedIn(t, q, last, t.repo),
             )
           : [];
       const unread =

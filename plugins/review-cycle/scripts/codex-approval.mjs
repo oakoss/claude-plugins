@@ -1,6 +1,6 @@
 import { inputOf, offerOf, questionFor } from '../hooks/publish/offers.ts';
 
-const lifetime = 5 * 60_000;
+export const approvalLifetime = 5 * 60_000;
 const token = /^[\w.:/-]+$/;
 const oid = /^(?:[\da-f]{40}|[\da-f]{64})$/;
 const digest = /^[\da-f]{64}$/;
@@ -53,7 +53,7 @@ function describe(scope) {
 
 function fresh(entry) {
   const age = Date.now() - entry.started;
-  return age >= 0 && age < lifetime;
+  return age >= 0 && age < approvalLifetime;
 }
 
 // The host keeps confirm private to its human control. A message or tool argument

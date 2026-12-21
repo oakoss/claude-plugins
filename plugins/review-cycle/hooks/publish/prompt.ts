@@ -14,8 +14,16 @@ type PromptEvent = Input<HookFor<'prompt.submit'>>;
 export function heardPrompt(e: PromptEvent): PromptEvent {
   publishState.messages++;
   const typed = ownWords(e.text);
-  publishState.said = { text: typed, before: publishState.lastAnswer, origin: e.origin.kind };
-  publishState.mandate = mandateAfter(publishState.mandate, e.command, e.turnId === undefined);
+  const running = e.turnId !== undefined;
+  const queued = running && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge';
+  publishState.said = {
+    text: typed,
+    before: publishState.lastAnswer,
+    origin: e.origin.kind,
+    queued,
+  };
+  if (!queued) publishState.lastAnswer = '';
+  publishState.mandate = mandateAfter(publishState.mandate, e.command, !running);
   const notes: string[] = [];
   if (e.command?.name === 'pr-kit:do-epic' && publishState.mandate === null) {
     notes.push(
@@ -34,7 +42,12 @@ export function heardPrompt(e: PromptEvent): PromptEvent {
   return { ...e, context: [...(e.context ?? []), ...notes] };
 }
 
-// The main session's answer: the question the next message may answer.
+export function suspendQuote(): void {
+  publishState.said = { ...publishState.said, stale: true };
+}
+
 export function answeredTurn(e: Input<HookFor<'turn.complete'>>): void {
-  if (!e.agentId) publishState.lastAnswer = e.answer;
+  if (e.agentId) return;
+  publishState.lastAnswer = e.answer;
+  if (publishState.said.stale) publishState.said = { ...publishState.said, stale: false };
 }

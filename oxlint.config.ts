@@ -323,8 +323,8 @@ export default defineConfig({
       },
     },
     {
-      // A repository spec reaches the script it pins in scripts/.
-      files: ['tests/escapes.spec.ts', 'tests/friction.spec.ts'],
+      // Repository specs import the scripts and hooks they exercise.
+      files: ['tests/escapes.spec.ts', 'tests/friction.spec.ts', 'tests/portable.spec.ts'],
       rules: {
         'import/no-relative-parent-imports': 'off',
       },

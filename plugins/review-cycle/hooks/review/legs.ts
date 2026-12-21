@@ -19,7 +19,11 @@ export function overBudget($: $, agentId: string, leg: Leg): void {
   // The user sees the prompt whole; what to do with it is in both review skills.
   const text = `review-cycle: reviewer leg ${leg.type} (agent ${agentId}) has run past its ${minutes}-minute budget.`;
   Promise.resolve()
-    .then(() => $.prompt.submit({ text }))
+    .then(() =>
+      $.prompt.submit({
+        text: `<automation source="review-cycle" consent="never">\n${text}\n</automation>`,
+      }),
+    )
     .then(
       (r) => {
         if (r.drop !== undefined)
