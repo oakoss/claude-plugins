@@ -22,7 +22,10 @@ const PR_URL = new RegExp(
 // The start of a command: the line's, or after a shell separator, with any
 // leading VAR=value assignments.
 const START = String.raw`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*`;
-const PR_CREATE = new RegExp(String.raw`${START}gh\s+pr\s+create\b`);
+// gh takes its repository flag before the subcommand too, though not before
+// `stack`, an extension; the group is the repository named.
+const GH = String.raw`${START}gh(?:\s+(?:-R\s*=?|--repo[\s=]\s*)(\S+))?\s+`;
+const PR_CREATE = new RegExp(String.raw`${GH}pr\s+create\b`);
 const STACK_SUBMIT = new RegExp(String.raw`${START}gh\s+stack\s+submit\b`);
 // What can add, drop or merge a stack's layers.
 const STACK_CHANGE = new RegExp(
@@ -32,7 +35,7 @@ const STACK_CHANGE = new RegExp(
 const SUBMIT_CREATED = /^(?:✓ )?Created PR #\d+ \((\S+)\) for \S+\s*$/gm;
 // git's own options may come before the subcommand: -C dir, -c key=value, --flag.
 const MOVES_PR = new RegExp(
-  String.raw`${START}(?:git(?:\s+(?:-[Cc]\s+\S+|--\S+))*\s+push\b|gh\s+pr\s+(?:merge|review)\b|gh\s+run\s+rerun\b|gh\s+workflow\s+run\b|gh\s+stack\s+(?:submit|push|sync|merge)\b)`,
+  String.raw`${START}(?:git(?:\s+(?:-[Cc]\s+\S+|--\S+))*\s+push|gh\s+stack\s+(?:submit|push|sync|merge))\b|${GH}(?:pr\s+(?:merge|review)|run\s+rerun|workflow\s+run)\b`,
 );
 // Unanchored and in either order, since the query is often set before a loop's
 // `do`; a stray match costs a burst.
@@ -345,12 +348,12 @@ export type Merging = { pull: string; repo: string | null };
 // names its pull request. Null too where pr-watch cannot follow the merge:
 // after a cd in the same line, or on another GH_HOST.
 export function mergingPull(command: string): Merging | null {
-  const at = new RegExp(String.raw`${START}gh\s+pr\s+merge\b`).exec(command);
+  const at = new RegExp(String.raw`${GH}pr\s+merge\b`).exec(command);
   if (!at || MOVES_REPO.test(command.slice(0, at.index)) || /\bGH_HOST=/.test(at[0])) {
     return null;
   }
-  const env = /\bGH_REPO=(\S+)/.exec(at[0])?.[1];
-  let repo = env === undefined ? null : (wordsOf(env)[0] ?? null);
+  const named = at[1] ?? /\bGH_REPO=(\S+)/.exec(at[0])?.[1];
+  let repo = named === undefined ? null : (wordsOf(named)[0] ?? null);
   let pull: string | null = null;
   const words = wordsOf(command.slice(at.index + at[0].length));
   for (let i = 0; i < words.length; i += 1) {
@@ -1575,7 +1578,7 @@ function bodyOf(
   }
   if (v.kind === 'waiting' && v.reason === 'draft') {
     // Not ready to merge while a draft, whatever its checks say.
-    if (runs.workflows.length === 0) {
+    if (runs.workflows.length === 0 && pull.failedApps.length === 0) {
       return [label, { text: ' ○ draft', isDim: true }, ...others(null), ...tail];
     }
     // What fails a check the merge does not wait on; one it does is `failing`.

@@ -47,16 +47,18 @@ export function downAfter(was: Down | undefined, at: number, why: string): Down 
   };
 }
 
-// The lines a tick keeps, as saved, and whether any was held or dropped.
+// The lines a tick keeps, as saved, whether any was held or dropped, and those
+// dropped unread because their host could not be reached.
 export function keptOf(
   all: readonly Watch[],
   now: number,
   known: Record<string, number>,
   { paused, unreachable }: Pick<Pacing, 'paused' | 'unreachable'>,
-): { list: Watch[]; isChanged: boolean } {
+): { list: Watch[]; isChanged: boolean; unread: Watch[] } {
   // A watch added while its host is paused waits it out like the rest, and
   // says so; a push not yet read stays while it waits.
   let isChanged = false;
+  const unread: Watch[] = [];
   const list = all.flatMap((w) => {
     const until = paused.get(w.host)?.until ?? 0;
     const held = now < until && w.limitedUntil === undefined ? { ...w, limitedUntil: until } : w;
@@ -76,10 +78,12 @@ export function keptOf(
         : now - waitedFrom < OFFLINE_TELL_MS);
     const isWaiting = isUnreached || isUnread;
     const isKept = !isGone(held, known, now) || isWaiting;
-    if (!isKept) isChanged = true;
-    return isKept ? [held] : [];
+    if (isKept) return [held];
+    isChanged = true;
+    if (down !== undefined && !held.pull) unread.push(held);
+    return [];
   });
-  return { list, isChanged };
+  return { list, isChanged, unread };
 }
 
 // Settling and closing are judged at the last read, so a run that started

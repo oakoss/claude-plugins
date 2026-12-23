@@ -4,6 +4,7 @@ import {
   band,
   create,
   draftJson,
+  FAILING_CI,
   type Gh,
   held,
   lineIn,
@@ -495,6 +496,24 @@ describe('the tools', () => {
       expect(answer.match(/gh failed/g)).toHaveLength(1);
     },
   );
+
+  test('watch tells what its read found even when it cannot finish its answer', async ($, on) => {
+    mock.clock(on, { now: T0 });
+    world(on, { pr: prJson({}, [FAILING_CI]), view: OPEN_VIEW });
+    // The add saves the list, then the read does; reads fail from there on.
+    let saves = 0;
+    on('state.set', ($: unknown, e: { key?: string }, next: any) => {
+      if (e.key === 'watches') saves += 1;
+      return next(e);
+    });
+    on('state.get', ($: unknown, e: { key?: string }, next: any) =>
+      saves > 1 && e.key === 'estimates' ? { deny: 'disk gone' } : next(e),
+    );
+    await start($);
+    const answer = await tool($, 'watch', { pull: '128' });
+    expect(answer).toMatch(/^pr-watch read o\/r#128 but could not finish its answer: /);
+    expect(answer).toContain('CI: Typecheck failed for o/r#128');
+  });
 
   test('watch says a pull request unwatched during its read is not watched', async ($, on) => {
     mock.clock(on, { now: T0 });

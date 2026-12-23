@@ -951,6 +951,69 @@ describe('GitHub out of reach', () => {
     ]);
   });
 
+  test('a push never read is named as it leaves a host other lines still wait on', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+      push: pushJson('IN_PROGRESS'),
+    };
+    const seen = world(on, gh, `${PUSH_OUT}\n${URL}\n`);
+    await start($);
+    await create($, 'gh pr create --fill');
+    await clock.advance(1000);
+    gh.offline = true;
+    await clock.advance(10 * MINUTE);
+    await create($, 'git push -u origin feat/x');
+    await clock.advance(10 * MINUTE);
+    expect(await pushLineIn(await band($))).toBeDefined();
+    await clock.advance(10 * MINUTE);
+    const ui = await band($);
+    expect(await pushLineIn(ui)).toBeUndefined();
+    expect(await lineIn(ui)).toContain('offline, retrying');
+    expect(seen.toasts).toEqual([
+      expect.stringContaining('It keeps trying'),
+      'pr-watch stopped watching the push to feat/x on o/r: it could not reach github.com to read it once.',
+    ]);
+  });
+
+  test('a push made as GitHub goes out of reach is named beside the host’s toast', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+      push: pushJson('IN_PROGRESS'),
+    };
+    const seen = world(on, gh, `${PUSH_OUT}\n${URL}\n`);
+    await start($);
+    await create($, 'gh pr create --fill');
+    await clock.advance(1000);
+    gh.offline = true;
+    await create($, 'git push -u origin feat/x');
+    await clock.advance(20 * MINUTE);
+    expect(await pushLineIn(await band($))).toBeUndefined();
+    expect(seen.toasts).toEqual([
+      expect.stringContaining('It keeps trying'),
+      expect.stringContaining('stopped watching the push to feat/x on o/r'),
+    ]);
+  });
+
+  test('a push whose first read after an outage fails is retried, then given up aloud', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson(), push: pushJson('IN_PROGRESS'), offline: true };
+    const seen = world(on, gh, PUSH_OUT);
+    await start($);
+    await create($, 'git push -u origin feat/x');
+    await clock.advance(10 * MINUTE);
+    gh.offline = false;
+    gh.pushError = 'gh: Something went wrong while executing your query.\n';
+    await clock.advance(3 * MINUTE);
+    expect(await pushLineIn(await band($))).toContain('Something went wrong');
+    await clock.advance(30 * MINUTE);
+    expect(await pushLineIn(await band($))).toBeUndefined();
+    expect(seen.toasts).toEqual([
+      expect.stringMatching(/^pr-watch stopped watching push feat\/x: gh failed: Something went/),
+    ]);
+  });
+
   test('a push GitHub could not be asked about stays past 90 s', async ($, on) => {
     const clock = mock.clock(on, { now: T0 });
     const gh: Gh = { pr: prJson(), push: pushJson('IN_PROGRESS'), offline: true };

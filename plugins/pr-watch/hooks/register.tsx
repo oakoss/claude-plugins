@@ -950,19 +950,28 @@ async function tick($: $): Promise<void> {
   const now = await $.clock.now();
   const known = await read($, estimates);
   // Judged on the list as saved, so a push that replaced a watch since stays.
-  const list = await writeWatches($, (all) => {
+  const { list, unread } = await writeWatches($, (all) => {
     const kept = keptOf(all, now, known, { paused, unreachable });
-    return { value: kept.isChanged ? kept.list : all, out: kept.list };
+    return { value: kept.isChanged ? kept.list : all, out: kept };
   });
+  const stopped = new Set<string>();
   // A host or proxy that will never answer looks like a blip until someone is
   // told; said once the tick knows whether any line still waits on it.
   for (const [host, down] of unreachable) {
     if (down.isTold || now - down.since < OFFLINE_TELL_MS) continue;
     down.isTold = true;
-    const then = list.some((w) => w.host === host)
+    const isWaited = list.some((w) => w.host === host);
+    if (!isWaited) stopped.add(host);
+    const then = isWaited
       ? 'It keeps trying; unwatch a line with its × if the host or proxy is wrong.'
       : 'It stopped watching the lines waiting on it; watch them again once it answers.';
     $.ui.toast(`pr-watch cannot reach ${host}: ${down.why}. ${then}`);
+  }
+  for (const w of unread) {
+    if (stopped.has(w.host)) continue;
+    $.ui.toast(
+      `pr-watch stopped watching ${nameOf(w)}: it could not reach ${w.host} to read it once.`,
+    );
   }
   const pacing = { paused, unreachable, quota, busy, tried, restack, woken, pushedAt, burstUntil };
   for (const w of dueOf(list, now, known, pacing)) void refresh($, w, now);
@@ -1141,6 +1150,7 @@ async function onWatchTool($: $, e: unknown): Promise<{ result: string }> {
   if (typeof input === 'string') return { result: input };
   let name = input.pull;
   let isAdded = false;
+  const kept: Kept = { news: null };
   try {
     const target = await viewedTarget($, input);
     if (typeof target === 'string') return { result: target };
@@ -1154,7 +1164,6 @@ async function onWatchTool($: $, e: unknown): Promise<{ result: string }> {
     isAdded = true;
     if (input.wake) await update($, wakeAsked, (ids) => [...new Set([...ids, id])]);
     const now = await $.clock.now();
-    const kept: Kept = { news: null };
     const before = await read($, watches);
     const watch = before.find((w) => idOf(w) === id);
     // A read already in flight tells its own news; a second would toast it again.
@@ -1183,6 +1192,12 @@ async function onWatchTool($: $, e: unknown): Promise<{ result: string }> {
     return { result: [answer, kept.news].filter(Boolean).join('\n') };
   } catch (error) {
     const why = errorText(error);
+    // News the read saved as told is told nowhere else.
+    if (kept.news !== null) {
+      return {
+        result: `pr-watch read ${name} but could not finish its answer: ${why}\n${kept.news}`,
+      };
+    }
     return {
       result: isAdded
         ? `pr-watch is watching ${name} but could not read it yet: ${why}`
