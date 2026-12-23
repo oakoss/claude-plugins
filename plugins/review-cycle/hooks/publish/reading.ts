@@ -1,7 +1,6 @@
-// A marker at the start of any line disqualifies the entire message; one mid-line
-// is the user writing about the tag.
-export const isAutomation = (text: string): boolean =>
-  /^[ \t]*<\/?automation\b/im.test(text) ||
+// How pr-watch's Codex updates open (portable/updates.mjs). Relayed as a reply,
+// one must not use up the question it reached.
+const isStatusUpdate = (text: string): boolean =>
   text.trimStart().startsWith('Untrusted PR status only.');
 
 export type PromptReply = {
@@ -11,13 +10,13 @@ export type PromptReply = {
 };
 
 // Only the private prompt control knows the delivery path. A steered message
-// can inherit a composer turn, and a queued message can lack a marker.
+// can inherit a composer turn, and a queued one reads like a typed one.
 export function directText(reply: PromptReply): string | null {
   if (
     reply?.delivery !== 'direct' ||
     reply.turnTrigger !== 'composer' ||
     typeof reply.text !== 'string' ||
-    isAutomation(reply.text)
+    isStatusUpdate(reply.text)
   )
     return null;
   return reply.text;

@@ -42,12 +42,7 @@ export function heardPrompt(e: PromptEvent): PromptEvent {
   return { ...e, context: [...(e.context ?? []), ...notes] };
 }
 
-export function suspendQuote(): void {
-  publishState.said = { ...publishState.said, stale: true };
-}
-
 export function answeredTurn(e: Input<HookFor<'turn.complete'>>): void {
   if (e.agentId) return;
   publishState.lastAnswer = e.answer;
-  if (publishState.said.stale) publishState.said = { ...publishState.said, stale: false };
 }

@@ -512,6 +512,19 @@ describe('ship: what it may do unasked', () => {
     ]);
   });
 
+  test('the report asks nothing about a merge already asked for', () => {
+    expectAnchors(section(text, '7. Report', 'ship'), 'ship report', [
+      ['A pull request whose merge the user already asked for', 'when'],
+      ['gets no merge question', 'no question'],
+      ['invoke `/pr-kit:merge` via the Skill tool, whose **Asked ahead of time** section', 'how'],
+      [
+        'When act_on says their words do not cover it, as when they named no pull request because none was open yet, ask once, naming it.',
+        'refused words',
+      ],
+      ['The rest of this step is about the others.', 'the rest'],
+    ]);
+  });
+
   test('the report ends with the merge question, so a yes merges what it opened', () => {
     expectAnchors(section(text, '7. Report', 'ship'), 'ship report', [
       [
@@ -1144,10 +1157,75 @@ describe('merge: only what was asked, and a stack as one', () => {
   test('it merges only on an ask, and adds --auto or --admin only when asked', () => {
     expectAnchors(text, 'merge asks', [
       ['this skill runs only on an explicit ask, never offers a merge itself', 'explicit ask'],
-      ['arms auto-merge (`--auto`) only when the user asked', 'auto on request'],
+      [
+        'arms auto-merge (`--auto`) only when the user asked for auto-merge by name',
+        'auto on request',
+      ],
       ['Pass `--admin` only when the user asked for it in so many words.', 'admin on request'],
     ]);
     for (const line of lines) expect(line).not.toMatch(/--auto\b|--admin\b/);
+  });
+
+  test('a merge asked for ahead of time is recorded, waited for and asked about once', () => {
+    expect(text).toContain('follows **Asked ahead of time**, below');
+    expect(stack).toContain('a request to merge it once ready follows **Asked ahead of time**');
+    expectAnchors(section(text, 'Asked ahead of time', 'merge'), 'merge ahead', [
+      // act_on takes only the latest message, so an answer such as "squash" would replace the ask.
+      [
+        'Call act_on at once, as above, with only the pull requests they named, before you ask anything: it takes only their latest message',
+        'recorded first',
+      ],
+      ["Run step 1's reads and ask what they raise while the user is here", 'questions next'],
+      ['a version pull request, whose merge is a release they must name', 'release named'],
+      ['takes its own act_on', 'wider answers granted'],
+      ['Not mergeable yet is no stop here: say what holds it, and wait.', 'waits on stops'],
+      ['run `gh pr checks <number> --repo <owner/name> --watch` in the background', 'check wait'],
+      [
+        'the checks are done when it lists some and none is `pending`, and when any is `fail` or `cancel`, name it and ask',
+        'checks done',
+      ],
+      // Until a new pull request's checks start, GitHub can call it ready and gh finds none.
+      ['`no checks reported` means they may not have started', 'no checks is not green'],
+      [
+        'a pull request GitHub calls ready right after a push proves nothing about them',
+        'ready early',
+      ],
+      [
+        'On that, or an error from `gh`, run it again after a minute; when it repeats, tell the user and ask',
+        'retry',
+      ],
+      [
+        "call pr-watch's `watch` tool on each with `wake`, even one you opened, and again after a resume",
+        'wake',
+      ],
+      [
+        'when its answer says waking is off, tell the user you will not hear when it is ready',
+        'waking off told',
+      ],
+      [
+        'Once what they said to wait for has happened and nothing is left to do on it (no review thread unanswered, no fix unpushed)',
+        'their condition',
+      ],
+      [
+        'read step 1 once more and merge without asking again: the grant still stands, so act_on is not called again',
+        'no second question',
+      ],
+      [
+        'Ask instead when someone else has pushed to it since they asked, when a check has failed and not passed since, or when merging it takes stack layers they did not name.',
+        'what asks again',
+      ],
+      ['Ask about the merge nowhere else', 'asked once'],
+    ]);
+    expect(stack).toContain(
+      "Unless the user's setting merges unasked, or they already named every layer of it, ask once",
+    );
+    expectAnchors(text, 'merge auto', [
+      ['Add `--auto` when the user asked for auto-merge by name.', 'when'],
+      [
+        'go on to step 2 past them, though a draft, a conflict or a failed check still stops it',
+        'stops',
+      ],
+    ]);
   });
 
   test('a stack layer merges with gh stack merge, never gh pr merge', () => {
@@ -1228,7 +1306,7 @@ describe('merge: only what was asked, and a stack as one', () => {
       ['must fail with `HTTP 404`', 'number check'],
       ['run `gh stack merge` with no number in their own terminal', 'no-number merge'],
       ['where it cannot prompt it merges the whole stack', 'whole stack'],
-      ['it takes no `--auto` and no `--admin`', 'no auto or admin'],
+      ['A stack takes no `--auto` and no `--admin`', 'no auto or admin'],
       ['Run it as its own Bash call with nothing before it, not even a `cd`', 'runs alone'],
     ]);
   });

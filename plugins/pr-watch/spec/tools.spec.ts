@@ -12,7 +12,7 @@ const HEAD = 'pr-watch is now watching o/r#128 on its line above the prompt.';
 const TELLS =
   'It tells you when that changes, at once or with the next message, so there is no need to poll gh.';
 const WAKES =
-  'It wakes you when it turns ready to merge or its checks pass, and tells you the rest when it changes, so there is no need to poll gh.';
+  'It wakes you when it turns ready to merge, or when its checks pass if it is a draft or merged, and tells you the rest when it changes, so there is no need to poll gh.';
 const AGAIN =
   'now. pr-watch wakes you if that happens again after new checks, and tells you the rest when it changes.';
 

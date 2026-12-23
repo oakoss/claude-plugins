@@ -978,10 +978,8 @@ describe('GitHub out of reach', () => {
     );
     expect(seen.wakes).toEqual([
       [
-        '<automation source="pr-watch" consent="never">',
         'pr-watch: 8 reads of the push to feat/x on o/r in a row failed, so pr-watch stopped watching it. The last: gh failed: Bad credentials (HTTP 401)',
         'pr-watch follows the branch again on its next push once gh can read it. https://github.com/o/r/tree/feat/x',
-        '</automation>',
       ].join('\n'),
     ]);
   });
@@ -1126,10 +1124,8 @@ describe('reads that fail', () => {
     expect(seen.toasts).toContain('pr-watch stopped watching #128: gh failed: HTTP 401');
     expect(seen.wakes).toEqual([
       [
-        '<automation source="pr-watch" consent="never">',
         'pr-watch: 8 reads of o/r#128 in a row failed, so pr-watch stopped watching it. The last: gh failed: HTTP 401',
         `Watch it again with pr-watch's watch tool once gh can read it. ${URL}`,
-        '</automation>',
       ].join('\n'),
     ]);
   });

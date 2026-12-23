@@ -18,7 +18,6 @@ export type PublishState = {
     before: string;
     origin: PromptOrigin['kind'] | null;
     queued?: boolean;
-    stale?: boolean;
   };
   // From user or managed settings, which alone reach the register options.
   stopBefore: StopBefore | null;

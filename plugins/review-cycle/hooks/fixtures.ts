@@ -423,7 +423,7 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
       }),
   );
   on('prompt.submit', async ($: unknown, e: { text: string; context?: string[] }) => {
-    if (w.submitFails && e.text.startsWith('<automation source="review-cycle"')) {
+    if (w.submitFails && e.text.startsWith('review-cycle: reviewer leg ')) {
       await w.submitGate;
       return { drop: 'refused' };
     }
@@ -477,6 +477,11 @@ export const RECEIPT = 'execution: npm test - ok\nattempted-but-failed: none\n\n
 
 export async function say($: any, text: string, kind = 'composer') {
   await $.prompt.submit({ text, origin: { kind }, wait: false });
+}
+
+// Another plugin's prompt, as the engine stamps it.
+export async function notify($: any, text: string, name = 'pr-watch') {
+  await $.prompt.submit({ text, origin: { kind: 'plugin', name }, wait: false });
 }
 
 // A message typed while the agent's turn is still running.
