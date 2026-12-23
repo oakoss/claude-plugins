@@ -999,6 +999,19 @@ describe('wakeOf', () => {
     // A check that ran seconds, as the CodeQL App's does, is no review.
     const quick = pull([green()], { appRuns: [reviewer('done', 'SUCCESS', 3000)], headOid: 'a1' });
     expect(after(quick).text).not.toContain('pullfrog');
+    // One that failed holds back the merge question, so it is told however fast.
+    const brief = (conclusion: string | null, took: number | null = 3000) =>
+      after(pull([green()], { appRuns: [reviewer('done', conclusion, took)], headOid: 'a1' })).news;
+    const broken =
+      'pullfrog, not required to merge, finished (failure) for o/r#128: https://pullfrog.com/run/1';
+    expect(brief('FAILURE')).toEqual([broken]);
+    expect(brief('FAILURE', null)).toEqual([broken]);
+    for (const conclusion of ['CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']) {
+      expect(brief(conclusion), conclusion).toHaveLength(1);
+    }
+    for (const conclusion of ['SUCCESS', 'NEUTRAL', 'SKIPPED', null]) {
+      expect(brief(conclusion), String(conclusion)).toEqual([]);
+    }
     const next = pull([green()], {
       appRuns: [reviewer('done', 'FAILURE', 120_000)],
       headOid: 'b2',
@@ -1476,21 +1489,20 @@ describe('wakeOf', () => {
       'pulls ["',
       'mcp__review-cycle__reply',
       'Never merge it unasked',
-      // A merge asked for ahead of its checks is asked for once.
+      // A merge asked for ahead of its checks is asked for once; pr-kit's skill has the steps.
+      'invoke /pr-kit:merge via the Skill tool, when it exists, and follow its Asked ahead of time section',
       'with their words at once, step "merge" (step "release" for a release pull request) and only the pull requests they named',
-      "call pr-watch's watch tool on each with wake, even one you opened, and again after a resume",
+      "Without it, call review-cycle's mcp__review-cycle__act_on tool",
+      "call pr-watch's watch tool on each with wake, again after a resume, for whatever else holds the merge",
       'so the grant stands until the merge runs',
-      'Unless you armed auto-merge',
-      'so tell the user what else holds it',
-      'When its answer says it is ready now, go on at once',
-      'when it says waking is off, tell the user you will not hear when it is ready',
       // pr-watch tells ready once, so a check still running then ends unheard.
-      'run gh pr checks <number> --repo <owner/name> --watch in the background and go on when it ends',
-      'Once they have asked for a merge, ask about it nowhere else',
+      'when they are waiting for checks, run gh pr checks <number> --repo <owner/name> --watch in the background',
+      'again after a minute when it ends with no checks reported',
+      'when that repeats, or a check failed, tell the user and ask',
       'a grant that still stands',
       'or in their latest message, merge it without asking again',
       'once what they said to wait for has happened and nothing is left to do on it',
-      'Ask instead if someone else has pushed to it since they asked',
+      'Ask instead if someone else has pushed to it since they asked, if a check has failed and not passed since',
       'a stack layer whose merge takes layers they did not name',
       // review-cycle reads a bare yes only against a reply that ends on a question.
       'while a merge question you asked is still unanswered, end your reply by asking it again',
