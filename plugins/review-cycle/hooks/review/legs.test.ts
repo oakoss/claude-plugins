@@ -13,6 +13,7 @@ import {
   fakeWorld,
   finishLeg,
   legUnderWay,
+  pending,
   pushing,
   remoteSide,
   queue,
@@ -1103,6 +1104,7 @@ describe('the own-work note', () => {
       result: string;
     };
     expect(r.result).toContain('may not have kept this cycle');
+    expect(r.result).not.toContain('removing older cycles');
     expect(await round($, w, 'three')).toHaveLength(1);
   });
   test('a summary whose prune and write both fail names both errors', async ($, on) => {
@@ -1114,6 +1116,23 @@ describe('the own-work note', () => {
       result: string;
     };
     expect(r.result).toMatch(/may not have kept this cycle .*disk full.*keys refused/);
+    expect(r.result.split('keys refused')).toHaveLength(2);
+  });
+  test('a summary whose prune fails and whose write never answers names both', async ($, on) => {
+    const w = fakeWorld(on);
+    on('store.get', () => ({ value: undefined }));
+    on('store.keys', () => ({ deny: 'keys refused' }));
+    // Fired from inside the write, after the prune has failed.
+    on('store.set', async () => {
+      await settle();
+      for (const t of w.timers ?? []) t.fire();
+      return pending();
+    });
+    await round($, w, 'one');
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toMatch(/may not have kept this cycle .*did not answer within.*keys refused/);
   });
   test('a summary kept without pruning says so, and ends the cycle', async ($, on) => {
     const store = fakeStore(on, { keysFail: 'keys refused' });

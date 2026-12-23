@@ -404,17 +404,22 @@ export function readCycles(store: Store, common: string): Promise<Cycle[]> {
 // Prunes to make room, then writes, so a failed write means the cycle was not
 // kept. A failed prune does not stop the write: its error comes back, and the
 // store runs over `KEPT` until a later prune succeeds. When both fail, the
-// thrown error names both.
+// thrown error names both. `onPruneError` hears it before the write, for a
+// caller that stops waiting on a write that hangs.
 export async function recordCycle(
   store: Store,
   common: string,
   cycle: Cycle,
   at: number,
   tag: string,
+  onPruneError?: (error: unknown) => void,
 ): Promise<{ pruneError: unknown } | null> {
   const pruned = await pruneEvery(store, KEPT - 1).then(
     () => null,
-    (error: unknown) => ({ pruneError: error }),
+    (error: unknown) => {
+      onPruneError?.(error);
+      return { pruneError: error };
+    },
   );
   await writeEntry(store, baseOf(common), entryName(at, tag), cycle).catch((error: unknown) => {
     if (pruned === null) throw error;

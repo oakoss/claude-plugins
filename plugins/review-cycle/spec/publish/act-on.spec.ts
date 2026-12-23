@@ -384,6 +384,38 @@ describe('a merge is not read off words about another pull request', () => {
     const text = 'merge 445, 446 and 447';
     expect(refusal({ step: 'stack', pulls: ['447'] }, text, text)).toBeNull();
   });
+  test.each([
+    ['merge 446', ''],
+    ['merge 447 and approve 446', ''],
+    ['check 446 first', 'Merge the stack?'],
+    ['yes', 'Merge #446?'],
+    ['yes', 'Merge o/r#446?'],
+    ['yes', 'Merge PR 446?'],
+    ['merge it', 'Merge #446?'],
+    ['yes, but not the whole stack', 'Merge #446?'],
+    ['merge it, not the whole stack', 'Merge #446?'],
+    ['yes', 'Merge the stack, starting with #446?'],
+    ['do it', 'Merge up to #446?'],
+  ])('a whole-stack merge is not read off %j after %j', (text, before) => {
+    const why = refusal({ step: 'stack' }, text, text, before);
+    expect(why).toContain('this call would merge the whole stack');
+    expect(why).toContain('446');
+    expect(why).toContain('`pulls`');
+  });
+  test.each([
+    ['merge the stack', ''],
+    ['merge the stack', 'Merge #446?'],
+    ['yes', 'Merge the stack?'],
+    ['merge the whole stack', 'Merge #446, or the whole stack?'],
+    ['yes', 'Merge #446 and #447?'],
+  ])('a whole-stack merge is read off %j after %j', (text, before) => {
+    expect(refusal({ step: 'stack' }, text, text, before)).toBeNull();
+  });
+  test('a whole-stack merge reads the words quoted, not the rest of the message', () => {
+    const text = 'merge the stack, then check 446';
+    expect(refusal({ step: 'stack' }, 'merge the stack', text)).toBeNull();
+    expect(refusal({ step: 'stack' }, text, text)).toContain('446');
+  });
   test('each pull request of a borrowed merge has to be in the question', () => {
     const both = { step: 'merge', pulls: ['446', '447'] };
     expect(refusal(both, '446 and 447', '446 and 447', ASKED)).toContain('names #446 but no step');

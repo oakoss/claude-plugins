@@ -501,6 +501,19 @@ export function actOnRefusal(
       : `. Your reply asked "${buried}" but did not end on it, and a line after a question can change what the answer agrees to: ask again, ending your reply on the question`;
     return `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
+  // Naming no top layer grants every layer, more than one pull request's number asks for.
+  if (o.step === 'stack' && targets.length === 0) {
+    const quoted = otherPulls(q, []);
+    if (quoted.length > 0) {
+      return `this call would merge the whole stack, and the quote holds ${quoted.join(', ')}, which may name a pull request; quote only the words that ask for the whole stack, or pass the top layer they asked to merge in \`pulls\``;
+    }
+    // "Not the whole stack" names it too, so only words that ask outright count.
+    const isOutright = /\bmerge (?:the |this )?(?:whole |entire )?stack\b/i.test(q);
+    const asked = isOutright ? [] : otherPulls(question, []);
+    if (asked.length === 1) {
+      return `this call would merge the whole stack, and the question it answered holds only ${asked.join('')}, which may name one pull request; pass it in \`pulls\` if it is the top layer they agreed to, or ask them, ending your reply on "Merge the stack?"`;
+    }
+  }
   if (ownTarget) {
     // "check 446 first" after "Merge #447?" borrows a merge that was not #446's.
     // Reading the reply above the question, or a question naming none, let other

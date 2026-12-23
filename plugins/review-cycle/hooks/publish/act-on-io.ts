@@ -124,7 +124,7 @@ export async function registerActOn($: $): Promise<void> {
     await $.tool.register({
       name: 'consent_misread',
       description:
-        'Records that a grant act_on gave was not what the user asked for, and takes it back if it still stands. Call it when the user says you misread them. With no id, the latest grant this session. Says whether a step it granted already ran, which you then tell the user.',
+        'Records that a grant act_on gave was not what the user asked for, and takes it back if it still stands. Call it when the user says you misread them. With no id, the latest grant this session. Says whether a step it granted is recorded as run, which you then tell the user.',
       inputSchema: {
         type: 'object',
         properties: { id: { type: 'string', description: 'The grant id, as status lists it.' } },
@@ -401,8 +401,10 @@ export async function onConsentMisread(
   const unrecorded = await record($, s, { ran, misread });
   const kept = unrecorded === null ? '' : ` The misread was not recorded (${unrecorded}).`;
   if (!ran) {
+    // A record can miss a run: its save failed, or the command took effect and
+    // still reported an error.
     return {
-      result: `review-cycle: recorded ${id} as misread; nothing it granted ran, and it is taken back.${kept}`,
+      result: `review-cycle: recorded ${id} as misread, and it is taken back. No run of ${s.step} is recorded; if a command for it was tried, check whether it took effect, and tell the user.${kept}`,
     };
   }
   const line = `review-cycle: ${s.step} from "${s.quote}" ran on a misread of the user${isHard(s.step) ? ', and cannot be undone' : ''}.`;
