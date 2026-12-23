@@ -4,7 +4,7 @@
 
 import { NO_GRANT, type Grant } from './consent';
 import { questionFor, type Offer, type OfferStep } from './offers';
-import { HERE, mentionsOf } from './pull-mentions';
+import { HERE, mentionsOf, namesOnly } from './pull-mentions';
 import { pullKey } from './standing';
 
 export const normal = (text: string): string =>
@@ -246,6 +246,38 @@ function askedIn(t: Target, question: string, here: string | null): boolean {
   return mentionsOf(question, t.number, here).has(HERE);
 }
 
+// Not `stack`: its words may name the layers it merges, which the call does not list.
+const MERGING: ReadonlySet<OfferStep> = new Set(['merge', 'merge-release', 'release']);
+
+// Any number counts, so "merge 446 in 10 minutes" has to be quoted as "merge 446".
+function otherPulls(quote: string, targets: readonly Target[]): string[] {
+  const named = Array.from(
+    quote.matchAll(/(?:#|\/pull\/|(?<![\w./-]))(\d+)(?!\w|\.\d)/g),
+    (m) => m[1] ?? '',
+  );
+  return [...new Set(named)].filter((n) => !targets.some((t) => t.number === String(Number(n))));
+}
+
+// A fixed list, not a grammar: "we merged it" and "lint before merge" ask for
+// nothing, and a wording it misses costs one question.
+const MERGE_IT =
+  /(?:^|[.!?,:;] |(?<![\w'])(?:let's|lets|please|and you can) |(?:^|[.!?,:;] )you can )(?:just |go ahead and )?merge(?=$|[.,!;]|\s(?:it|this|that|(?:the|our) (?:pr|pull request)|when|once|if)(?![\w']))/gi;
+
+// Read in the whole message, since a quote can leave out what "merge" followed.
+const asksToMerge = (text: string, quote: string): boolean =>
+  quotedAll(text, quote).some((at) =>
+    [...text.matchAll(MERGE_IT)].some((m) => {
+      const end = m.index + m[0].length;
+      return end > at && end <= at + quote.length;
+    }),
+  );
+
+function isOnlyPull(targets: readonly Target[], before: string, here: string | null): boolean {
+  const [t] = targets;
+  if (targets.length !== 1 || t?.number === undefined) return false;
+  return namesOnly(before, t.number, identityOf(t, here), here);
+}
+
 // A layer is named as git spells it (targetsOf), so another case misses it.
 function otherCase(missed: readonly Target[], text: string, who: string): string {
   const cased = missed
@@ -470,6 +502,13 @@ export function actOnRefusal(
     return `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
   if (ownTarget) {
+    // "check 446 first" after "Merge #447?" borrows a merge that was not #446's.
+    // Reading the reply above the question, or a question naming none, let other
+    // numbers in, so "446" after "Which one should I merge?" is asked again.
+    const unasked = ownStep ? [] : targets.filter((t) => !askedIn(t, question, here));
+    if (unasked.length > 0) {
+      return `the quote names ${unasked.map((t) => t.text).join(', ')} but no step, and the question it answered did not name it; ask them${ending}`;
+    }
     const missed = targets.filter((t) => !namedIn(t, q, last, here));
     const mentions = [...new Set(missed.flatMap((t) => otherMentions(t, q, last, here)))];
     if (mentions.length > 0) {
@@ -491,8 +530,14 @@ export function actOnRefusal(
       const ask = hard === true ? `, or, for ${missing.join(', ')}, ask them${ending}` : '';
       return `the quote does not name ${missing.join(', ')}${unread}${otherCase(missed, q, 'it')}; act on what it names, quoting the words that name each${ask}`;
     }
+    const others = MERGING.has(o.step) && namesPull(o) ? otherPulls(q, targets) : [];
+    if (others.length > 0) {
+      return `the quote also names #${others.join(', #')}, which this call does not merge; quote only the words that ask to merge ${targets.map((t) => t.text).join(', ')}, or ask them${ending}`;
+    }
     return null;
   }
+  const isMergeIt = o.step === 'merge' && asksToMerge(normal(said.text), q);
+  if (isMergeIt && isOnlyPull(targets, said.before, here)) return null;
   if (targets.length > 0 && !targets.every((t) => askedIn(t, question, here))) {
     if (!IMPLICIT.has(o.step) || !('branch' in o)) {
       const unasked = targets.filter((t) => !askedIn(t, question, here));
