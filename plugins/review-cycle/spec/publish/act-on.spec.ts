@@ -405,11 +405,22 @@ describe('a merge is not read off words about another pull request', () => {
   test.each([
     ['merge the stack', ''],
     ['merge the stack', 'Merge #446?'],
+    ['merge the stack', '#446 is ready.'],
     ['yes', 'Merge the stack?'],
     ['merge the whole stack', 'Merge #446, or the whole stack?'],
     ['yes', 'Merge #446 and #447?'],
   ])('a whole-stack merge is read off %j after %j', (text, before) => {
     expect(refusal({ step: 'stack' }, text, text, before)).toBeNull();
+  });
+  test('a whole-stack merge is not read off "merge it" after a line that asked nothing', () => {
+    const ready = '#446 is ready.';
+    const why = refusal({ step: 'stack' }, 'merge it', 'merge it', ready);
+    expect(why).toContain('holds only 446');
+    expect(why).toContain('ending your reply on "Merge the stack?"');
+    expect(why).not.toContain('`pulls`');
+    expect(
+      refusal({ step: 'stack', pulls: ['446'] }, 'merge it', 'merge it', ready),
+    ).not.toBeNull();
   });
   test('a whole-stack merge reads the words quoted, not the rest of the message', () => {
     const text = 'merge the stack, then check 446';

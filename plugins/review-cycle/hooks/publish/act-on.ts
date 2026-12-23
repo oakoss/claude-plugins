@@ -509,9 +509,12 @@ export function actOnRefusal(
     }
     // "Not the whole stack" names it too, so only words that ask outright count.
     const isOutright = /\bmerge (?:the |this )?(?:whole |entire )?stack\b/i.test(q);
-    const asked = isOutright ? [] : otherPulls(question, []);
+    const asked = isOutright ? [] : otherPulls(last, []);
     if (asked.length === 1) {
-      return `this call would merge the whole stack, and the question it answered holds only ${asked.join('')}, which may name one pull request; pass it in \`pulls\` if it is the top layer they agreed to, or ask them, ending your reply on "Merge the stack?"`;
+      // A number in a line that asked nothing is refused in `pulls` too.
+      const pass =
+        question === '' ? '' : 'pass it in `pulls` if it is the top layer they agreed to, or ';
+      return `this call would merge the whole stack, and the line it answered holds only ${asked.join('')}, which may name one pull request; ${pass}ask them, ending your reply on "Merge the stack?"`;
     }
   }
   if (ownTarget) {
