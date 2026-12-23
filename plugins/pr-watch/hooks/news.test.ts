@@ -93,10 +93,7 @@ describe('news held through a turn', () => {
       await clock.advance(1);
       expect(seen.wakes).toHaveLength(1);
       expect(seen.wakes[0]).toContain('@alice commented on o/r#128');
-      if (isReady)
-        expect(seen.wakes[0]).toMatch(
-          /^<automation source="pr-watch" consent="never">\npr-watch: GitHub reports o\/r#128 ready/,
-        );
+      if (isReady) expect(seen.wakes[0]).toMatch(/^pr-watch: GitHub reports o\/r#128 ready/);
       else expect(seen.wakes[0]).not.toContain('ready to merge');
     });
   }
@@ -401,7 +398,7 @@ describe('ready to merge, while merges need asking', () => {
     expect(seen.suggested).toEqual(['merge #128']);
     await $.prompt.submit(person());
     expect(seen.contexts[0]).toEqual([
-      'pr-watch, since your last turn: GitHub reports o/r#128 ready to merge.\nMerging needs the user to ask for it; offer it if it fits.',
+      'pr-watch, since your last turn: GitHub reports o/r#128 ready to merge.\nMerge only what the user has asked to merge; otherwise offer it if it fits.',
     ]);
     await $.prompt.submit(person());
     expect(seen.contexts[1]).toBeUndefined();
@@ -1152,10 +1149,7 @@ describe('telling Claude', () => {
     gh.pr = prJson();
     await clock.advance(70_000);
     expect(seen.wakes).toHaveLength(1);
-    expect(seen.wakes[0]).toContain('GitHub reports o/r#128 ready to merge.');
-    expect(seen.wakes[0]).toBe(
-      '<automation source="pr-watch" consent="never">\npr-watch: GitHub reports o/r#128 ready to merge.\n</automation>',
-    );
+    expect(seen.wakes[0]).toBe('pr-watch: GitHub reports o/r#128 ready to merge.');
     // GitHub recomputing the merge state is not a new ready.
     gh.pr = prJson({ mergeStateStatus: 'UNKNOWN' });
     await clock.advance(70_000);

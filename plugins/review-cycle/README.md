@@ -204,18 +204,14 @@ Cancel on interruption. A changed review pass requires a new review.
 
 ### Automated messages and direct replies
 
-Wrap each generated prompt in `<automation source="plugin-name" consent="never">`
-and `</automation>`. PR Watch notices and reviewer timeout prompts use this
-format. A marker at the start of any line excludes the whole message from
-consent; a tag the user mentions mid-line does not. A missing marker does not
-prove that a person wrote the message.
-
-Claude suspends the user's last quote during a marked turn, though the user's
-words can still take a grant back. A bare reply afterwards answers the marked
-turn's own reply, like any other, so it grants only when that reply ends on a
-question. Claude accepts
-composer and Remote Control replies even during a running turn. An SDK
-message injected into a running turn cannot grant a step.
+Claude Code stamps every prompt with where it came from, so a plugin's notice,
+such as PR Watch's, can never grant a step, whatever it says. It does not
+replace what the user last said either: after “merge 446 when CI is green”,
+the agent can merge #446 in the turn a notice starts. A bare reply afterwards
+answers the notice turn's own reply, like any other, so it grants only when
+that reply ends on a question. Claude accepts composer and Remote Control
+replies even during a running turn. An SDK message injected into a running
+turn cannot grant a step.
 
 For Codex, `ask(question, reply)` gives the client a private callback for
 the direct answer to that question. Never expose it to tools, queues or
@@ -223,8 +219,8 @@ transcript handlers. Both `reply` and `host.askDirect` use a `PromptReply`
 with the text, delivery path and turn trigger. The client must independently
 capture direct input. Only that path with a composer turn is eligible.
 Steered messages can share a composer turn. A composer label alone proves
-nothing about authorship. Queued, marked or unattributed replies return
-`ignored` without consuming the merge question.
+nothing about authorship. Queued or unattributed replies, and a relayed PR
+Watch update, return `ignored` without consuming the merge question.
 A direct “yes” rechecks the PR and assigned pass before returning `confirmed`.
 The first direct answer consumes the question. Cancellation or five minutes
 without an answer ends it. Confirmation does not execute a merge.

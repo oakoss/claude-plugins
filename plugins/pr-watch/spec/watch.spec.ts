@@ -1476,6 +1476,22 @@ describe('wakeOf', () => {
       'pulls ["',
       'mcp__review-cycle__reply',
       'Never merge it unasked',
+      // A merge asked for ahead of its checks is asked for once.
+      'with their words at once, step "merge" (step "release" for a release pull request) and only the pull requests they named',
+      "call pr-watch's watch tool on each with wake, even one you opened, and again after a resume",
+      'so the grant stands until the merge runs',
+      'Unless you armed auto-merge',
+      'so tell the user what else holds it',
+      'When its answer says it is ready now, go on at once',
+      'when it says waking is off, tell the user you will not hear when it is ready',
+      // pr-watch tells ready once, so a check still running then ends unheard.
+      'run gh pr checks <number> --repo <owner/name> --watch in the background and go on when it ends',
+      'Once they have asked for a merge, ask about it nowhere else',
+      'a grant that still stands',
+      'or in their latest message, merge it without asking again',
+      'once what they said to wait for has happened and nothing is left to do on it',
+      'Ask instead if someone else has pushed to it since they asked',
+      'a stack layer whose merge takes layers they did not name',
       // review-cycle reads a bare yes only against a reply that ends on a question.
       'while a merge question you asked is still unanswered, end your reply by asking it again',
       'but only while that pull request is still ready and nothing is left to do on it',
@@ -1823,7 +1839,7 @@ describe('contextOf and suggestionOf', () => {
     expect(contextOf([passed, held('2', 'GitHub reports o/r#2 ready to merge.', ['x.'])])).toBe(
       [
         'pr-watch, since your last turn: o/r#1 merged into main, and the checks passed. GitHub reports o/r#2 ready to merge. x.',
-        'Merging needs the user to ask for it; offer it if it fits.',
+        'Merge only what the user has asked to merge; otherwise offer it if it fits.',
       ].join('\n'),
     );
     expect(contextOf([])).toBeNull();
@@ -1846,7 +1862,7 @@ describe('contextOf and suggestionOf', () => {
     expect(contextOf([release, held('1', 'r1')])).toBe(
       [
         'pr-watch, since your last turn: GitHub reports o/r#259, the release pull request, ready. r1',
-        'Merging needs the user to ask for it; offer #1 if it fits.',
+        'Merge only what the user has asked to merge; otherwise offer #1 if it fits.',
       ].join('\n'),
     );
     // A comment that comes after keeps it a release entry.

@@ -5,7 +5,7 @@ import { createConnection, createServer } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import { PASSED } from './hooks/github.ts';
-import { automationNotice, isQuotaLow, LOW_QUOTA_MS, pullAt } from './hooks/watch.ts';
+import { isQuotaLow, LOW_QUOTA_MS, pullAt } from './hooks/watch.ts';
 import { snapshot } from './status.mjs';
 
 const deadline = 10 * 60_000;
@@ -41,7 +41,7 @@ export async function follow(target, signal, deliver, read = snapshot, sleep = w
       try {
         await Promise.race([
           once(signal, 'abort', { signal: waiting.signal }),
-          deliver(automationNotice(`${text} · sampled ${status.checkedAt}`), signal),
+          deliver(`${text} · sampled ${status.checkedAt}`, signal),
         ]);
       } finally {
         waiting.abort();

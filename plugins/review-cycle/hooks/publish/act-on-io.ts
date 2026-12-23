@@ -254,8 +254,6 @@ export async function onActOn(
     $.ui.log(line);
     return { result: line };
   }
-  if (said.stale)
-    return { result: 'review-cycle: nothing granted: an automated turn cannot quote the user.' };
   if (said.queued)
     return {
       result:

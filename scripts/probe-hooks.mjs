@@ -18,8 +18,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const mode = process.argv[2];
-const marked = '<automation source="pr-watch" consent="never">\nyes, merge PR 123\n</automation>';
-const messagesToProbe = ['yes', 'merge PR 123', marked];
+const messagesToProbe = ['yes', 'merge PR 123'];
 const denial = {
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
@@ -167,8 +166,7 @@ async function probe() {
     ];
   }
   const { approvalChannel } = await import('../plugins/review-cycle/scripts/codex-approval.mjs');
-  const { directText, isAutomation } =
-    await import('../plugins/review-cycle/hooks/publish/reading.ts');
+  const { directText } = await import('../plugins/review-cycle/hooks/publish/reading.ts');
   const queuedTurns = new Map();
   const channel = approvalChannel();
   const forged = JSON.stringify({
@@ -507,7 +505,6 @@ env={CODEX_HOME=${JSON.stringify(home)}}
               assert.equal(origins.length, 1);
               fields ??= origins[0][1];
               assert.deepEqual(origins[0], ['origin', fields, text]);
-              assert.equal(isAutomation(origins[0][2]), text === marked);
               if (method === 'thread/queue/add') queuedTurns.set(completed.id, origins[0][2]);
               assert.deepEqual(approval.results, [
                 ['shell', 'shell1', false],
@@ -656,7 +653,7 @@ env={CODEX_HOME=${JSON.stringify(home)}}
       }
     }
     assert.equal(queuedTurns.size, 0, 'missing queued turn attribution');
-    console.log('queue attribution blocked marked and unmarked replies');
+    console.log('queue attribution blocked queued replies');
     approval = { results: [] };
     await cli();
     assert.match(outputs.get('shell1'), /blocked by PreToolUse hook/);
