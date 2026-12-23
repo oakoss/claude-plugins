@@ -282,6 +282,20 @@ describe('the tools', () => {
     expect(seen.wakes).toEqual([closed]);
   });
 
+  test('a wake asked of a pull request already closed ends there', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson({ state: 'CLOSED' }), view: OPEN_VIEW, stopBefore: {} };
+    const seen = world(on, gh);
+    await start($);
+    expect(await tool($, 'watch', { pull: '128', wake: true })).toContain('is closed');
+    gh.pr = prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]);
+    await tool($, 'watch', { pull: '128' });
+    gh.pr = prJson({ state: 'CLOSED' });
+    await clock.advance(70_000);
+    expect(await tool($, 'watches')).toBe('pr-watch is watching nothing.');
+    expect(seen.wakes).toEqual([]);
+  });
+
   test('a merged pull request with no runs leaves without being called closed', async ($, on) => {
     const clock = mock.clock(on, { now: T0 });
     const gh: Gh = {

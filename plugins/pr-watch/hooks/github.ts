@@ -293,6 +293,21 @@ function checkRunOf(node: unknown): CheckRun {
   };
 }
 
+// A commit status read as a check run. PENDING and EXPECTED are unfinished.
+function statusRunOf(node: unknown): CheckRun {
+  const state = str(at(node, 'state'));
+  const isDone = state === 'SUCCESS' || state === 'FAILURE' || state === 'ERROR';
+  return {
+    name: str(at(node, 'context')),
+    status: isDone ? 'COMPLETED' : 'IN_PROGRESS',
+    conclusion: isDone ? state : null,
+    url: str(at(node, 'targetUrl')) ?? '',
+    isRequired: at(node, 'isRequired') === true,
+    startedAt: null,
+    completedAt: null,
+  };
+}
+
 function jobOf({ name, status, conclusion, url, isRequired }: CheckRun): Job | null {
   return name === null ? null : { name, status: statusOf(status), conclusion, url, isRequired };
 }
@@ -366,7 +381,9 @@ export function standsOver(run: Workflow, seen: Workflow): boolean {
 
 // A commit's check suites. Those with no workflow run come from GitHub Apps,
 // not Actions, and can sit queued forever; they count only as required checks.
-function checksOf(suites: unknown): Checks {
+// `status` holds the commit's statuses, the older kind of check, in no suite: a
+// required one counts as a required App check does.
+function checksOf(suites: unknown, status?: unknown): Checks {
   // A commit keeps a suite for every run of a workflow; the newest stands for it.
   const newest = new Map<number, Workflow>();
   let isGated = false;
@@ -400,6 +417,12 @@ function checksOf(suites: unknown): Checks {
     }
     const seen = newest.get(w.id);
     if (!seen || standsOver(w, seen)) newest.set(w.id, w);
+  }
+  for (const context of list(at(status, 'contexts'))) {
+    const run = statusRunOf(context);
+    if (!run.isRequired || run.name === null) continue;
+    isGated = true;
+    apps.set(JSON.stringify(['status', run.name]), { app: null, name: run.name, run });
   }
   if ([...apps.values()].some(({ run }) => run.status !== 'COMPLETED')) isRequiredPending = true;
   const failedApps = [...apps.values()].flatMap(({ app, name, run }) =>
@@ -548,17 +571,6 @@ function windowNewest(pr: unknown): string | null {
   return newest;
 }
 
-// The required commit statuses that failed: the older kind of check, which is in
-// no check suite. GitHub lists only the newest of each name.
-const failedStatuses = (status: unknown): Pull['failedApps'] =>
-  list(at(status, 'contexts')).flatMap((c) => {
-    const name = str(at(c, 'context'));
-    const state = str(at(c, 'state'));
-    if (name === null || at(c, 'isRequired') !== true) return [];
-    if (state !== 'FAILURE' && state !== 'ERROR') return [];
-    return [{ app: null, name, url: str(at(c, 'targetUrl')) ?? '' }];
-  });
-
 export function parsePull(stdout: string): Pull {
   const body = parse(stdout);
   const pr = at(body, 'data', 'repository', 'pullRequest');
@@ -576,7 +588,6 @@ export function parsePull(stdout: string): Pull {
   const headOid = str(at(head, 'oid'));
   const state = at(pr, 'state');
   const mergedAt = at(pr, 'mergedAt');
-  const checks = checksOf(at(head, 'checkSuites'));
   return {
     number,
     ...(headBranch === null || headRepo === null
@@ -590,8 +601,7 @@ export function parsePull(stdout: string): Pull {
     review: str(at(pr, 'reviewDecision')),
     base: str(at(pr, 'baseRefName')) ?? 'base',
     mergedAt: isTime(mergedAt) ? mergedAt : null,
-    ...checks,
-    failedApps: [...checks.failedApps, ...failedStatuses(at(head, 'status'))],
+    ...checksOf(at(head, 'checkSuites'), at(head, 'status')),
     mergeRuns: mergeCommit ? runsOf(checksOf(at(mergeCommit, 'checkSuites'))) : null,
     ...(mergeOid === null ? {} : { mergeOid }),
     ...(headOid === null ? {} : { headOid }),

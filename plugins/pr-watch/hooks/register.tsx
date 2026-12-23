@@ -1154,7 +1154,11 @@ async function onWatchTool($: $, e: unknown): Promise<{ result: string }> {
     const saved = await read($, watches);
     const after = saved.find((w) => idOf(w) === id);
     if (!after) {
-      if (kept.isClosed) return { result: `${name} is closed, so pr-watch is not watching it.` };
+      if (kept.isClosed) {
+        // No tick may have seen the line, whose sweep would otherwise end the wake.
+        await forgetWake($, id);
+        return { result: `${name} is closed, so pr-watch is not watching it.` };
+      }
       return {
         result:
           kept.news ?? `${name} is no longer watched: its line was removed while pr-watch read it.`,
