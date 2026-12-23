@@ -740,6 +740,20 @@ describe('parseTrunk', () => {
     expect(parsePull(prOutput([], merged)).mergeOid).toBe('abc');
     expect(parsePull(prOutput([]))).not.toHaveProperty('mergeOid');
   });
+  test('marks a required commit status that failed', () => {
+    const checkSuites = suites([app('COMPLETED', 'FAILURE')]);
+    const failedOf = (context: unknown) => {
+      const commit = { status: { contexts: [context] }, checkSuites };
+      return parsePull(prOutput([], { commits: { nodes: [{ commit }] } })).failedApps.slice(1);
+    };
+    const cla = { context: 'EasyCLA', state: 'FAILURE', targetUrl: 'https://c', isRequired: true };
+    const named = { app: null, name: 'EasyCLA', url: 'https://c' };
+    expect(failedOf(cla)).toEqual([named]);
+    expect(failedOf({ ...cla, state: 'ERROR', targetUrl: null })).toEqual([{ ...named, url: '' }]);
+    expect(failedOf({ ...cla, isRequired: false })).toEqual([]);
+    for (const state of ['SUCCESS', 'PENDING', 'EXPECTED'])
+      expect(failedOf({ ...cla, state })).toEqual([]);
+  });
   test('marks a required App check that finished without passing', () => {
     expect(parsePull(prOutput([app('COMPLETED', 'FAILURE')])).failedApps).toEqual([
       { app: null, name: 'Vercel', url: '' },
@@ -1006,6 +1020,9 @@ describe('the gh calls', () => {
     const query = pullArgs('github.com', 'a/b', 1).find((a) => a.startsWith('query='));
     expect(query).toContain('commits(last: 1)');
     expect(query).toContain('isRequired(pullRequestNumber: $n)');
+    expect(query).toContain(
+      'status { contexts { context state targetUrl isRequired(pullRequestNumber: $n) } }',
+    );
   });
 
   test('ask for the base branch, when it merged, and the merge commit’s runs', () => {

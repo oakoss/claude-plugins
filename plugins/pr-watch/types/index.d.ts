@@ -71,8 +71,9 @@ export type Pull = {
   isGated: boolean;
   // A required check from a GitHub App has not finished.
   isRequiredPending: boolean;
-  // The required checks from GitHub Apps that finished without passing.
-  // `app` is the App's id, which tells apart two Apps naming a check alike.
+  // The required checks from GitHub Apps that finished without passing, and the
+  // required commit statuses that failed. `app` is the App's id, which tells
+  // apart two Apps naming a check alike; null for a commit status.
   failedApps: { app: number | null; name: string; url: string; stale?: true }[];
   // The checks from GitHub Apps the merge does not wait on, such as an AI
   // reviewer's, once started; `took` is how long a finished one ran, in ms.

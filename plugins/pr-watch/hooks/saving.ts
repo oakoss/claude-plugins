@@ -220,6 +220,11 @@ export function savedAfter(
   return { list, isSaved, woke, restack };
 }
 
+// What Claude is told when a pull request it asked to be woken for closes
+// unmerged, so a merge it is waiting to make is not left waiting in silence.
+export const closedOf = (w: Watch): string =>
+  `pr-watch: ${nameOf(w)} was closed without merging, so a merge waiting on it will not happen, and pr-watch stopped watching it. ${w.url}`;
+
 // What Claude is told when a line stops after GIVE_UP_AFTER failed reads.
 export function givenUpOf(next: Watch): string {
   return [

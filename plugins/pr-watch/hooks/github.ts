@@ -50,7 +50,9 @@ const pullQuery = (isMerged: boolean) => `query($o: String!, $r: String!, $n: In
     ${
       isMerged
         ? `mergeCommit { oid ${suites('')} }`
-        : `commits(last: 1) { nodes { commit { oid ${suites('isRequired(pullRequestNumber: $n)')} } } }`
+        : `commits(last: 1) { nodes { commit { oid ${suites('isRequired(pullRequestNumber: $n)')}
+          status { contexts { context state targetUrl isRequired(pullRequestNumber: $n) } }
+        } } }`
     }
     comments(last: 10) { nodes { author { login __typename } createdAt url body } }
     reviews(last: 10) { nodes { author { login __typename } submittedAt state url body commit { oid } } }
@@ -546,6 +548,17 @@ function windowNewest(pr: unknown): string | null {
   return newest;
 }
 
+// The required commit statuses that failed: the older kind of check, which is in
+// no check suite. GitHub lists only the newest of each name.
+const failedStatuses = (status: unknown): Pull['failedApps'] =>
+  list(at(status, 'contexts')).flatMap((c) => {
+    const name = str(at(c, 'context'));
+    const state = str(at(c, 'state'));
+    if (name === null || at(c, 'isRequired') !== true) return [];
+    if (state !== 'FAILURE' && state !== 'ERROR') return [];
+    return [{ app: null, name, url: str(at(c, 'targetUrl')) ?? '' }];
+  });
+
 export function parsePull(stdout: string): Pull {
   const body = parse(stdout);
   const pr = at(body, 'data', 'repository', 'pullRequest');
@@ -563,6 +576,7 @@ export function parsePull(stdout: string): Pull {
   const headOid = str(at(head, 'oid'));
   const state = at(pr, 'state');
   const mergedAt = at(pr, 'mergedAt');
+  const checks = checksOf(at(head, 'checkSuites'));
   return {
     number,
     ...(headBranch === null || headRepo === null
@@ -576,7 +590,8 @@ export function parsePull(stdout: string): Pull {
     review: str(at(pr, 'reviewDecision')),
     base: str(at(pr, 'baseRefName')) ?? 'base',
     mergedAt: isTime(mergedAt) ? mergedAt : null,
-    ...checksOf(at(head, 'checkSuites')),
+    ...checks,
+    failedApps: [...checks.failedApps, ...failedStatuses(at(head, 'status'))],
     mergeRuns: mergeCommit ? runsOf(checksOf(at(mergeCommit, 'checkSuites'))) : null,
     ...(mergeOid === null ? {} : { mergeOid }),
     ...(headOid === null ? {} : { headOid }),

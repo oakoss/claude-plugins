@@ -34,6 +34,7 @@ import { configured, loadedRung, mergesUnasked } from './ladder';
 import { downAfter, dueOf, isMovingOf, keptOf, type Down } from './pacing';
 import { at } from './read';
 import {
+  closedOf,
   endOf,
   givenUpOf,
   idOf,
@@ -694,12 +695,17 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
     }
     const end = endOf(target, outcome, now);
     let saving: Saving;
+    let isAbandoned = false;
     if (end.kind === 'read') {
       // Only a read that answered is judged; a limited one keeps the last good state.
       const verdict = verdictOf(end.next.pull, await read($, estimates), target.host, now);
       if (kept) kept.isClosed = verdict.kind === 'closed';
-      if (verdict.kind === 'closed') saving = { kind: 'closed' };
-      else {
+      if (verdict.kind === 'closed') {
+        saving = { kind: 'closed' };
+        const asked = await read($, wakeAsked);
+        // A merge with no runs to follow ends the line too.
+        isAbandoned = end.next.pull.state === 'CLOSED' && asked.includes(id);
+      } else {
         const seen = { merged: await read($, ownMerges), asked: await read($, wakeAsked) };
         saving = { kind: 'judged', ...judgedOf(target, end.next, verdict, now, seen) };
       }
@@ -730,6 +736,7 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
       // A tool's caller is told in its answer, whatever /config says.
       news = kept || config.isAwake ? givenUpOf(next) : null;
     }
+    if (isAbandoned && config.isAwake) news = closedOf(next);
     const ask = config.isAwake ? (woke?.ask ?? null) : null;
     if ((news || ask) && isSaved) {
       if (kept || isGivenUp || !woke) {

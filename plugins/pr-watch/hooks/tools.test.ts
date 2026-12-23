@@ -270,11 +270,83 @@ describe('the tools', () => {
     gh.pr = prJson({ state: 'CLOSED' });
     await clock.advance(70_000);
     expect(await tool($, 'watches')).toBe('pr-watch is watching nothing.');
+    const closed = `pr-watch: o/r#128 was closed without merging, so a merge waiting on it will not happen, and pr-watch stopped watching it. ${URL}`;
+    expect(seen.wakes).toEqual([closed]);
     gh.pr = prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]);
     await tool($, 'watch', { pull: '128' });
     gh.pr = prJson();
     await clock.advance(70_000);
+    gh.pr = prJson({ state: 'CLOSED' });
+    await clock.advance(70_000);
+    expect(await tool($, 'watches')).toBe('pr-watch is watching nothing.');
+    expect(seen.wakes).toEqual([closed]);
+  });
+
+  test('a merged pull request with no runs leaves without being called closed', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+      view: OPEN_VIEW,
+      stopBefore: {},
+    };
+    const seen = world(on, gh);
+    await start($);
+    await tool($, 'watch', { pull: '128', wake: true });
+    gh.pr = prJson({
+      state: 'MERGED',
+      mergedAt: new Date(T0).toISOString(),
+      mergeCommit: { oid: 'm1', checkSuites: { pageInfo: { hasNextPage: false }, nodes: [] } },
+    });
+    await clock.advance(600_000);
+    expect(await tool($, 'watches')).toBe('pr-watch is watching nothing.');
     expect(seen.wakes).toEqual([]);
+  });
+
+  test(
+    'a closed pull request wakes nobody while waking is off',
+    { options: { wake: 'off' } },
+    async ($, on) => {
+      const clock = mock.clock(on, { now: T0 });
+      const gh: Gh = {
+        pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+        view: OPEN_VIEW,
+        stopBefore: {},
+      };
+      const seen = world(on, gh);
+      await start($);
+      await tool($, 'watch', { pull: '128', wake: true });
+      gh.pr = prJson({ state: 'CLOSED' });
+      await clock.advance(70_000);
+      expect(await tool($, 'watches')).toBe('pr-watch is watching nothing.');
+      expect(seen.wakes).toEqual([]);
+    },
+  );
+
+  test('a required commit status that failed is named and told once', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+      view: OPEN_VIEW,
+      stopBefore: {},
+    };
+    const seen = world(on, gh);
+    await start($);
+    await tool($, 'watch', { pull: '128' });
+    const checkSuites = { pageInfo: { hasNextPage: false }, nodes: [PASSED_CI] };
+    const status = {
+      contexts: [
+        { context: 'EasyCLA', state: 'FAILURE', targetUrl: 'https://cla/1', isRequired: true },
+      ],
+    };
+    gh.pr = prJson({
+      mergeStateStatus: 'BLOCKED',
+      commits: { nodes: [{ commit: { oid: 'a1', status, checkSuites } }] },
+    });
+    await clock.advance(200_000);
+    expect(await lineIn(await band($))).toContain('EasyCLA failed');
+    expect(seen.wakes).toEqual([
+      'pr-watch: EasyCLA, a required check, failed for o/r#128: https://cla/1',
+    ]);
   });
 
   test(
