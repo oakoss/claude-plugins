@@ -116,6 +116,7 @@ export type Gh = {
   events?: (argv: string[], stopped: Promise<void>) => AsyncGenerator<Piece, Ended | Refused>;
   // pr-watch's prompts are refused: the hook throws, so the kit finds nothing beneath.
   wakeRejects?: boolean;
+  wakeDrops?: boolean;
   // review-cycle's stop-before, by settings source; unset, none is.
   stopBefore?: Partial<Record<'policy' | 'user' | 'project' | 'local', string>>;
   // review-cycle is not loaded, or its Review gate is switched off.
@@ -337,6 +338,7 @@ export function world(
     ($: unknown, e: { text: string; origin?: { kind: string }; context?: readonly string[] }) => {
       if (e.origin?.kind === 'plugin') {
         if (gh.wakeRejects) throw new Error('refused');
+        if (gh.wakeDrops) return { drop: 'a Stop stands' };
         seen.wakes.push(e.text);
       } else {
         seen.contexts.push(e.context);
