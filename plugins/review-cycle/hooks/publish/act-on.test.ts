@@ -462,6 +462,55 @@ describe('act_on', () => {
       `already granted: open as ${open} and ready as ${ready}; nothing added.`,
     );
   });
+  test('a push and pull request asked for together open one pull request, not two', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('commit') }, git: github('fix/x') });
+    const quote = 'push fix/x and open a pull request';
+    await say($, quote);
+    await actOn($, { step: 'push-pr', branch: 'fix/x', quote });
+    expect(await actOn($, { step: 'pr', quote })).toContain('nothing added');
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(await actOn($, { step: 'pr', quote })).toContain('takes a new message');
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
+  });
+  test('nor when the pull request is asked for first, and each branch still gets its own', async ($, on) => {
+    fakeWorld(on, { settings: { local: stops('commit') }, git: github('fix/x') });
+    const quote = 'push fix/x and open a pull request';
+    await say($, quote);
+    await actOn($, { step: 'pr', quote });
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(true);
+    expect(await actOn($, { step: 'push-pr', branch: 'fix/x', quote })).toContain('use step push');
+    expect(ran(await bash($, 'gh pr create --fill'))).toBe(false);
+    const both = 'push fix/x and fix/y and open pull requests';
+    await say($, both);
+    for (const branch of ['fix/x', 'fix/y'])
+      expect(await actOn($, { step: 'push-pr', branch, quote: both })).toContain('granted by');
+  });
+  for (const [title, git] of [
+    ['', () => null],
+    [' though no default branch is read', noRemoteHead],
+  ] as const)
+    test(`a push goes only to the remote the user named${title}`, async ($, on) => {
+      const settings = { local: stops('commit') };
+      fakeWorld(on, {
+        settings,
+        git: (a) =>
+          a === 'git remote' ? { stdout: 'origin\nupstream\n' } : (git(a) ?? github('fix/x')(a)),
+      });
+      const quote = 'push fix/x to upstream';
+      await say($, quote);
+      const push = { step: 'push', branch: 'fix/x', quote };
+      expect(await actOn($, push)).toContain('they named the remote upstream');
+      expect(await actOn($, { ...push, remote: 'upstream' })).toContain('granted by');
+    });
+  test('remotes git cannot list refuse the push, saying so', async ($, on) => {
+    fakeWorld(on, {
+      settings: { local: stops('commit') },
+      git: (a) => (a === 'git remote' ? { exitCode: 128 } : github('fix/x')(a)),
+    });
+    await say($, 'push fix/x');
+    const push = { step: 'push', branch: 'fix/x', quote: 'push fix/x' };
+    expect(await actOn($, push)).toContain('remotes could not be read');
+  });
   test('one grant to open a pull request and mark it ready runs each once, in one command or two', async ($, on) => {
     fakeWorld(on, { settings: { local: stops('open PR') }, git: github('fix/x') });
     const quote = 'open a pull request and mark the pull request ready';

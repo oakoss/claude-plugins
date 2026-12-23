@@ -432,8 +432,33 @@ const asksAbout = (text: string, quote: string): boolean => {
 
 export type Said = { text: string; before: string };
 // The checked-out branch, null when there is none or it could not be read,
-// and the names a default branch goes by here.
-export type Branches = { current: string | null; defaults: readonly string[] };
+// the names a default branch goes by here, and the remotes, null when unread.
+export type Branches = {
+  current: string | null;
+  defaults: readonly string[];
+  remotes: readonly string[] | null;
+};
+
+// Whether the question a line ends on offers a choice, which a bare "yes" does not make.
+const offersChoice = (question: string): boolean =>
+  /(?<![\w/-])or(?![\w/-])/i.test(question.split(/[.!?]\s+/).at(-1) ?? '');
+
+// Why a push to a branch may go to another remote than the words name, or null.
+function remoteRefusal(o: Offer, remotes: Branches['remotes'], texts: readonly string[]) {
+  if (!('branch' in o)) return null;
+  if (remotes === null) {
+    return "the repository's remotes could not be read, so the gate cannot tell whether they named another; call it again";
+  }
+  const to = o.remote ?? 'origin';
+  for (const text of texts) {
+    const said = remotes.filter((r) => name(r).pattern.test(text));
+    if (said.includes(to)) return null;
+    if (said.length > 0) {
+      return `they named the remote ${said.join(', ')}, and this call pushes to ${to}; pass the remote they named, or ask them, ending your reply on "${questionFor(o)}"`;
+    }
+  }
+  return null;
+}
 
 // Whether the quote stands in the latest message, or why not.
 export function quoteRefusal(quote: string, said: Said): string | null {
@@ -501,6 +526,11 @@ export function actOnRefusal(
       : `. Your reply asked "${buried}" but did not end on it, and a line after a question can change what the answer agrees to: ask again, ending your reply on the question`;
     return `nothing in ${where} asks for ${o.step} (no "${unsaid.join('", "')}")${hint}`;
   }
+  if (!ownStep && !ownTarget && offersChoice(question)) {
+    return `the question it answered offers a choice ("or"), and the quote does not say which; ask them about this step alone, ending your reply on "${questionFor(o)}"`;
+  }
+  const elsewhere = remoteRefusal(o, branches.remotes, [q, question]);
+  if (elsewhere !== null) return elsewhere;
   // Naming no top layer grants every layer, more than one pull request's number asks for.
   if (o.step === 'stack' && targets.length === 0) {
     const quoted = otherPulls(q, []);

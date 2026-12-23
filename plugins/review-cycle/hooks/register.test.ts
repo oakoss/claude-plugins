@@ -106,6 +106,16 @@ describe('the status tool', () => {
     expect(status.error).toBe(null);
     expect(status.snapshot).toMatch(/^[0-9a-f]{64}$/);
   });
+  test('a snapshot listing too long to read costs only the snapshot', async ($, on) => {
+    const cut = { exitCode: 0, stdout: '', isStdoutTruncated: true };
+    fakeWorld(on, { git: (a) => (a.includes(' --raw ') ? cut : null) });
+    const r = await $.tool.call({ tool: 'mcp__review-cycle__status' });
+    const status = JSON.parse((r as { result: string }).result);
+    expect(status.snapshot).toBe(null);
+    expect(status.snapshotError).toContain('more than 4 MiB');
+    expect(status.error).toBe(null);
+    expect(status.uncovered).toEqual([{ path: 'a.ts', state: 'never-reviewed' }]);
+  });
   test('leaves the rollup out unless asked for it', async ($, on) => {
     fakeWorld(on);
     const read = async (input: object) =>

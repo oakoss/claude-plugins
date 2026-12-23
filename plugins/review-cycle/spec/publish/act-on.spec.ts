@@ -29,7 +29,11 @@ const offer = (input: object): Offer => {
   return c.offer;
 };
 
-const ON_FIX: Branches = { current: 'fix/x', defaults: ['main', 'master'] };
+const ON_FIX: Branches = {
+  current: 'fix/x',
+  defaults: ['main', 'master'],
+  remotes: ['origin'],
+};
 const said = (text: string, before = '') => ({ text, before });
 const refusal = (input: object, quote: string, text: string, before = '', b = ON_FIX) =>
   actOnRefusal(offer(input), quote, said(text, before), b);
@@ -363,6 +367,66 @@ describe('a merge of the one pull request the last reply named', () => {
   });
 });
 
+describe('a bare yes to a question offering a choice', () => {
+  test.each([
+    [{ step: 'merge', pulls: ['5'] }, 'Merge #5 or #6?'],
+    [{ step: 'merge', pulls: ['5'] }, 'CI is green. Merge #5, or wait for the review?'],
+    [{ step: 'force-push', branch: 'fix/x' }, 'Force-push `fix/x` with a lease, or push it?'],
+    [{ step: 'release', version: 'v0.5.2' }, 'Release `v0.5.2`, or keep it for later?'],
+    [{ step: 'delete', branch: 'old' }, 'Delete `old` from `origin`, or keep it?'],
+  ])('%o is not granted by %j', (input, before) => {
+    expect(refusal(input, 'yes', 'yes', before)).toContain('offers a choice');
+  });
+  test('asks again with a question that offers none', () => {
+    const why = refusal({ step: 'merge', pulls: ['5'] }, 'yes', 'yes', 'Merge #5 or #6?');
+    expect(offered(why)).toBe('Merge #5?');
+    expect(refusal({ step: 'merge', pulls: ['5'] }, 'yes', 'yes', offered(why))).toBeNull();
+  });
+  test.each([
+    ['yes', 'It passed or was skipped. Merge #5?'],
+    ['yes', 'Merge #5 from `fix/this-or-that`?'],
+    ['5', 'Merge #5 or #6?'],
+    ['merge 5', 'Merge #5 or #6?'],
+  ])('%j after %j still grants', (quote, before) => {
+    expect(refusal({ step: 'merge', pulls: ['5'] }, quote, quote, before)).toBeNull();
+  });
+});
+
+describe('the remote a push names', () => {
+  const REMOTES: Branches = { ...ON_FIX, remotes: ['origin', 'upstream'] };
+  const push = (quote: string, before: string, remote?: string) =>
+    refusal({ step: 'push', branch: 'fix/x', remote }, quote, quote, before, REMOTES);
+  test.each([
+    ['push fix/x to origin', '', 'upstream'],
+    ['push fix/x to upstream', '', undefined],
+    ['yes', 'Push `fix/x` to `origin`?', 'upstream'],
+    ['push it', 'Push `fix/x` to `upstream`?', undefined],
+  ])('%j after %j is refused for %j', (quote, before, remote) => {
+    expect(push(quote, before, remote)).toContain('they named the remote');
+  });
+  test.each([
+    ['push fix/x to upstream', '', 'upstream'],
+    ['push fix/x to upstream', 'Push `fix/x` to `origin`?', 'upstream'],
+    ['push fix/x', '', undefined],
+    ['yes', 'Push `fix/x` to `origin`?', undefined],
+  ])('%j after %j is granted for %j', (quote, before, remote) => {
+    expect(push(quote, before, remote)).toBeNull();
+  });
+  test('a branch holding a remote’s name does not name that remote', () => {
+    const input = { step: 'push', branch: 'fix/upstream-merge' };
+    const quote = 'push fix/upstream-merge';
+    expect(refusal(input, quote, quote, '', REMOTES)).toBeNull();
+    expect(refusal(input, 'yes', 'yes', 'Push `fix/upstream-merge`?', REMOTES)).toBeNull();
+  });
+  test('remotes that could not be read refuse a push to a branch, and nothing else', () => {
+    const unread: Branches = { ...ON_FIX, remotes: null };
+    const quote = 'push fix/x and merge 5';
+    const input = { step: 'push', branch: 'fix/x' };
+    expect(refusal(input, quote, quote, '', unread)).toContain('remotes could not be read');
+    expect(refusal({ step: 'merge', pulls: ['5'] }, quote, quote, '', unread)).toBeNull();
+  });
+});
+
 describe('a merge is not read off words about another pull request', () => {
   const ASKED = 'Merge #447?';
   test.each([
@@ -591,7 +655,11 @@ describe('actOnRefusal refuses', () => {
 
     test('a yes to a question naming the default branch grants the push to it', () => {
       const push = { step: 'push', branch: 'main' };
-      const onMain: Branches = { current: 'main', defaults: ['main', 'master'] };
+      const onMain: Branches = {
+        current: 'main',
+        defaults: ['main', 'master'],
+        remotes: ['origin'],
+      };
       expect(refusal(push, 'yes', 'yes', 'Should I push main to origin?', onMain)).toBeNull();
       expect(refusal(push, 'yes', 'yes', 'Should I push to origin?', onMain)).not.toBeNull();
     });
@@ -657,13 +725,13 @@ describe('actOnRefusal refuses', () => {
     expect(refusal({ step: 'merge', pulls: ['446'] }, 'yes', 'yes', before)).toContain('merge');
   });
   test('an unnamed push of a default branch checked out', () => {
-    const onMain = { current: 'main', defaults: ['main', 'master'] };
+    const onMain = { current: 'main', defaults: ['main', 'master'], remotes: ['origin'] };
     expect(refusal({ step: 'push', branch: 'main' }, 'push it', 'push it', '', onMain)).toContain(
       'main',
     );
   });
   test('an unnamed push when the branch could not be read', () => {
-    const unread = { current: null, defaults: ['main'] };
+    const unread = { current: null, defaults: ['main'], remotes: ['origin'] };
     expect(refusal({ step: 'push', branch: 'fix/x' }, 'push it', 'push it', '', unread)).toContain(
       'fix/x',
     );

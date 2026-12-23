@@ -287,6 +287,12 @@ function pushRefusal(
     needs !== null && 'unnamed' in needs && needs.unnamed.offers !== null
       ? askUser(needs.unnamed.offers, shown)
       : ask(step);
+  // Nothing grants it, so the user is not asked, a force or a delete included.
+  const isUnanswerable =
+    needs !== null && ('change' in needs || needs.unnamed.offers === null) ? needs : null;
+  if (missing !== 'push' && isUnanswerable !== null) {
+    return `the user has not asked for a force push, so nothing ran.${blind} ${refusedTail(isUnanswerable, shown, always)}`;
+  }
   switch (missing) {
     case 'bare': {
       const leaseToo = covers(granted, 'lease') ? '' : ', which also needs their request';
@@ -298,9 +304,8 @@ function pushRefusal(
     case 'push': {
       const asksAnyway = always === null ? '' : ` This push asks whatever the setting: ${always}.`;
       const refused = `${notAsked('push', ladder)}, so nothing ran.${asksAnyway}`;
-      // Nothing grants it, so the user is not asked, a delete's included.
-      if (needs !== null && ('change' in needs || needs.unnamed.offers === null)) {
-        return `${refused} ${refusedTail(needs, shown, always)}`;
+      if (isUnanswerable !== null) {
+        return `${refused} ${refusedTail(isUnanswerable, shown, always)}`;
       }
       if (always === DELETES) {
         return `${refused} A merge the user asked for also covers \`gh pr merge --delete-branch\`. To delete it, ${ask('delete')}`;

@@ -7,7 +7,6 @@ import {
   defaultBases,
   messageOf,
   must,
-  named,
   noneIsAnswer,
   reviewablePaths,
   sha,
@@ -264,7 +263,7 @@ export type Published = Readonly<{
 
 async function commitOf(git: Git, root: string, rev: string): Promise<string | null> {
   const argv = ['git', 'rev-parse', '--verify', '-q', `${rev}^{commit}`];
-  const r = await named(`git rev-parse ${rev}`, git(argv, { cwd: root }));
+  const r = await must(`git rev-parse ${rev}`, git(argv, { cwd: root }), noneIsAnswer);
   return r.exitCode === 0 ? sha(r.stdout) : null;
 }
 

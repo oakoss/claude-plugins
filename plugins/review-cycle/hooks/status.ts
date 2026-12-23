@@ -168,7 +168,11 @@ export async function onStatus(
       status.reviewBaseError = messageOf(error);
     }
     status.worktreeTree = tree;
-    status.snapshot = await snapshotOf(gitOf($), root.top, head, tree);
+    // Its listing is the longest here, so it can fail where the others answer.
+    status.snapshot = await snapshotOf(gitOf($), root.top, head, tree).catch((error: unknown) => {
+      status.snapshotError = messageOf(error);
+      return null;
+    });
     status.changed = c?.rows.length ?? null;
     status.uncovered = c ? uncoveredOf(c.rows) : null;
     status.unreadReviews = c?.unread ?? null;

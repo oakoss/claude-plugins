@@ -1,15 +1,6 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import {
-  firstLine,
-  messageOf,
-  namedGit,
-  repoAt,
-  worktreeTree,
-  type Git,
-  type Repo,
-  type Run,
-} from './git';
+import { firstLine, messageOf, namedGit, repoAt, worktreeTree, type Git, type Repo } from './git';
 import { baseState } from './state';
 import type { Store } from './store';
 
@@ -48,14 +39,19 @@ export async function run(
   $: $,
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number } = {},
-): Promise<Run> {
+): Promise<Awaited<ReturnType<$['process']['run']>>> {
   // git's messages are matched in English, so its locale is pinned.
   const env = { LC_ALL: 'C', LANGUAGE: 'C', ...opts.env };
   return $.process.run(argv, { timeoutMs: 60_000, ...opts, env });
 }
 
+// A listing cut short reads as a whole one, so changed paths would go unseen.
 export function gitOf($: $): Git {
-  return namedGit((argv, opts) => run($, argv, opts));
+  return namedGit(async (argv, opts) => {
+    const r = await run($, argv, opts);
+    if (r.isStdoutTruncated) throw new Error('it printed more than 4 MiB, and would again');
+    return r;
+  });
 }
 
 // Follows `session.root()`, which EnterWorktree, `/cd` and a host's directory

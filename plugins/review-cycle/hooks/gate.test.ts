@@ -2166,6 +2166,18 @@ describe('the stop-before setting', () => {
     expect(denied(r, '`git checkout` runs before it in the same command')).toBe(true);
     expect(w.calls.some((c) => c.argv.includes('--porcelain'))).toBe(false);
   });
+  for (const flag of ['--force', '--force-with-lease'])
+    test(
+      `with the Review gate off, a ${flag} push after such a step is told to run alone, not to ask`,
+      { options: { enabled: false, publish: 'on' } },
+      async ($, on) => {
+        fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
+        await say($, 'fix the parser');
+        const r = await bash($, `git checkout fix/y && git push ${flag} origin fix/y`);
+        expect(denied(r, 'No answer lets it run as written')).toBe(true);
+        expect(denied(r, 'act_on')).toBe(false);
+      },
+    );
   test('a quiet push is still judged', async ($, on) => {
     const main = ['=\trefs/heads/main:refs/heads/main\t[up to date]'];
     fakeWorld(

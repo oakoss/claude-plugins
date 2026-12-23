@@ -113,12 +113,25 @@ describe('what counts as a review', () => {
     const buried = `${'finding\n'.repeat(8)}execution: none\nattempted-but-failed: none`;
     expect(hasReceipt(buried)).toBe(false);
     expect(hasReceipt('execution: none\nsomething\nattempted-but-failed: none')).toBe(false);
+    expect(hasReceipt('execution: none\nran this - and that\nattempted-but-failed: none')).toBe(
+      false,
+    );
+    expect(hasReceipt('execution: none\n- `tsc`: exit 0')).toBe(false);
+  });
+  test('a receipt opens within the first five lines', () => {
+    const receipt = 'execution: none\nattempted-but-failed: none';
+    expect(hasReceipt(`${'line\n'.repeat(4)}${receipt}`)).toBe(true);
+    expect(hasReceipt(`${'line\n'.repeat(5)}${receipt}`)).toBe(false);
   });
   test.each([
     ['bold labels', '**execution:** none\n**attempted-but-failed:** none'],
     ['bold before the colon', '**execution**: none\n**attempted-but-failed**: none'],
     ['list items', '- execution: none\n- attempted-but-failed: none'],
     ['a quote', '> execution: none\n> attempted-but-failed: none'],
+    [
+      'a list of what ran between',
+      'execution: `pnpm test`\n- `tsc`: exit 0\n- `oxlint`: exit 0\n\nattempted-but-failed: none',
+    ],
   ])('reads a receipt with %s', (_, report) => {
     expect(hasReceipt(`${report}\n\n## Findings`)).toBe(true);
   });

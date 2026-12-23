@@ -27,7 +27,7 @@ function affirmative(offer: Offer, question: string, write: Publication, reply: 
       offer,
       text,
       { text, before: question },
-      { current: write.branch, defaults: [write.baseBranch] },
+      { current: write.branch, defaults: [write.baseBranch], remotes: [write.remote] },
     ) === null
   );
 }
