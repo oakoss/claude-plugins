@@ -76,7 +76,7 @@ export function answerOf({
       ? 'It tells you when that changes, at once or with the next message, so there is no need to poll gh.'
       : verdict?.kind === 'ready' || isPassed || isDraftDone
         ? `${isPassed ? "Its merge's checks have passed" : isDraftDone ? 'Its checks have passed' : 'It is ready to merge'} now. pr-watch wakes you if that happens again after new checks, and tells you the rest when it changes.`
-        : 'It wakes you when it turns ready to merge or its checks pass, and tells you the rest when it changes, so there is no need to poll gh.';
+        : 'It wakes you when it turns ready to merge, or when its checks pass if it is a draft or merged, and tells you the rest when it changes, so there is no need to poll gh.';
   return `${head}${waits} ${closing}`;
 }
 

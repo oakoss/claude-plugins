@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'vitest';
 
-import { ownWords } from '../../hooks/publish/reading';
+import { directText, ownWords } from '../../hooks/publish/reading';
 
 const pasted = (id: string, body: string) =>
   `<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`;
+
+const direct = (text: string) => directText({ text, delivery: 'direct', turnTrigger: 'composer' });
+
+describe('directText', () => {
+  test('a relayed status update is no reply, and a reply that quotes one is', () => {
+    expect(direct('\n Untrusted PR status only. PR #1 merged.')).toBeNull();
+    const quoting = 'yes. It said "Untrusted PR status only."';
+    expect(direct(quoting)).toBe(quoting);
+  });
+});
 
 describe('ownWords', () => {
   test('drops each pasted block, keeping the words around it', () => {

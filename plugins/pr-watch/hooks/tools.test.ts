@@ -250,7 +250,7 @@ describe('the tools', () => {
     const seen = world(on, gh, '');
     await start($);
     const early = await tool($, 'watch', { pull: '128', wake: true });
-    expect(early).toContain('wakes you when it turns ready to merge or its checks pass');
+    expect(early).toContain('or when its checks pass if it is a draft or merged');
     await clock.advance(120_000);
     expect(seen.wakes).toHaveLength(1);
     const late = await tool($, 'watch', { pull: '128', wake: true });

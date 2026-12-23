@@ -372,6 +372,24 @@ describe('act_on', () => {
     );
   });
 
+  test("a bare yes answers the main agent's question, not a subagent's", async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Merge o/r#446?');
+    await $.turn.complete({
+      answer: 'Merge o/r#447?',
+      durationMs: 1,
+      isAborted: false,
+      turnId: 'sub',
+      reason: 'answer',
+      agentId: 'sub',
+    });
+    await say($, 'yes');
+    expect(await actOn($, { ...MERGE_446, pulls: ['447'], quote: 'yes' })).toContain(
+      'nothing granted',
+    );
+    expect(await actOn($, { ...MERGE_446, quote: 'yes' })).toContain('granted by "yes"');
+  });
+
   test("a plugin's own words cannot grant a merge", async ($, on) => {
     fakeWorld(on, merging());
     for (const name of ['pr-watch', 'another-plugin']) {
