@@ -67,12 +67,11 @@ export type Pull = {
   merge: string;
   review: string | null;
   workflows: Workflow[];
-  // Some check on the head commit is required, from a workflow or an App.
   isGated: boolean;
-  // A required check from a GitHub App has not finished.
+  // Outside any workflow: a GitHub App's check, or a commit status.
   isRequiredPending: boolean;
-  // The required checks from GitHub Apps that finished without passing.
-  // `app` is the App's id, which tells apart two Apps naming a check alike.
+  // Required too. `app` tells apart two Apps naming a check alike; a commit
+  // status has none.
   failedApps: { app: number | null; name: string; url: string; stale?: true }[];
   // The checks from GitHub Apps the merge does not wait on, such as an AI
   // reviewer's, once started; `took` is how long a finished one ran, in ms.

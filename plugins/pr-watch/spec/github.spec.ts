@@ -740,6 +740,45 @@ describe('parseTrunk', () => {
     expect(parsePull(prOutput([], merged)).mergeOid).toBe('abc');
     expect(parsePull(prOutput([]))).not.toHaveProperty('mergeOid');
   });
+  describe('a commit status', () => {
+    const checkSuites = suites([suite({}, [TYPECHECK])]);
+    const read = (...contexts: unknown[]) => {
+      const commit = { status: { contexts }, checkSuites };
+      return parsePull(prOutput([], { commits: { nodes: [{ commit }] } }));
+    };
+    const cla = { context: 'EasyCLA', state: 'FAILURE', targetUrl: 'https://c', isRequired: true };
+    const named = { app: null, name: 'EasyCLA', url: 'https://c' };
+
+    test('required and failed is a failed check, wherever it is listed', () => {
+      const lint = { ...cla, context: 'lint', state: 'ERROR', targetUrl: null };
+      expect(read({ ...cla, context: 'dco', state: 'SUCCESS' }, cla, lint)).toMatchObject({
+        failedApps: [named, { ...named, name: 'lint', url: '' }],
+        isGated: true,
+        isRequiredPending: false,
+      });
+    });
+    test.each(['PENDING', 'EXPECTED'])('required and %s is a check still to finish', (state) => {
+      const pull = read({ ...cla, state });
+      expect(pull).toMatchObject({ failedApps: [], isGated: true, isRequiredPending: true });
+    });
+    test('required and passed holds nothing back', () => {
+      const pull = read({ ...cla, state: 'SUCCESS' });
+      expect(pull).toMatchObject({ failedApps: [], isGated: true, isRequiredPending: false });
+    });
+    test.each(['FAILURE', 'PENDING'])('not required and %s counts for nothing', (state) => {
+      const pull = read({ ...cla, state, isRequired: false });
+      expect(pull).toMatchObject({ failedApps: [], isGated: false });
+      expect(pull.isRequiredPending).toBe(false);
+    });
+    test('named like an App check of no known App leaves both standing', () => {
+      const commit = {
+        status: { contexts: [{ ...cla, context: 'Vercel', state: 'SUCCESS' }] },
+        checkSuites: suites([app('COMPLETED', 'FAILURE')]),
+      };
+      const pull = parsePull(prOutput([], { commits: { nodes: [{ commit }] } }));
+      expect(pull.failedApps).toEqual([{ app: null, name: 'Vercel', url: '' }]);
+    });
+  });
   test('marks a required App check that finished without passing', () => {
     expect(parsePull(prOutput([app('COMPLETED', 'FAILURE')])).failedApps).toEqual([
       { app: null, name: 'Vercel', url: '' },
@@ -1006,6 +1045,9 @@ describe('the gh calls', () => {
     const query = pullArgs('github.com', 'a/b', 1).find((a) => a.startsWith('query='));
     expect(query).toContain('commits(last: 1)');
     expect(query).toContain('isRequired(pullRequestNumber: $n)');
+    expect(query).toContain(
+      'status { contexts { context state targetUrl isRequired(pullRequestNumber: $n) } }',
+    );
   });
 
   test('ask for the base branch, when it merged, and the merge commit’s runs', () => {
