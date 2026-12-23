@@ -117,6 +117,9 @@ async function probe() {
     CODEX_HOME: home,
     PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
     RUST_LOG: 'off',
+    // Codex clones its plugin catalog in the background, and that git outlives
+    // it, writing into the home while it is removed. Refusing the transport ends it.
+    GIT_ALLOW_PROTOCOL: 'file',
   };
   const script = join(home, 'probe.mjs');
   writeFileSync(script, readFileSync(import.meta.filename));
