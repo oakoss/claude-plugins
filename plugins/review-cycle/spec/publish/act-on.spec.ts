@@ -288,6 +288,8 @@ describe('a merge of the one pull request the last reply named', () => {
     'merge once green',
     'lets merge our pull request',
     'great! merge this',
+    'ok, lets merge that PR',
+    'lets merge it now',
   ])('%j merges it', (text) => {
     expect(judged(M, text, text, OPENED)).toBeNull();
     expect(judged({ ...M, pulls: ['o/r#446'] }, text, text, OPENED)).toBeNull();
@@ -298,6 +300,15 @@ describe('a merge of the one pull request the last reply named', () => {
     ['merge it', 'let me know when you can merge it'],
     ['merge it', 'check if you can merge it'],
     ['lets merge items into one list', 'lets merge items into one list'],
+    ['lets merge it into a single helper', 'lets merge it into a single helper'],
+    ['merge this into one file', 'merge this into one file'],
+    ['lets merge PR titles into one list', 'lets merge PR titles into one list'],
+    // A quote cut short of the number still asked about another pull request.
+    ['lets merge', 'lets merge PR 447'],
+    ['lets merge', 'lets merge the PR 447'],
+    ['please merge', 'please merge that pull request #447'],
+    ['lets merge', 'lets merge 447'],
+    ['please merge that function', 'please merge that function with the other one'],
     ['the outlets merge it', 'the outlets merge it'],
     // The request stands elsewhere in the message than the words quoted.
     ['we merged the wrong one', 'lets merge it. Actually we merged the wrong one'],
@@ -317,6 +328,9 @@ describe('a merge of the one pull request the last reply named', () => {
     ['two, one by its words', 'PR 447 is green and ready to merge. It follows #446.'],
     ['two, one by its URL', 'Opened https://github.com/o/r/pull/446, after #447.'],
     ['a list', 'The stack is ready: PRs #446, 447 and 448 are green.'],
+    ['a choice', 'Ready: #446 or 447.'],
+    ['a pair', 'Ready: #446 & 447.'],
+    ['an order', 'Ready: #446, then 447.'],
     ['another repository', 'Opened other/x#446.'],
     ['this number in two repositories', 'Opened #446, after other/x#446.'],
     ['none', 'CI is green.'],

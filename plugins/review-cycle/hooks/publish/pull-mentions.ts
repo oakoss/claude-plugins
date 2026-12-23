@@ -12,7 +12,7 @@ const escaped = (n: string) => n.replaceAll(/\D/g, '');
 export function namesOnly(text: string, number: string, repo: string, here: string | null) {
   // A list counts whole: "PRs #446, 447 and 448".
   const lists = text.matchAll(
-    /(?:#|\/pull\/|(?<!\w)(?:PRs?|pull requests?)\s+)(\d+(?:(?:,\s*(?:and\s+)?|\s+and\s+|-)#?\d+)*)(?!\w|\.\d)/gi,
+    /(?:#|\/pull\/|(?<!\w)(?:PRs?|pull requests?)\s+)(\d+(?:(?:,\s*(?:(?:and|or|then)\s+)?|\s+(?:and|or|then|&)\s+|-)#?\d+)*)(?!\w|\.\d)/gi,
   );
   const numbers = new Set([...lists].flatMap((m) => m[1]?.match(/\d+/g) ?? []));
   if (numbers.size !== 1 || !numbers.has(number)) return false;

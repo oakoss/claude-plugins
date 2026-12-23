@@ -261,7 +261,7 @@ function otherPulls(quote: string, targets: readonly Target[]): string[] {
 // A fixed list, not a grammar: "we merged it" and "lint before merge" ask for
 // nothing, and a wording it misses costs one question.
 const MERGE_IT =
-  /(?:^|[.!?,:;] |(?<![\w'])(?:let's|lets|please|and you can) |(?:^|[.!?,:;] )you can )(?:just |go ahead and )?merge(?=$|[.,!;]|\s(?:it|this|that|(?:the|our) (?:pr|pull request)|when|once|if)(?![\w']))/gi;
+  /(?:^|[.!?,:;] |(?<![\w'])(?:let's|lets|please|and you can) |(?:^|[.!?,:;] )you can )(?:just |go ahead and )?merge(?: it| this| that)?(?=$|[.,!;]|\s(?:(?:the|our|this|that) (?:pr|pull request)(?!\s+#?\d)|when|once|if|now|please)(?![\w']))/gi;
 
 // Read in the whole message, since a quote can leave out what "merge" followed.
 const asksToMerge = (text: string, quote: string): boolean =>
