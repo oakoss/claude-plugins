@@ -84,7 +84,10 @@ export function endOf(target: Watch, o: Outcome, now: number): ReadEnd {
     }
     case 'error': {
       const failures = (target.failures ?? 0) + 1;
-      const refused = isRefused(o.why, target.host) ? true : target.refused;
+      // A line kept through an outage or a rate limit is not dropped by the
+      // first read after it: it gives up, and says so, as a refused one does.
+      const hasWaited = target.offline !== undefined || target.limitedUntil !== undefined;
+      const refused = hasWaited || isRefused(o.why, target.host) ? true : target.refused;
       const { limitedUntil } = o;
       const error = `gh failed: ${o.why}`;
       const next = { ...target, error, failures, refused, offline: undefined, limitedUntil };

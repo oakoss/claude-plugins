@@ -77,7 +77,7 @@ describe('keptOf', () => {
 
   test('an unchanged list says so', () => {
     const all = [line(1), line(2)];
-    expect(keptOf(all, NOW, {}, none)).toEqual({ list: all, isChanged: false });
+    expect(keptOf(all, NOW, {}, none)).toEqual({ list: all, isChanged: false, unread: [] });
   });
 
   test('a line on a paused host says the pause until a read of its own', () => {
@@ -90,11 +90,12 @@ describe('keptOf', () => {
   });
 
   test('a gone line leaves, unless its host has been out of reach for less than the tell time', () => {
-    expect(keptOf([closed], NOW, {}, none)).toEqual({ list: [], isChanged: true });
+    expect(keptOf([closed], NOW, {}, none)).toEqual({ list: [], isChanged: true, unread: [] });
     const short = new Map([['github.com', down({ since: NOW - 60_000 })]]);
     expect(keptOf([closed], NOW, {}, { ...none, unreachable: short }).list).toEqual([closed]);
     const long = new Map([['github.com', down({ since: NOW - OFFLINE_TELL_MS })]]);
-    expect(keptOf([closed], NOW, {}, { ...none, unreachable: long }).list).toEqual([]);
+    const gone = { list: [], isChanged: true, unread: [] };
+    expect(keptOf([closed], NOW, {}, { ...none, unreachable: long })).toEqual(gone);
   });
 
   test('an unread push past its grace waits while its note says why, and 15 minutes into an outage', () => {
@@ -106,7 +107,8 @@ describe('keptOf', () => {
     const long = new Map([['github.com', down({ since: NOW - OFFLINE_TELL_MS })]]);
     expect(keptOf([unread], NOW, {}, { ...none, unreachable: long }).list).toHaveLength(1);
     const old = { ...unread, push: { branch: 'b', pushedAt: NOW - OFFLINE_TELL_MS } };
-    expect(keptOf([old], NOW, {}, { ...none, unreachable: long }).list).toEqual([]);
+    const dropped = { list: [], isChanged: true, unread: [old] };
+    expect(keptOf([old], NOW, {}, { ...none, unreachable: long })).toEqual(dropped);
   });
 });
 

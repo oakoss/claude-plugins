@@ -115,6 +115,17 @@ describe('createdPull', () => {
     }
   });
 
+  test('takes gh’s repository flag before the command, and no other', () => {
+    const url = 'https://github.com/o/r/pull/5';
+    for (const flag of ['-R o/r', '-Ro/r', '--repo o/r', '--repo=o/r']) {
+      expect(createdPull(`gh ${flag} pr create --fill`, url)?.number).toBe(5);
+      for (const moves of ['pr merge 5', 'pr review 5 -a', 'run rerun 9', 'workflow run ci.yml'])
+        expect(movesPulls(`gh ${flag} ${moves}`)).toBe(true);
+      expect(createdPull(`gh ${flag} pr view 5`, url)).toBeNull();
+    }
+    expect(createdPull('gh search code pr create', url)).toBeNull();
+  });
+
   test('keeps the host in lower case, so one PR is one watch', () => {
     expect(createdPull('gh pr create', 'https://GitHub.com/o/r/pull/5')?.host).toBe('github.com');
   });
@@ -213,6 +224,13 @@ describe('mergingPull', () => {
       ['gh pr merge -dR o/r 5', '5', 'o/r'],
       ['gh pr merge -sb "body" 5', '5', null],
       ['GH_REPO=o/r gh pr merge 12', '12', 'o/r'],
+      ['gh -R o/r pr merge 5', '5', 'o/r'],
+      ['gh -Ro/r pr merge 5', '5', 'o/r'],
+      ['gh -R=o/r pr merge 5', '5', 'o/r'],
+      ['gh --repo=o/r pr merge 5', '5', 'o/r'],
+      ['gh --repo my-Repo/r pr merge 5', '5', 'my-Repo/r'],
+      ['GH_REPO=a/b gh --repo "o/r" pr merge 5 -s', '5', 'o/r'],
+      ['gh -R a/b pr merge 5 -R o/r', '5', 'o/r'],
     ];
     for (const [command, pull, repo] of cases) {
       expect(mergingPull(command)).toEqual({ pull, repo });
@@ -537,6 +555,11 @@ describe('verdictOf', () => {
       isGated: true,
     });
     expect(textOf(watched(draft))).toContain('✗ CodeQL stale');
+  });
+
+  test('a draft with no workflows names a failed required check, else says only draft', () => {
+    expect(textOf(watched(draftOn([], { failedApps: [VERCEL] })))).toContain('✗ Vercel failed');
+    expect(textOf(watched(draftOn([])))).toBe('#128 ○ draft');
   });
 
   test('a failed required App check blocks by name, over conflicts and a clean merge state', () => {
