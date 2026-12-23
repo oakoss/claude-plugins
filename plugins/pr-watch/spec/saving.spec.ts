@@ -305,7 +305,7 @@ describe('givenUpOf', () => {
   test('names the line, its last failure, and how to watch it again', () => {
     const next = { ...target, error: 'gh failed: boom' };
     expect(givenUpOf(next)).toBe(
-      `pr-watch: ${GIVE_UP_AFTER} reads of o/r#128 in a row failed, so pr-watch stopped watching it. The last: gh failed: boom\nWatch it again with pr-watch's watch tool once gh can read it. https://github.com/o/r/pull/128`,
+      `${GIVE_UP_AFTER} reads of o/r#128 in a row failed, so pr-watch stopped watching it. The last: gh failed: boom\nWatch it again with pr-watch's watch tool once gh can read it. https://github.com/o/r/pull/128`,
     );
     const push = { ...next, push: { branch: 'b', pushedAt: 0 } };
     expect(givenUpOf(push)).toContain('the push to b on o/r');

@@ -1713,7 +1713,88 @@ describe('telling Claude', () => {
     await clock.advance(1000);
     expect(seen.wakes).toEqual([]);
     expect(
-      seen.toasts.some((t) => t.startsWith('pr-watch could not tell Claude about #128: ')),
+      seen.toasts.some((t) =>
+        t.startsWith('pr-watch could not tell Claude about #128, so your next message will: '),
+      ),
     ).toBe(true);
+    await $.prompt.submit(person());
+    expect(seen.contexts[0]?.[0]).toContain('GitHub reports o/r#128 ready to merge.');
+  });
+
+  test('news the session refuses goes with the next prompt, once', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson({}, [RUNNING_CI]), wakeRejects: true };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await clock.advance(1000);
+    gh.pr = prJson({}, [FAILING_CI]);
+    await clock.advance(20_000);
+    gh.pr = prJson({ state: 'CLOSED' });
+    await clock.advance(70_000);
+    expect(seen.wakes).toEqual([]);
+    await $.prompt.submit(person());
+    expect(seen.contexts[0]).toHaveLength(1);
+    expect(seen.contexts[0]?.[0]).toMatch(/^pr-watch, since your last turn: .*failed/);
+    await $.prompt.submit(person());
+    expect(seen.contexts[1]).toBeUndefined();
+  });
+
+  test('news the session drops goes with the next prompt', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = { pr: prJson({}, [RUNNING_CI]), wakeDrops: true };
+    const seen = world(on, gh);
+    await start($);
+    await create($);
+    await clock.advance(1000);
+    gh.pr = prJson({}, [FAILING_CI]);
+    await clock.advance(20_000);
+    expect(seen.toasts).toContain(
+      'pr-watch could not tell Claude about #128, so your next message will: a Stop stands',
+    );
+    await $.prompt.submit(person());
+    expect(seen.contexts[0]?.[0]).toContain('failed');
+  });
+
+  for (const [merge, said] of [
+    ['BEHIND', 'is behind'],
+    ['DIRTY', 'has merge conflicts'],
+  ])
+    test(`refused ${merge} news is told while it lasts, not once it clears`, async ($, on) => {
+      const clock = mock.clock(on, { now: T0 });
+      const gh: Gh = { pr: prJson({ mergeStateStatus: merge }, [PASSED_CI]), wakeRejects: true };
+      const seen = world(on, gh);
+      await start($);
+      await create($);
+      await clock.advance(1000);
+      await $.prompt.submit(person());
+      expect(seen.contexts[0]?.[0]).toContain(said);
+      gh.pr = prJson({ mergeStateStatus: 'BLOCKED' }, [PASSED_CI]);
+      await clock.advance(400_000);
+      gh.pr = prJson({ mergeStateStatus: merge }, [PASSED_CI]);
+      await clock.advance(400_000);
+      gh.pr = prJson({ mergeStateStatus: 'BLOCKED' }, [PASSED_CI]);
+      await clock.advance(400_000);
+      expect(seen.toasts.filter((t) => t.includes('could not tell Claude'))).toHaveLength(2);
+      await $.prompt.submit(person());
+      expect(seen.contexts[1]?.[0] ?? '').not.toContain(said);
+    });
+
+  test('the last word on a watch the session refuses is kept too', async ($, on) => {
+    const clock = mock.clock(on, { now: T0 });
+    const gh: Gh = {
+      pr: prJson({ mergeStateStatus: 'BLOCKED' }, [RUNNING_CI]),
+      view: JSON.stringify({ url: URL, state: 'OPEN', mergedAt: null }),
+      wakeRejects: true,
+    };
+    const seen = world(on, gh);
+    await start($);
+    await tool($, 'watch', { pull: '128', wake: true });
+    gh.pr = prJson({ state: 'CLOSED' });
+    await clock.advance(70_000);
+    await $.prompt.submit(person());
+    expect(seen.contexts[0]).toEqual([
+      `pr-watch, since your last turn: o/r#128 was closed without merging, so a merge waiting on it will not happen, and pr-watch stopped watching it. ${URL}`,
+    ]);
   });
 });

@@ -221,13 +221,17 @@ async function writeWatches<O>(
 }
 
 // Not awaited: a plugin's prompt runs once the session is idle, so the news
-// waits for any turn in progress rather than holding up the poll. A hook that
-// drops it has its reason shown by the engine.
-function wake($: $, text: string, label: string): void {
+// waits for any turn in progress rather than holding up the poll. The engine
+// drops one too, as while a Stop stands, and only logs why.
+function wake($: $, h: Held): void {
   Promise.resolve()
-    .then(() => $.prompt.submit({ text }))
-    .catch((error: unknown) => {
-      $.ui.toast(`pr-watch could not tell Claude about ${label}: ${errorText(error)}`);
+    .then(async () => {
+      const r = await $.prompt.submit({ text: noticeOf(h.news, h.ready) });
+      if (r.drop !== undefined) throw new Error(r.drop);
+    })
+    .catch(async (error: unknown) => {
+      const then = (await keep($, h)) ? 'so your next message will' : 'and its news is lost';
+      $.ui.toast(`pr-watch could not tell Claude about ${h.label}, ${then}: ${errorText(error)}`);
     })
     // A toast that throws leaves nowhere to say so.
     .catch(() => null);
@@ -257,7 +261,7 @@ async function deliver($: $, h: Held): Promise<void> {
   }
   if (h.news.length === 0 && ready === null) return;
   // A turn that started while the settings were read holds it like any other.
-  if (!(await hold($, { ...h, ready }))) wake($, noticeOf(h.news, ready), h.label);
+  if (!(await hold($, { ...h, ready }))) wake($, { ...h, ready });
 }
 
 // Settings that cannot be read leave the merge asked, as no review-cycle does.
@@ -377,7 +381,12 @@ async function quietContext(
           : { ...q, ready: null },
       ),
     );
-    return { text: contextOf(current), restore };
+    const all = await read($, watches);
+    const fresh = current.map((q) => {
+      const w = all.find((x) => idOf(x) === q.id);
+      return { ...q, news: heldNewsOf(q, w) };
+    });
+    return { text: contextOf(fresh), restore };
   } catch (error) {
     // Said apart, so the caller's toast keeps the error that stopped the prompt.
     await restore().catch((restoreError) =>
@@ -695,7 +704,7 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
     }
     const end = endOf(target, outcome, now);
     let saving: Saving;
-    let isAbandoned = false;
+    let last: string | null = null;
     if (end.kind === 'read') {
       // Only a read that answered is judged; a limited one keeps the last good state.
       const verdict = verdictOf(end.next.pull, await read($, estimates), target.host, now);
@@ -703,8 +712,7 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
       if (verdict.kind === 'closed') {
         saving = { kind: 'closed' };
         const asked = await read($, wakeAsked);
-        // A merge with no runs to follow ends the line too.
-        isAbandoned = end.next.pull.state === 'CLOSED' && asked.includes(id);
+        if (config.isAwake && asked.includes(id)) last = closedOf(end.next);
       } else {
         const seen = { merged: await read($, ownMerges), asked: await read($, wakeAsked) };
         saving = { kind: 'judged', ...judgedOf(target, end.next, verdict, now, seen) };
@@ -730,22 +738,22 @@ async function refresh($: $, target: Watch, now: number, kept?: Kept): Promise<v
       if (toast.isUrgent) void $.ui.notify(toast.text).catch(() => null);
     }
     const isGivenUp = saving.kind === 'given-up';
-    let news = config.isAwake ? (woke?.text ?? null) : null;
     if (isGivenUp && isSaved) {
       $.ui.toast(`pr-watch stopped watching ${labelOf(next)}: ${next.error}`);
       // A tool's caller is told in its answer, whatever /config says.
-      news = kept || config.isAwake ? givenUpOf(next) : null;
+      if (kept || config.isAwake) last = givenUpOf(next);
     }
-    if (isAbandoned && config.isAwake) news = closedOf(next);
+    const found = config.isAwake ? (woke?.text ?? null) : null;
+    const news = last === null ? found : noticeOf([last], null);
     const ask = config.isAwake ? (woke?.ask ?? null) : null;
     if ((news || ask) && isSaved) {
-      if (kept || isGivenUp || !woke) {
-        if (kept && news) kept.news = news;
-        else if (news) wake($, news, labelOf(next));
-      } else {
+      const isRelease = next.pull !== undefined && isReleasePull(next.pull);
+      const at = { id: idOf(next), label: labelOf(next), url: next.url, isRelease };
+      if (kept) {
+        if (news) kept.news = news;
+      } else if (last !== null) wake($, { ...at, news: [last], ready: null });
+      else if (woke) {
         const { news: lines, kinds, passed, clean } = woke;
-        const isRelease = next.pull !== undefined && isReleasePull(next.pull);
-        const at = { id: idOf(next), label: labelOf(next), url: next.url, isRelease };
         // Claude asks about a merge it would need asking for, of a pull request
         // it opened. The ask travels as the ready line it stands in for, so a
         // turn's end checks it is still ready and it replaces one held earlier.
@@ -1157,7 +1165,7 @@ async function onWatchTool($: $, e: unknown): Promise<{ result: string }> {
       if (kept.isClosed) {
         // No tick may have seen the line, whose sweep would otherwise end the wake.
         await forgetWake($, id);
-        return { result: `${name} is closed, so pr-watch is not watching it.` };
+        return { result: kept.news ?? `${name} is closed, so pr-watch is not watching it.` };
       }
       return {
         result:

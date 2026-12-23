@@ -38,11 +38,13 @@ pr-watch also tells Claude, so you do not have to prompt it. For news Claude can
 
 - a run fails, in any workflow, as soon as its first job does, naming the jobs failed by then with links to the first job's log and to the run, or once it fails with no job failed, as a startup failure does, naming how it ended with a link to the run, in place of a merge's or push's checks passed;
 - a required check from a GitHub App, or a required commit status, fails, once per head commit while it lasts, with a link to it;
-- a pull request it asked `watch` to wake it for in this session is closed without merging, so a merge it was waiting to make does not go quiet;
+- a pull request it asked `watch` to wake it for in this session is closed without merging, so a merge it was waiting to make does not go quiet, or merges and pr-watch finds no GitHub Actions run to follow for the merge within a minute and a half;
 - a GitHub App check the merge does not wait on, such as an AI reviewer's, finishes with anything but a pass (a failure, a cancellation, a timeout) after running a minute or more, once per run on a head commit, saying how it ended with a link to it; a shorter one is a quick scan or a marker, and says nothing unless it failed;
 - a pull request has merge conflicts or a reviewer requests changes, whatever its checks say; a release pull request's conflicts say nothing, since its tool rebuilds it on the next push to the base branch, and its line still shows them once its checks finish;
 - a pull request falls behind its base where the base requires branches to be up to date, since it then never reads ready to merge; once while it lasts, and not for a release pull request. For a pull request Claude opened in the session, pr-watch's section tells Claude to bring it up to date as ship's update does but against its own base, the branch the line names, stopping on a conflict, and push it, except a stack layer, whose line says so: Claude tells you and offers `gh stack sync` instead. A behind line a turn held is dropped once a later read shows the branch up to date, as held conflicts are;
 - someone other than you comments on or reviews it.
+
+When Claude Code or another plugin turns one of these messages away, a toast says so and the news goes with your next message in the session, less any conflict or behind notice that has cleared.
 
 News Claude has nothing to do about waits for your next message instead, which carries it to Claude unseen:
 

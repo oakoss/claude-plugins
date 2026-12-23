@@ -220,15 +220,17 @@ export function savedAfter(
   return { list, isSaved, woke, restack };
 }
 
-// What Claude is told when a pull request it asked to be woken for closes
-// unmerged, so a merge it is waiting to make is not left waiting in silence.
-export const closedOf = (w: Watch): string =>
-  `pr-watch: ${nameOf(w)} was closed without merging, so a merge waiting on it will not happen, and pr-watch stopped watching it. ${w.url}`;
+// What Claude is told when a pull request it asked to be woken for leaves with
+// nothing more to come, so what it waits for does not go quiet.
+export const closedOf = (w: Pulled): string =>
+  w.pull.state === 'MERGED'
+    ? `${nameOf(w)} merged into ${w.pull.base}. pr-watch found no GitHub Actions run to follow for the merge, so it stopped watching; other checks may still run there. ${w.url}`
+    : `${nameOf(w)} was closed without merging, so a merge waiting on it will not happen, and pr-watch stopped watching it. ${w.url}`;
 
 // What Claude is told when a line stops after GIVE_UP_AFTER failed reads.
 export function givenUpOf(next: Watch): string {
   return [
-    `pr-watch: ${GIVE_UP_AFTER} reads of ${nameOf(next)} in a row failed, so pr-watch stopped watching it. The last: ${next.error}`,
+    `${GIVE_UP_AFTER} reads of ${nameOf(next)} in a row failed, so pr-watch stopped watching it. The last: ${next.error}`,
     next.push
       ? `pr-watch follows the branch again on its next push once gh can read it. ${next.url}`
       : `Watch it again with pr-watch's watch tool once gh can read it. ${next.url}`,
