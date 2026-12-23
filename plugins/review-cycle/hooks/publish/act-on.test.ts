@@ -816,8 +816,22 @@ describe('the consent record', () => {
     await say($, 'merge 446');
     await actOn($, MERGE_446);
     await settle();
-    expect(await misread($)).toContain('nothing it granted ran');
+    expect(await misread($)).toContain('No run of merge is recorded');
     expect(await mergeRan($)).toBe(false);
+  });
+  test('a misread of a step that ran unrecorded says to check, not that nothing ran', async ($, on) => {
+    fakeWorld(on, merging());
+    const opts: { refuse?: string } = {};
+    fakeStore(on, opts);
+    await say($, 'merge 446');
+    await actOn($, MERGE_446);
+    await settle();
+    opts.refuse = 'disk full';
+    expect(await mergeRan($)).toBe(true);
+    await settle();
+    const r = await misread($);
+    expect(r).toContain('check whether it took effect');
+    expect(r).toContain('The misread was not recorded');
   });
   test('a misread takes the grant back even when the record cannot be read', async ($, on) => {
     fakeWorld(on, merging());

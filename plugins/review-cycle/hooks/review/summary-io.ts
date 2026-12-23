@@ -60,10 +60,13 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
   // The warning is spent on this pass, whether or not the cycle is kept.
   reviewState.summaryWarned = false;
   let note: string | null;
+  const seen: Seen = { pruneError: null };
   try {
-    note = await within($, recordSummary($, text), 'recording the review cycle');
+    note = await within($, recordSummary($, text, seen), 'recording the review cycle');
   } catch (error) {
-    note = `review-cycle may not have kept this cycle for its rollup (${messageOf(error)}).`;
+    const first =
+      seen.pruneError === null ? '' : `; removing older cycles failed first: ${seen.pruneError}`;
+    note = `review-cycle may not have kept this cycle for its rollup (${messageOf(error)}${first}).`;
   }
   return { result: [text, ...wrote, ...(note === null ? [] : [note])].join('\n\n') };
 }
@@ -91,7 +94,10 @@ async function churnFor($: $): Promise<{ churn: string; growth: string }> {
 // Orders this session's cycles as `roundsAt` orders its rounds.
 let cyclesAt = 0;
 
-async function recordSummary($: $, text: string): Promise<string | null> {
+// What a recording that never answers had met, null once its own error says it.
+type Seen = { pruneError: string | null };
+
+async function recordSummary($: $, text: string, seen: Seen): Promise<string | null> {
   const root = await ensureRoot($);
   if (!root) return 'review-cycle did not keep this cycle for its rollup: not in a git repository.';
   const now = await $.clock.now();
@@ -128,7 +134,11 @@ async function recordSummary($: $, text: string): Promise<string | null> {
     { ...cycle, ...measured },
     at,
     STORE_TAG,
+    (error) => {
+      seen.pruneError = messageOf(error);
+    },
   ).catch((error: unknown) => {
+    seen.pruneError = null;
     for (const [id, leg] of finished) reviewState.legs.set(id, leg);
     for (const [path, n] of codex) reviewState.codexRead.set(path, n);
     throw error;
