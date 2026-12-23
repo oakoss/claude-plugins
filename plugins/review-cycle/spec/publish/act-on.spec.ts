@@ -261,8 +261,172 @@ describe('actOnRefusal grants', () => {
     [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no problem, merge 446', ''],
     [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'no worries, go ahead and merge 446', ''],
     [{ step: 'push-pr', branch: 'fix/x' }, 'ship it', 'ship it, no rush', ''],
+    [{ step: 'merge', pulls: ['446'] }, '446', '446', 'Merge #446 or #447?'],
+    [{ step: 'merge', pulls: ['446'] }, 'merge 446', 'merge 446 once 447 passes CI', ''],
   ])('%o on %j', (input, quote, text, before) => {
     expect(refusal(input, quote, text, before)).toBeNull();
+  });
+});
+
+const judged = (input: object, quote: string, text: string, before: string) =>
+  actOnRefusal(offer(input), quote, said(text, before), ON_FIX, 'o/r');
+
+describe('a merge of the one pull request the last reply named', () => {
+  const M = { step: 'merge', pulls: ['446'] };
+  const OPENED = 'Opened https://github.com/o/r/pull/446.\n\nCI is running.';
+
+  test.each([
+    'Ok, lets merge',
+    "let's merge it",
+    "merge it once it's green",
+    'please merge the PR',
+    'Looks good. Merge when ready',
+    'you can merge it if everything looks good',
+    'ok, just merge it',
+    'Ok, go ahead and merge it',
+    'Ok, watch it and you can merge it if everything looks good.',
+    'merge once green',
+    'lets merge our pull request',
+    'great! merge this',
+    'ok, lets merge that PR',
+    'lets merge it now',
+  ])('%j merges it', (text) => {
+    expect(judged(M, text, text, OPENED)).toBeNull();
+    expect(judged({ ...M, pulls: ['o/r#446'] }, text, text, OPENED)).toBeNull();
+    expect(judged({ ...M, pulls: ['447'] }, text, text, OPENED)).not.toBeNull();
+  });
+
+  test.each([
+    ['merge it', 'let me know when you can merge it'],
+    ['merge it', 'check if you can merge it'],
+    ['lets merge items into one list', 'lets merge items into one list'],
+    ['lets merge it into a single helper', 'lets merge it into a single helper'],
+    ['merge this into one file', 'merge this into one file'],
+    ['lets merge PR titles into one list', 'lets merge PR titles into one list'],
+    // A quote cut short of the number still asked about another pull request.
+    ['lets merge', 'lets merge PR 447'],
+    ['lets merge', 'lets merge the PR 447'],
+    ['please merge', 'please merge that pull request #447'],
+    ['lets merge', 'lets merge 447'],
+    ['please merge that function', 'please merge that function with the other one'],
+    ['the outlets merge it', 'the outlets merge it'],
+    // The request stands elsewhere in the message than the words quoted.
+    ['we merged the wrong one', 'lets merge it. Actually we merged the wrong one'],
+    ['the docs merge', 'the docs merge looked odd. lets merge it'],
+    ['merged', 'I went ahead and merged the renovate PR'],
+    ['merge', 'I think we can add a ci check to lint the commits before merge.'],
+    ['merge', 'check the renovate PRs and see which ones we can merge'],
+    ['merge', 'fix the merge acceptance issue we ran into'],
+    ['merge it', 'we usually review and merge it later'],
+    ['merge the release', 'lets merge the release'],
+  ])('%j from %j does not', (quote, text) => {
+    expect(judged(M, quote, text, OPENED)).toContain('names #446');
+  });
+
+  test.each([
+    ['two pull requests', 'Opened #446. #447 is the version PR.'],
+    ['two, one by its words', 'PR 447 is green and ready to merge. It follows #446.'],
+    ['two, one by its URL', 'Opened https://github.com/o/r/pull/446, after #447.'],
+    ['a list', 'The stack is ready: PRs #446, 447 and 448 are green.'],
+    ['a choice', 'Ready: #446 or 447.'],
+    ['a pair', 'Ready: #446 & 447.'],
+    ['an order', 'Ready: #446, then 447.'],
+    ['another repository', 'Opened other/x#446.'],
+    ['this number in two repositories', 'Opened #446, after other/x#446.'],
+    ['none', 'CI is green.'],
+  ])('a reply naming %s leaves it unnamed', (_, before) => {
+    expect(judged(M, 'lets merge it', 'lets merge it', before)).toContain('names #446');
+  });
+
+  test('it covers one pull request, a merge alone, and no bare yes', () => {
+    expect(judged({ ...M, pulls: ['446', '447'] }, 'lets merge', 'lets merge', OPENED)).toContain(
+      'ask the user which one',
+    );
+    // Words that hold each step's own word, so only the step keeps them out.
+    for (const [step, text] of [
+      ['release', 'lets merge it and release'],
+      ['merge-release', 'lets merge it and release'],
+      ['stack', 'lets merge it'],
+      ['approve', 'approve it, then lets merge it'],
+    ] as const) {
+      const why = judged({ step, pulls: ['446'] }, text, text, OPENED);
+      expect(why, step).toContain('names #446');
+    }
+    expect(judged(M, 'yes', 'yes', OPENED)).toContain('asks for merge');
+    const other = 'lets merge it after 447 lands';
+    expect(judged(M, other, other, OPENED)).toContain('does not name #446');
+  });
+
+  test('a count beside the number is no other pull request', () => {
+    const report = 'Opened #446. 822 tests pass and 9 checks are running.';
+    expect(judged(M, 'lets merge', 'lets merge', report)).toBeNull();
+  });
+});
+
+describe('a merge is not read off words about another pull request', () => {
+  const ASKED = 'Merge #447?';
+  test.each([
+    ['check 446 first', 'no step'],
+    ['446', 'no step'],
+    ['merge 447 and approve 446', 'also names #447'],
+    ['merge 447 once 446 passes CI', 'also names #447'],
+    ['merge https://github.com/o/r/pull/447 then look at 446', 'also names #447'],
+  ])('%j does not merge #446', (text, why) => {
+    expect(refusal({ step: 'merge', pulls: ['446'] }, text, text, ASKED)).toContain(why);
+  });
+  test.each([
+    [{ step: 'merge-release', pulls: ['446'] }, 'merge and release 447, approve 446'],
+    [{ step: 'release', pulls: ['446'] }, 'release 447 and approve 446'],
+  ])('%o is not read off %j', (input, text) => {
+    expect(refusal(input, text, text)).toContain('also names #447');
+  });
+  test('a stack merge may name its own layers', () => {
+    const text = 'merge 445, 446 and 447';
+    expect(refusal({ step: 'stack', pulls: ['447'] }, text, text)).toBeNull();
+  });
+  test('each pull request of a borrowed merge has to be in the question', () => {
+    const both = { step: 'merge', pulls: ['446', '447'] };
+    expect(refusal(both, '446 and 447', '446 and 447', ASKED)).toContain('names #446 but no step');
+  });
+  test.each([
+    [{ step: 'merge', pulls: ['446'] }, 'check 446 first', '#447 is green.\n\nMerge it?'],
+    [{ step: 'release', pulls: ['446'] }, 'check 446 first', '#447 is green.\n\nRelease it?'],
+    [{ step: 'delete', branch: 'fix/x' }, 'check fix/x first', '`fix/y` merged.\n\nDelete it?'],
+    [{ step: 'delete', branch: 'main' }, 'check main first', 'Delete remote branch `staging`?'],
+    [{ step: 'force-push', branch: 'main' }, 'check main first', 'Force-push `staging`?'],
+    [{ step: 'release', pulls: ['446'] }, 'check 446 first', 'CI is green.\n\nRelease it?'],
+    [{ step: 'merge', pulls: ['446'] }, '446 first', '#447: 446 tests pass.\n\nMerge it?'],
+    [
+      { step: 'merge', pulls: ['446'] },
+      '446 first',
+      '[#446](https://github.com/other/x/pull/446) is green.\n\nMerge it?',
+    ],
+    [{ step: 'merge', pulls: ['446'] }, '446', 'Which one should I merge first?'],
+  ])('%o takes no step for %j from %j', (input, text, before) => {
+    expect(judged(input, text, text, before)).toContain('no step');
+  });
+  test('an incidental number in a question is not what a bare yes agrees to', () => {
+    const input = { step: 'merge', pulls: ['o/r#10'] };
+    expect(judged(input, 'yes', 'yes', 'Merge #447 in 10 minutes?')).toContain('names o/r#10');
+  });
+  test('a number answers the question that names it, however the call spells it', () => {
+    for (const pull of ['446', 'o/r#446']) {
+      const input = { step: 'merge', pulls: [pull] };
+      expect(judged(input, '446 first', '446 first', 'Merge #446 or #447?'), pull).toBeNull();
+    }
+  });
+  test('a version, path or ordinal is no other pull request, and a branch step borrows the same way', () => {
+    for (const text of [
+      'merge 446 for v0.52.0',
+      'merge 446 for 0.52.0',
+      'merge 446 from fix/12',
+      'merge 446 for the 2nd release',
+    ]) {
+      expect(refusal({ step: 'merge', pulls: ['446'] }, text, text), text).toBeNull();
+    }
+    expect(
+      refusal({ step: 'push', branch: 'fix/y' }, 'fix/y first', 'fix/y first', 'Push `fix/x`?'),
+    ).toContain('no step');
   });
 });
 

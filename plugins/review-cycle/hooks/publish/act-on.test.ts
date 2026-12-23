@@ -220,6 +220,26 @@ describe('act_on', () => {
     expect(await actOn($, { ...MERGE_446, quote: 'merge 447' })).toContain('nothing granted');
     expect(await mergeRan($)).toBe(false);
   });
+  test('words about another pull request do not merge this one', async ($, on) => {
+    fakeWorld(on, merging());
+    for (const text of ['check 446 first', 'merge 447 and approve 446']) {
+      await endTurn($, 'answer', 'CI is green.\n\nMerge #447?');
+      await say($, text);
+      expect(await actOn($, { ...MERGE_446, quote: text })).toContain('nothing granted');
+      expect(await mergeRan($)).toBe(false);
+    }
+  });
+  test('"merge it" merges the one pull request the last reply named', async ($, on) => {
+    fakeWorld(on, merging());
+    await endTurn($, 'answer', 'Opened https://github.com/o/r/pull/446.\n\nCI is running.');
+    const text = "lets merge it once it's green";
+    await say($, text);
+    expect(await actOn($, { ...MERGE_446, pulls: ['447'], quote: text })).toContain(
+      'nothing granted',
+    );
+    expect(await actOn($, { ...MERGE_446, quote: text })).toContain('merge #446 granted');
+    expect(await mergeRan($)).toBe(true);
+  });
   test('a newer message while it checks grants nothing', async ($, on) => {
     let newer: Promise<unknown> = Promise.resolve();
     let sent = false;

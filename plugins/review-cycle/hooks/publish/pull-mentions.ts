@@ -7,6 +7,19 @@ export const HERE = 'here';
 
 const escaped = (n: string) => n.replaceAll(/\D/g, '');
 
+// Whether a text names one pull request and no other, this one. An issue
+// written `#12` counts as another, since nothing here tells them apart.
+export function namesOnly(text: string, number: string, repo: string, here: string | null) {
+  // A list counts whole: "PRs #446, 447 and 448".
+  const lists = text.matchAll(
+    /(?:#|\/pull\/|(?<!\w)(?:PRs?|pull requests?)\s+)(\d+(?:(?:,\s*(?:(?:and|or|then)\s+)?|\s+(?:and|or|then|&)\s+|-)#?\d+)*)(?!\w|\.\d)/gi,
+  );
+  const numbers = new Set([...lists].flatMap((m) => m[1]?.match(/\d+/g) ?? []));
+  if (numbers.size !== 1 || !numbers.has(number)) return false;
+  const found = mentionsOf(text, number, here);
+  return found.size === 1 && found.has(repo);
+}
+
 export function mentionsOf(text: string, number: string, here: string | null): Set<string> {
   const n = escaped(number);
   const home = here?.toLowerCase() ?? null;
