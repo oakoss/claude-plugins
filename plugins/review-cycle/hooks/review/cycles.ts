@@ -105,6 +105,24 @@ const ALIASES: readonly (readonly [RegExp, Leg])[] = [
   [/^cleanup$/, 'cleanup'],
 ];
 
+const partsOf = (tail: string): string[] =>
+  tail
+    .split(/,|\+|\band\b/)
+    .map((p) =>
+      p
+        .trim()
+        .toLowerCase()
+        .replace(/^review-cycle:/, ''),
+    )
+    .filter((p) => p !== '');
+
+const legOf = (part: string): Leg => ALIASES.find(([re]) => re.test(part))?.[1] ?? 'other';
+
+// The reviewers a source names, each by the one name every record uses.
+export const reviewersOf = (source: string): Leg[] => [
+  ...new Set(partsOf(source).map((p) => legOf(p))),
+];
+
 // A leg's own severity word beside its name, as summaries written before the
 // side was asked for sometimes put it, read against Phase 6's bar.
 const ABOVE = /^(?:above|critical|important|high)$/;
@@ -112,41 +130,37 @@ const BELOW = /^(?:below|medium|low|minor|nit|suggestion)$/;
 
 // A bullet's trailing `(source, above | below, iteration N)`. A bullet that
 // names neither a leg nor a side, such as `- none`, is no finding.
-function findingOf(line: string): Finding | null {
+export function findingOf(line: string): Finding | null {
   if (!/^\s*-\s/.test(line)) return null;
   const tail = /\(([^()]*)\)\s*$/.exec(line)?.[1] ?? '';
   const legs = new Set<Leg>();
   let side: Side = 'unknown';
   let iteration: number | null = null;
-  for (const part of tail.split(/,|\+|\band\b/)) {
-    const p = part
-      .trim()
-      .toLowerCase()
-      .replace(/^review-cycle:/, '');
+  for (const p of partsOf(tail)) {
     const n = /^iteration (\d+)$/.exec(p)?.[1];
-    if (p === '') continue;
     if (n !== undefined) iteration = Number(n) >= 1 ? Number(n) : null;
     else if (ABOVE.test(p)) side = 'above';
     else if (BELOW.test(p)) side = 'below';
-    else legs.add(ALIASES.find(([re]) => re.test(p))?.[1] ?? 'other');
+    else legs.add(legOf(p));
   }
   if (side === 'unknown' && [...legs].every((l) => l === 'other')) return null;
   return { legs: [...legs], side, iteration };
 }
 
-// The bullets under `heading`, up to a blank line or the next field. A
-// deferred bullet's `reason:` line is no bullet.
-function bulletsUnder(text: string, heading: string): Finding[] {
+// The lines under `heading`, up to a blank line or the next field.
+export function linesUnder(text: string, heading: string): string[] {
   const at = text.search(new RegExp(`^${heading}:`, 'm'));
   if (at === -1) return [];
-  const out: Finding[] = [];
-  for (const line of text.slice(at).split('\n').slice(1)) {
-    if (line.trim() === '' || (/^\S/.test(line) && !line.startsWith('- '))) break;
-    const f = findingOf(line);
-    if (f) out.push(f);
-  }
-  return out;
+  const lines = text.slice(at).split('\n').slice(1);
+  const end = lines.findIndex((l) => l.trim() === '' || (/^\S/.test(l) && !l.startsWith('- ')));
+  return end === -1 ? lines : lines.slice(0, end);
 }
+
+// A deferred bullet's `reason:` line is no bullet.
+const bulletsUnder = (text: string, heading: string): Finding[] =>
+  linesUnder(text, heading)
+    .map((l) => findingOf(l))
+    .filter((f) => f !== null);
 
 function exitOf(iterations: string): Exit {
   if (/ceiling of \d+ reached/.test(iterations)) return 'ceiling';
@@ -156,7 +170,7 @@ function exitOf(iterations: string): Exit {
   return 'unknown';
 }
 
-const fieldOf = (text: string, name: string) =>
+export const fieldOf = (text: string, name: string) =>
   new RegExp(`^${name}: *([^\\n]*)`, 'm').exec(text)?.[1];
 
 // A block with no `Iterations:` line is no review cycle's summary.

@@ -4,19 +4,29 @@ import { ASK, asked, fakeWorld, say } from './fixtures';
 import { ALL_LEGS } from './review/reviewers';
 
 describe('the off switch', () => {
-  test('only the user can change it', async ($, on) => {
-    fakeWorld(on);
-    const change = {
-      key: 'review-cycle.enabled',
-      value: false,
-      previous: true,
-      provider: { plugin: 'review-cycle', tier: 'user' as const },
-    };
-    const byPlugin = await $.config.set({ ...change, origin: { kind: 'plugin', name: 'other' } });
-    expect(byPlugin).toEqual({ deny: expect.stringContaining('only by the user') });
-    const byUser = await $.config.set({ ...change, origin: { kind: 'composer' } });
-    expect(byUser).toEqual({ value: false });
-  });
+  // Only a module that names each key as a literal can guard it, so each is tried.
+  for (const key of [
+    'enabled',
+    'publish',
+    'stopBefore',
+    'prUpdates',
+    'nudge',
+    'unaskedNotice',
+    'sendToTm',
+  ])
+    test(`only the user can change ${key}`, async ($, on) => {
+      fakeWorld(on);
+      const change = {
+        key: `review-cycle.${key}`,
+        value: false,
+        previous: true,
+        provider: { plugin: 'review-cycle', tier: 'user' as const },
+      };
+      const byPlugin = await $.config.set({ ...change, origin: { kind: 'plugin', name: 'other' } });
+      expect(byPlugin).toEqual({ deny: expect.stringContaining('only by the user') });
+      const byUser = await $.config.set({ ...change, origin: { kind: 'composer' } });
+      expect(byUser).toEqual({ value: false });
+    });
 });
 
 // git's answers for a diff of a.ts with `added` and `deleted` lines.

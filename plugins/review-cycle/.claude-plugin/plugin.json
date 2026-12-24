@@ -52,6 +52,12 @@
       "title": "Unasked-step notice",
       "description": "At the end of a turn, show one line naming the pushes, pull requests, comments and merges that ran without your asking because Stop before allows them. The agent is not told either way; the status tool's rollup lists every such step. Only you can change this, here in /config.",
       "default": false
+    },
+    "sendToTm": {
+      "type": "boolean",
+      "title": "Send findings to tm",
+      "description": "When a review finishes, send its findings to tm, the issue tracker, in a repository that has a .config/tm.toml: what was fixed, left alone or rebutted, with each one's path, line and reason, in the words the review used. tm's log is permanent. A review stands whether or not tm takes them. Only you can change this, here in /config.",
+      "default": false
     }
   }
 }

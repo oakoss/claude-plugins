@@ -26,6 +26,14 @@ const leg = (part: Partial<Leg> = {}): Leg => ({
   counted: false,
   ...part,
 });
+const RECORDED = {
+  path: 'a.ts',
+  line: null,
+  kind: 'rebutted',
+  finding: 'leaks',
+  reason: 'measured',
+  source: 'codex',
+} as const;
 const STEP = { ...NO_SPEND, steps: 1, output: 10 };
 const running = (id: string, l: Leg) => {
   reviewState.legs.set(id, l);
@@ -36,6 +44,7 @@ beforeEach(() => {
   reviewState.legs.clear();
   reviewState.codexRead.clear();
   reviewState.took = NOTHING_TOOK;
+  reviewState.recorded = [];
 });
 
 test('a leg at work again keeps what it took before in this cycle, not the next', () => {
@@ -112,8 +121,21 @@ test.each([
   reviewState.codexRead.set('log', 7);
   claimChurn('one');
   expect(reviewState.took.runs).toHaveLength(1);
+  reviewState.recorded = [RECORDED];
   leave();
-  expect(takeCost()).not.toHaveProperty('measured');
+  const taken = takeCost();
+  expect(taken).not.toHaveProperty('measured');
+  expect(taken.recorded).toEqual([]);
+});
+
+test('what the cycle recorded in the ledger is taken once, and goes back in order', () => {
+  reviewState.recorded = [RECORDED];
+  const { recorded, putBack } = takeCost();
+  expect([recorded, reviewState.recorded]).toEqual([[RECORDED], []]);
+  const later = { ...RECORDED, finding: 'later' };
+  reviewState.recorded = [later];
+  putBack();
+  expect(reviewState.recorded).toEqual([RECORDED, later]);
 });
 
 test.each([

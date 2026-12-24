@@ -14,7 +14,7 @@ export type World = {
   calls: {
     argv: string[];
     env?: Record<string, string>;
-    init?: { env?: Record<string, string>; stdin?: string; timeoutMs?: number };
+    init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number };
   }[];
   aliases: string;
   fail: (argv: string) => boolean;
@@ -72,6 +72,8 @@ export type World = {
   files?: Record<string, string>;
   // Makes every fs.exists call reject.
   fsFails?: boolean;
+  // An fs.exists that never answers calls this first.
+  fsHangs?: () => void;
   // Every prompt that reached the session, the plugin's own included.
   prompts?: string[];
   // Every context block a hook attached to a prompt.
@@ -356,6 +358,10 @@ export function fakeWorld(on: any, setup: Partial<World> = {}): World {
   });
   on('fs.exists', ($: unknown, e: { path?: string } | string) => {
     if (w.fsFails) return { deny: 'EACCES' };
+    if (w.fsHangs) {
+      w.fsHangs();
+      return pending();
+    }
     const path = typeof e === 'string' ? e : (e.path ?? '');
     return { value: w.files?.[path] !== undefined };
   });

@@ -154,7 +154,7 @@ describe('reviews that do not count, and say so', () => {
     const heads = w.calls
       .slice(from)
       .filter((c) => c.argv.join(' ') === 'git rev-parse --verify -q HEAD')
-      .map((c) => (c.init as { cwd?: string } | undefined)?.cwd);
+      .map((c) => c.init?.cwd);
     expect(heads).toEqual(['/repo', '/repo']);
   });
   test('shell aliases that could not be read are reported once', async ($, on) => {

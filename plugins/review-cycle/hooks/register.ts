@@ -89,7 +89,8 @@ type ConfigHook = MatchedHook<
       | 'review-cycle.stopBefore'
       | 'review-cycle.prUpdates'
       | 'review-cycle.nudge'
-      | 'review-cycle.unaskedNotice';
+      | 'review-cycle.unaskedNotice'
+      | 'review-cycle.sendToTm';
   }
 >;
 
@@ -302,12 +303,14 @@ export const register: Register = (on, options) => {
   publishState.prUpdates = prUpdatesOf(options.prUpdates);
   reviewState.nudge = options.nudge !== false;
   publishState.unaskedNotice = options.unaskedNotice === true;
+  reviewState.sendsToTm = options.sendToTm === true;
   on('config.set', { key: 'review-cycle.enabled' }, onConfigSet);
   on('config.set', { key: 'review-cycle.publish' }, onConfigSet);
   on('config.set', { key: 'review-cycle.stopBefore' }, onConfigSet);
   on('config.set', { key: 'review-cycle.prUpdates' }, onConfigSet);
   on('config.set', { key: 'review-cycle.nudge' }, onConfigSet);
   on('config.set', { key: 'review-cycle.unaskedNotice' }, onConfigSet);
+  on('config.set', { key: 'review-cycle.sendToTm' }, onConfigSet);
   on('session.start', onSessionStart);
   // `/clear` and a resume end the session without a fresh session.start.
   on('session.end', async ($, e, next) => {
