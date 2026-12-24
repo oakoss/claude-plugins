@@ -176,9 +176,12 @@ With both set, an edit to a hooks module takes effect in the session that made i
 ```bash
 pnpm test          # vitest: modules' pure logic and prose anchors
 pnpm test:hooks    # claude plugin test: the modules' hooks
+bash .claude/skills/verify-gate/cases.sh   # review-cycle's gate in real `claude -p` sessions, on the plan's limits
 pnpm typecheck && pnpm lint && pnpm format:check
 pnpm test:mutation <module>   # Stryker on one pure module, with the specs that import it
 ```
+
+Run the `verify-gate` cases after changing review-cycle's gate, act_on or status tool, and after a Claude Code update. CI does not run them, having no Claude login, and they match the gate's wording: when you reword a refusal or a grant, update `cases.sh` with it, since no other check says it fell behind.
 
 `pnpm test:mutation` answers which guards in a module survive being broken, the question a test review otherwise answers by mutating code by hand: on `consent.ts` it took 11 to 35 s (measured 2026-12-10). It runs only the specs that import the module directly, so a module tested only through another refuses, and a survivor may be one an indirect spec would catch. A surviving mutant is a question, not a finding, since some cannot be caught by any test (`>=` for `>` where equal values give the same result). It is on demand, not in CI.
 
