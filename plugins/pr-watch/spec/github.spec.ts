@@ -16,6 +16,10 @@ import {
   trunkArgs,
 } from '../hooks/github';
 
+// Pullfrog's badge as it opened #606's review.
+const BADGE = (alt: string) =>
+  `<picture><source type="image/svg+xml" srcset="https://pullfrog.com/badges/clean.svg"><img align="absmiddle" height="16.5" alt="${alt}" src="https://pullfrog.com/badges/clean.png"></picture>`;
+
 describe('openingOf', () => {
   test.each([
     ['> ✅ No new issues found.\n\n**Reviewed changes**', '✅ No new issues found.'],
@@ -23,6 +27,9 @@ describe('openingOf', () => {
     ['\n\n  LGTM  \n', 'LGTM'],
     ['', ''],
     ['<!-- only a marker -->', ''],
+    [`> ${BADGE('✅')} No new issues found.\n\n**Reviewed changes**`, '✅ No new issues found.'],
+    [`> ${BADGE('ℹ️')} One finding below.`, 'ℹ️ One finding below.'],
+    ['> <picture><img src="x.png"></picture> One finding below.', 'One finding below.'],
   ])('%j opens with %j', (body, expected) => {
     expect(openingOf(body)).toBe(expected);
   });
@@ -157,7 +164,7 @@ const botReview = (
   body: string = FINDING,
 ) => ({
   author: { login: 'pullfrog', __typename: 'Bot' },
-  submittedAt: `2026-10-03T21:1${i}:00Z`,
+  submittedAt: `2026-10-03T21:${10 + i}:00Z`,
   state,
   url: `r/${i}`,
   body,
@@ -489,6 +496,27 @@ describe('parsePull', () => {
       ['pullfrog', 'Bot', 'COMMENTED', null],
       ['pullfrog', 'Bot', 'CHANGES_REQUESTED', clean],
       ['alice', 'User', 'COMMENTED', clean],
+      [
+        'pullfrog',
+        'Bot',
+        'APPROVED',
+        `> ${BADGE('✅')} No new issues found.\n\n${BADGE('Pullfrog')}`,
+      ],
+      ['pullfrog', 'Bot', 'APPROVED', '> ✅ No new issues found. Both earlier findings are fixed.'],
+      ['pullfrog', 'Bot', 'APPROVED', '> ✅ No new issues found, 3 earlier threads open'],
+      ['pullfrog', 'Bot', 'APPROVED', `> ${BADGE('✅')}\nNo new issues found.`],
+      [
+        'pullfrog',
+        'Bot',
+        'APPROVED',
+        '> <picture><img data-alt="✅" alt="⚠️"></picture> No new issues found.',
+      ],
+      [
+        'pullfrog',
+        'Bot',
+        'APPROVED',
+        `> ${BADGE('⚠️')} No new issues found, 3 earlier threads open`,
+      ],
     ];
     const body = JSON.parse(
       prOutput([], {
@@ -496,7 +524,7 @@ describe('parsePull', () => {
         reviews: {
           nodes: reviews.map(([login, __typename, state, text], i) => ({
             author: { login, __typename },
-            submittedAt: `2026-10-03T21:1${i}:00Z`,
+            submittedAt: `2026-10-03T21:${10 + i}:00Z`,
             state,
             url: `r/${i}`,
             ...(text !== null && { body: text }),
@@ -510,6 +538,12 @@ describe('parsePull', () => {
       false,
       false,
       false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
       false,
       false,
       false,
@@ -548,7 +582,7 @@ describe('parsePull', () => {
         reviews: {
           nodes: states.map((state, i) => ({
             author: { login: 'alice' },
-            submittedAt: `2026-10-03T21:1${i}:00Z`,
+            submittedAt: `2026-10-03T21:${10 + i}:00Z`,
             state,
             url: `r/${i}`,
           })),
