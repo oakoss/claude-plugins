@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 0.13.1 (2026-12-24)
+
+### Fixed
+
+- A draft with no GitHub Actions runs names a required check that failed, such as `✗ EasyCLA failed`. Its line used to say only `draft`.
+- A pushed branch that GitHub could not be reached to read is named when PR Watch stops watching it. It used to leave without a word, or under a message saying PR Watch keeps trying, while a pull request on the same host stayed watched. One that waited out an outage or a rate limit is also no longer dropped by a single failed read afterwards.
+- The `watch` tool tells Claude what its first read found even when it cannot finish its answer. A failed check found there was never mentioned again.
+- PR Watch follows `gh` commands that name the repository first, such as `gh -R owner/repo pr create`.
+
+- Without pr-kit installed, "merge 12 once CI is green" waits for the pull request's GitHub Actions runs to finish, not only the checks listed so far. A job that waits on another is not listed until it starts, so a repository with no required checks could be merged between the two.
+
+- When a message from PR Watch does not get through, its news now goes to Claude with your next message in the session. It used to be lost, with at most a toast that did not say what it was.
+- PR Watch tells Claude when a pull request it asked to be woken for merges and there is no GitHub Actions run to follow for the merge. The line used to go without a word, so Claude waited for checks that never came.
+
 ## 0.13.0 (2026-12-23)
 
 ### Added
