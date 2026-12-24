@@ -124,7 +124,7 @@ export const TOOLS = [
         wake: {
           type: 'boolean',
           description:
-            "Wake you as soon as it turns ready to merge or its merge's checks pass, for an ask like 'merge it once it's green' or 'tell me when main passes'. Once set, it lasts while it is watched in this session.",
+            "Wake you as soon as it turns ready to merge or its merge's checks pass, for an ask like 'merge it once it's approved' or 'tell me when main passes'. Once set, it lasts while it is watched in this session.",
         },
       },
     },
