@@ -77,7 +77,13 @@ export async function onAgentSpawn(
   if (isLeg && 'agentId' in r && r.agentId) {
     if (spawnTree === null) drop(r.agentId, `${e.subagentType}: ${why}`);
     const counts = !reviewState.turn.prWindow;
-    const spawnedAt = await $.clock.now();
+    const [spawnedAt, session] = await Promise.all([
+      $.clock.now(),
+      $.session.id().catch(() => null),
+    ]);
+    // A /clear fires no session.start, so a round checks whose cycle it joins,
+    // before the leg is one of the cycle's.
+    if (counts) claimChurn(session);
     // legSpend sums a leg over every round it was sent.
     const earlier = reviewState.legs.get(r.agentId);
     if (earlier && inFlight(earlier)) loseRun(earlier);
@@ -100,8 +106,6 @@ export async function onAgentSpawn(
     reviewState.legs.set(r.agentId, leg);
     const id = r.agentId;
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
-    // A /clear fires no session.start, so a round checks whose cycle it joins.
-    if (counts) claimChurn(await $.session.id().catch(() => null));
     if (counts && spawnTree !== null && spawnTree !== reviewState.round?.tree) {
       const { round, note } = nextRound(reviewState.round, spawnTree);
       addRoundTree(spawnTree);

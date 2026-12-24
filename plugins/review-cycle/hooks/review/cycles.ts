@@ -470,9 +470,8 @@ export type Rollup = {
   later: number;
   selfCaused: number;
   byLeg: Partial<Record<Leg, LegTotals>>;
-  // Over the cycles whose Cost line was read; `partial` counts those that say
-  // some usage is missing, so their token totals run low. `legs` counts leg
-  // runs, a leg once for each iteration it ran in.
+  // Over the cycles that have a cost, measured or, on older ones, stated;
+  // `partial` counts those known to be too low. `legs` counts runs that ended.
   cost: { cycles: number; partial: number } & Spent<number>;
   // The newest cycles, oldest first: the commit each reviewed, what it cost
   // and what it found.

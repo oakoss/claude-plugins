@@ -113,7 +113,7 @@ function isLeg(entry: unknown): boolean {
       typeof leg.spawnBranch === 'string') &&
     (leg.spawnTop === undefined || typeof leg.spawnTop === 'string') &&
     Number.isFinite(leg.spawnedAt) &&
-    Number.isFinite(leg.runFrom) &&
+    (leg.runFrom === null || Number.isFinite(leg.runFrom)) &&
     (leg.spend === undefined || isSpend(leg.spend)) &&
     flags(leg, ['counts', 'done', 'capped', 'counted', 'isLost'])
   );

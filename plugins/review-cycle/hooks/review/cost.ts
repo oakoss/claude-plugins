@@ -12,7 +12,9 @@ export function takeCost(): { measured?: Measured; putBack: () => void } {
   const { took } = reviewState;
   const codex = [...reviewState.codexRead];
   const finished = [...reviewState.legs].filter(([, l]) => l.counts && l.done);
-  const running = [...reviewState.legs.values()].filter((l) => inFlight(l)).length;
+  const running = [...reviewState.legs.values()].filter(
+    (l) => inFlight(l) && l.runFrom !== null,
+  ).length;
   reviewState.took = NOTHING_TOOK;
   reviewState.codexRead.clear();
   for (const [id] of finished) reviewState.legs.delete(id);

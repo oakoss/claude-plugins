@@ -869,6 +869,26 @@ describe("a leg's spend", () => {
     ]);
   });
 
+  test("a leg still running at a /clear is reviewed, but not in the next review's cost", async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    const min = 60_000;
+    let session = 'one';
+    on('session.id', () => ({ value: session }));
+    w.now = 0;
+    const old = await legUnderWay($);
+    session = 'two';
+    w.now = 20 * min;
+    const id = await legUnderWay($);
+    w.now = 22 * min;
+    await finishLeg($, id, false);
+    await finishLeg($, old, false);
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain('Cost: 2 min with a reviewer running, 1 run, 0 output tokens');
+  });
+
   test('a leg sent back for another round keeps what it spent, and the summary its running time', async ($, on) => {
     fakeStore(on);
     const w = fakeWorld(on);

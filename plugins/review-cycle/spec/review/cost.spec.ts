@@ -4,6 +4,7 @@ import { takeCost } from '../../hooks/review/cost';
 import { NO_SPEND, NOTHING_TOOK } from '../../hooks/review/spend';
 import {
   addStep,
+  claimChurn,
   endRun,
   leaveWorktree,
   loseRun,
@@ -101,8 +102,32 @@ test('a finished leg goes with the total, and back unless it was sent out again'
   expect(reviewState.took.untimed).toBe(1);
 });
 
-test('a leg the session leaves behind ended unseen', () => {
-  const l = running('a', leg());
-  leaveWorktree(null);
-  expect([l.counts, reviewState.took.untimed]).toEqual([false, 1]);
+test.each([
+  ['a new session', () => claimChurn('two')],
+  ['another worktree', () => leaveWorktree(null)],
+])('a cycle abandoned for %s takes its cost with it', (_, leave) => {
+  reviewState.churnSession = null;
+  claimChurn('one');
+  endRun(leg(), MIN);
+  reviewState.codexRead.set('log', 7);
+  claimChurn('one');
+  expect(reviewState.took.runs).toHaveLength(1);
+  leave();
+  expect(takeCost()).not.toHaveProperty('measured');
+});
+
+test.each([
+  ['a new session', () => claimChurn('two')],
+  ['another worktree', () => leaveWorktree(null)],
+])('a leg of a cycle abandoned for %s adds nothing to the next one', (_, leave) => {
+  reviewState.churnSession = 'one';
+  const [atWork, lost] = [running('a', leg()), running('b', leg({ done: true }))];
+  loseRun(lost);
+  leave();
+  addStep(atWork, STEP);
+  expect(takeCost()).not.toHaveProperty('measured');
+  loseRun(atWork);
+  endRun(atWork, 20 * MIN);
+  endRun(lost, 20 * MIN);
+  expect(reviewState.took).toEqual(NOTHING_TOOK);
 });

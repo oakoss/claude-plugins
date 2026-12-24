@@ -22,7 +22,7 @@ export type Leg = {
   // Fires once the leg outlives its budget; cancelled when it finishes.
   timer: Timer | null;
   spawnedAt: number;
-  runFrom: number;
+  runFrom: number | null;
   isLost: boolean;
   capped: boolean;
   // A report of it counted, so a later answer without a receipt drops nothing.
@@ -180,6 +180,14 @@ export function endChurn(): void {
   reviewState.summaryWarned = false;
 }
 
+// A cycle left without a summary takes its cost with it, or the next one's
+// would include it, and so do the legs it sent, which can still answer.
+function dropCost(): void {
+  for (const leg of reviewState.legs.values()) leg.runFrom = null;
+  reviewState.took = NOTHING_TOOK;
+  reviewState.codexRead.clear();
+}
+
 // The cycle belongs to `session`: another session's cycle ends, round and
 // trees together; an unrecorded owner is taken over as it stands.
 export function claimChurn(session: string | null): void {
@@ -187,6 +195,7 @@ export function claimChurn(session: string | null): void {
   if (reviewState.churnSession !== null) {
     endCycle();
     endChurn();
+    dropCost();
   }
   reviewState.churnSession = session;
 }
@@ -220,7 +229,7 @@ export function drop(agentId: string, text: string): void {
 // The leg answered at `now`, null when the clock could not be read. One that
 // answers again with no spawn between was at work since its last answer.
 export function endRun(leg: Leg, now: number | null): void {
-  if (!leg.counts) return;
+  if (!leg.counts || leg.runFrom === null) return;
   const end = now === null ? null : Math.max(now, leg.runFrom);
   reviewState.took = addTook(reviewState.took, {
     runs: end === null ? [] : [[leg.runFrom, end]],
@@ -234,13 +243,14 @@ export function endRun(leg: Leg, now: number | null): void {
 
 // The leg ended without answering, so when is unknown.
 export function loseRun(leg: Leg): void {
-  if (!leg.counts || leg.isLost) return;
+  if (!leg.counts || leg.runFrom === null || leg.isLost) return;
   leg.isLost = true;
   reviewState.took = addTook(reviewState.took, { ...NOTHING_TOOK, untimed: 1 });
 }
 
 export function addStep(leg: Leg, spend: KeptSpend): void {
-  if (leg.counts) reviewState.took = addTook(reviewState.took, { ...NOTHING_TOOK, spend });
+  if (!leg.counts || leg.runFrom === null) return;
+  reviewState.took = addTook(reviewState.took, { ...NOTHING_TOOK, spend });
 }
 
 const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
@@ -264,12 +274,12 @@ export function settleEndedLegs(agents: readonly { id: string; status: string }[
 export function leaveWorktree(tree: string | null): void {
   for (const [id, leg] of reviewState.legs) {
     if (!inFlight(leg)) continue;
-    loseRun(leg);
     leg.counts = false;
     drop(id, `${leg.type}: the session moved to another worktree while it ran`);
   }
   endCycle();
   endChurn();
+  dropCost();
   reviewState.owed = null;
   reviewState.turn.tree = tree;
   reviewState.hint.stale = true;

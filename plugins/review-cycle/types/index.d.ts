@@ -20,8 +20,9 @@ export type KeptLeg = {
   capped: boolean;
   counted: boolean;
   spawnedAt: number;
-  // Where the run it is on, or its next answer's, starts.
-  runFrom: number;
+  // Where the run it is on, or its next answer's, starts; null once its cycle
+  // was left without a summary, whose cost the leg adds nothing to.
+  runFrom: number | null;
   // It ended without answering, and its run was counted as untimed.
   isLost: boolean;
   // What the leg's model calls cost, summed as they answer; absent on a leg
