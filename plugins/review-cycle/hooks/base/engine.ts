@@ -1,6 +1,15 @@
 import type { EngineInterface, Timer } from 'claude-code';
 
-import { firstLine, messageOf, namedGit, repoAt, worktreeTree, type Git, type Repo } from './git';
+import {
+  firstLine,
+  messageOf,
+  namedGit,
+  repoAt,
+  worktreeTree,
+  type Git,
+  type Repo,
+  type Run,
+} from './git';
 import { baseState } from './state';
 import type { Store } from './store';
 
@@ -34,24 +43,22 @@ export async function within<T>($: $, call: Promise<T>, what: string): Promise<T
 }
 
 // Without `cwd`, $.process.run runs in the Bash tool's current directory,
-// which is what a command's own relative paths resolve against.
+// which is what a command's own relative paths resolve against. Output cut short
+// is a failure: a listing would read as a whole one, and what it lost go unseen.
 export async function run(
   $: $,
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number } = {},
-): Promise<Awaited<ReturnType<$['process']['run']>>> {
+): Promise<Run> {
   // git's messages are matched in English, so its locale is pinned.
   const env = { LC_ALL: 'C', LANGUAGE: 'C', ...opts.env };
-  return $.process.run(argv, { timeoutMs: 60_000, ...opts, env });
+  const r = await $.process.run(argv, { timeoutMs: 60_000, ...opts, env });
+  if (r.isStdoutTruncated) throw new Error('it printed more than 4 MiB, and would again');
+  return r;
 }
 
-// A listing cut short reads as a whole one, so changed paths would go unseen.
 export function gitOf($: $): Git {
-  return namedGit(async (argv, opts) => {
-    const r = await run($, argv, opts);
-    if (r.isStdoutTruncated) throw new Error('it printed more than 4 MiB, and would again');
-    return r;
-  });
+  return namedGit((argv, opts) => run($, argv, opts));
 }
 
 // Follows `session.root()`, which EnterWorktree, `/cd` and a host's directory

@@ -235,10 +235,9 @@ async function branchesOf($: $, remote: string): Promise<Branches> {
   }
 }
 
-// Keys in `minted` for the grant that opens a message's pull request: apart, so
-// push-pr can still be granted for each of several branches.
-const OPENS_ONE = 'open by pr';
-const PUSHED_ONE = 'open by push-pr';
+// What a message's grant is kept under in `minted`; a pr step has one for each action.
+const mintedKey = (step: string, targets: readonly string[], d?: PrStep) =>
+  [step, targets.join('\t'), ...(d === undefined ? [] : [d])].join('\t');
 
 const NEWER =
   'review-cycle: nothing granted: a newer message from the user arrived while this was checked; read it first, and quote that message if it still asks for the step.';
@@ -279,19 +278,19 @@ export async function onActOn(
   const targets = targetsFor(c.offer);
   if (minted.message !== message) minted = { message, ids: new Map() };
   const grant = grantFor(c.offer);
-  const base = `${c.offer.step}\t${targets.join('\t')}`;
   // A message grants each action of the pr step once.
   const pr = c.offer.step === 'pr';
-  const keyOf = (d: PrStep | undefined) => (d === undefined ? base : `${base}\t${d}`);
+  const keyOf = (d: PrStep | undefined) => mintedKey(c.offer.step, targets, d);
   // The pull request a push-pr opens is the message's one, whichever step asks first.
-  const opened = minted.ids.get(OPENS_ONE);
+  const opened = minted.ids.get(mintedKey('pr', [], 'open'));
+  const pushedPr = [...minted.ids].findLast(([k]) => k.startsWith('push-pr\t'))?.[1];
   if (c.offer.step === 'push-pr' && opened !== undefined) {
     return {
       result: `review-cycle: nothing granted: ${opened} already granted this message's one pull request; for the push alone, use step push.`,
     };
   }
   const owners = (pr ? grant.prDoes : [undefined]).flatMap((d) => {
-    const id = minted.ids.get(keyOf(d)) ?? (d === 'open' ? minted.ids.get(PUSHED_ONE) : undefined);
+    const id = minted.ids.get(keyOf(d)) ?? (d === 'open' ? pushedPr : undefined);
     return id === undefined ? [] : [{ d, id }];
   });
   const spentOn = owners.find(({ d, id }) => {
@@ -339,8 +338,6 @@ export async function onActOn(
     s,
   ].slice(-STANDING_MAX);
   for (const d of pr ? grant.prDoes : [undefined]) minted.ids.set(keyOf(d), id);
-  if (c.offer.step === 'push-pr') minted.ids.set(PUSHED_ONE, id);
-  if (pr && grant.prDoes.includes('open')) minted.ids.set(OPENS_ONE, id);
   latest = s;
   void keepPublish($);
   const unrecorded = await record($, s, { ran: false });
