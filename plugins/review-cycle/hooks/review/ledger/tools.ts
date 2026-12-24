@@ -11,6 +11,7 @@ import {
 } from '../../base/engine';
 import { reviewState } from '../state';
 import {
+  entryId,
   KINDS,
   MAX_CLASS,
   MAX_LEDGER_BYTES,
@@ -185,7 +186,11 @@ async function recordNow($: $, rec: Recording): Promise<Output<RecordHook>> {
     const blobs = (ps: string[]) => blobsAt(gitOf($), root.top, ps);
     const result = await recordInto(storeOf($), blobs, root.common, rec, await $.clock.now());
     // It answers with its counts only once the ledger was written.
-    if (result.startsWith('{')) reviewState.recorded = [...reviewState.recorded, ...rec.add];
+    if (result.startsWith('{')) {
+      const resolved = new Set(rec.resolve);
+      const left = reviewState.recorded.filter((e) => !resolved.has(entryId(e.path, e.finding)));
+      reviewState.recorded = [...left, ...rec.add];
+    }
     return { result };
   } catch (error) {
     return {

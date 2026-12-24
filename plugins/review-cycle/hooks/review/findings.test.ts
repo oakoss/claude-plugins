@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing';
 
 import { fakeStore, fakeWorld } from '../fixtures';
+import { entryId } from './ledger/ledger';
 
 const ON = { options: { sendToTm: true } };
 const TM = { '/repo/.config/tm.toml': 'x' };
@@ -178,6 +179,41 @@ describe('a finished review sent to tm', () => {
         .map((l) => l.text),
     ).toEqual(['one', 'two']);
   });
+
+  test('an entry resolved again in the same cycle is not sent', ON, async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, { files: TM, git: answers() });
+    await record($, 'a.ts', 'one');
+    await record($, 'a.ts', 'two');
+    await $.tool.call({
+      tool: 'mcp__review-cycle__ledger_record',
+      resolve: [entryId('a.ts', 'one')],
+    } as any);
+    await summarize($);
+    expect(
+      sentTo(w)[0]
+        ?.slice(2)
+        .map((l) => l.text),
+    ).toEqual(['two']);
+  });
+
+  test(
+    'a first look at the repository that fails keeps and sends nothing, and the next pass does',
+    ON,
+    async ($, on) => {
+      const store = fakeStore(on);
+      const w = fakeWorld(on, { root: '/repo', files: TM, git: answers() });
+      await record($, 'a.ts', 'one');
+      w.root = '/moved';
+      w.fail = (a) => a.includes('--show-toplevel');
+      expect(await summarize($)).toContain('may not have kept this cycle');
+      expect(sentTo(w)).toEqual([]);
+      w.root = '/repo';
+      w.fail = () => false;
+      expect(await summarize($)).toContain('review-cycle sent 2 findings to tm');
+      expect([...store.keys()].filter((k) => k.startsWith('cycles:'))).toHaveLength(1);
+    },
+  );
 
   test('what another worktree recorded stays out of the review after a move', ON, async ($, on) => {
     fakeStore(on);
