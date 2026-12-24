@@ -116,6 +116,7 @@ describe('the traps the baseline found', () => {
       reviews: {
         nodes: [
           review('> ✅ No new issues found.'),
+          review('> <a href="s"><picture><img alt="✅"></picture></a> No new issues found.'),
           review(
             '> <picture><img alt="✅" src="clean.png"></picture> No new issues found.\n\n<picture><img alt="Pullfrog"></picture>',
           ),
@@ -139,6 +140,8 @@ describe('the traps the baseline found', () => {
     const badge = '<picture><img alt="⚠️" src="warn.png"></picture>';
     const warned = pr({ reviews: { nodes: [review(`> ${badge} No new issues found.`)] } });
     expect(escapesOf(warned).notes.map((n) => n.opening)).toEqual(['⚠️ No new issues found.']);
+    const linked = pr({ reviews: { nodes: [review(`> <a href="s">${badge}</a> Two findings.`)] } });
+    expect(escapesOf(linked).notes.map((n) => n.opening)).toEqual(['⚠️ Two findings.']);
     const open = [
       '> ✅ No new issues found, 3 threads open',
       '> ✅\nNo new issues found.',

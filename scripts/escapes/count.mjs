@@ -19,10 +19,9 @@ const isRelease = (pr) => /version-packages|^renovate\/|^dependabot\//.test(pr.h
 
 // A picture badge as its alt text, as pr-watch's github.ts reads one.
 const unbadged = (body) =>
-  (body ?? '').replaceAll(
-    /<picture>[\s\S]*?<\/picture>/g,
-    (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '',
-  );
+  (body ?? '')
+    .replaceAll(/<a href="[^"\n]*">(?=<picture>)|(?<=<\/picture>)<\/a>/g, '')
+    .replaceAll(/<picture>[\s\S]*?<\/picture>/g, (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '');
 
 // A review's first line of text, its quote marker and comments off.
 export function openingOf(body) {
