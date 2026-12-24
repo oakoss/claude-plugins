@@ -6,5 +6,5 @@
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "progress", "html", "json"],
   "tempDirName": ".stryker-tmp",
-  "ignorePatterns": [".claude/skills"]
+  "ignorePatterns": [".claude/skills", ".agents/skills"]
 }

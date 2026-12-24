@@ -37,7 +37,3 @@ permissions:
     skills: true
   '@tanstack/oracles':
     skills: true
-
-skills:
-  dirs:
-    - .claude/skills
