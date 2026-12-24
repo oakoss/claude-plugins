@@ -27,8 +27,10 @@ beads:
 ```bash
 bd show <epic> --json
 bd list --parent <epic> --status open,in_progress,blocked --limit 0 --json
-bd dep list <ids…> --type blocks --json
+bd show <ids…> --json
 ```
+
+A bead's blockers are the `dependencies` its `bd show` lists with `dependency_type` `blocks`, each with its `status`.
 
 tm, where `tm list` lists every open child with no cutoff, and an Issue's blockers are the `links` its `tm show` lists with `type` `blocks` and `direction` `inward`:
 
@@ -41,6 +43,12 @@ tm show <id> --json
 List each child that has children of its own the same way, so a branch parent's items are in the plan too.
 
 **Scope.** Every open item under the epic whose blockers are closed or are themselves in scope. An item blocked by work outside the epic is left out and named in the report with its blocker, and so is a tm Issue in `triage`, which waits on evidence before it is built. A tm Issue in `in_review` has shipped: it is not built again, and an item it blocks is left out until its pull request merges, since a branch off the default branch would lack its commits.
+
+A closed bead may have shipped the same way, since ship closes it once its pull request is open: an item it blocks is left out while an open pull request closes that bead, and is in scope otherwise, whatever closed it. The listing shows what each open pull request closes:
+
+```bash
+gh pr list --state open --limit 200 --json number,body --jq '.[] | "#\(.number) \([.body | scan("(?mi)^(?:Closes|Fixes) .*$")] | join("; "))"'
+```
 
 **Branches.** A branch is one reviewable unit: what ships and reverts together. A child that is a branch parent (a `task` with children of its own) is one branch with all its children. Any other item is a branch by itself, unless it and another item change the same files and make sense only together; then file a branch parent for them and move them under it:
 
