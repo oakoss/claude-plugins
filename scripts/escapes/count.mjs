@@ -4,9 +4,9 @@
 
 // A cancelled run is a duplicate concurrency stopped, not a failure.
 const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'ERROR', 'STARTUP_FAILURE']);
-// A review that opens so found nothing (Pullfrog's convention, measured on 49
-// of its reviews); any other review with a body has notes.
-const CLEAN = /^>\s*✅\s+No new issues found/;
+// A review that opens so found nothing (Pullfrog's convention: of 160 such
+// reviews, one, #400, had a minor note below); any other review with a body has notes.
+const CLEAN = /^>[^\S\n]*✅[^\S\n]+No new issues found\./;
 const REVIEWER_CHECK = /^pullfrog/i;
 // Pullfrog's severities (https://pullfrog.com/docs/pr-reviews#severity): P0 and P1
 // block its approval; P2 is a bullet in a review's Non-blocking list.
@@ -17,9 +17,16 @@ const BLOCKING_BADGE = /alt="P[01]"/g;
 const isBot = (author) => author?.__typename === 'Bot';
 const isRelease = (pr) => /version-packages|^renovate\/|^dependabot\//.test(pr.headRefName);
 
+// A picture badge as its alt text, as pr-watch's github.ts reads one.
+const unbadged = (body) =>
+  (body ?? '').replaceAll(
+    /<picture>[\s\S]*?<\/picture>/g,
+    (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '',
+  );
+
 // A review's first line of text, its quote marker and comments off.
 export function openingOf(body) {
-  const line = (body ?? '')
+  const line = unbadged(body)
     .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, '')
     .split('\n')
     .map((l) => l.replace(/^>\s*/, '').trim())
@@ -65,7 +72,7 @@ export function escapesOf(pr) {
   // A reply on a review's inline thread answers it as much as a top-level one.
   const replies = [...pr.comments.nodes, ...inline].filter((c) => !isBot(c.author));
   const notes = pr.reviews.nodes
-    .filter((r) => isBot(r.author) && openingOf(r.body) !== '' && !CLEAN.test(r.body ?? ''))
+    .filter((r) => isBot(r.author) && openingOf(r.body) !== '' && !CLEAN.test(unbadged(r.body)))
     .map((r) => {
       const at = Date.parse(r.submittedAt);
       const commitAfter = commits.some((c) => between(Date.parse(c.committedDate), at));

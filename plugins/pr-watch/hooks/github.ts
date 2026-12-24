@@ -475,13 +475,17 @@ const PLAN = /^(?:<!-- oakum:pr-plan -->|###\s+🦋\s+Changeset detected)/;
 const STARTING = /^[^\n]{0,80}Leaping into action\.{3}\s*(?:<!-- PULLFROG_DIVIDER[\s\S]*)?$/;
 
 // A count of 0 inline comments is no test: Pullfrog posts findings in the body alone.
-const CLEAN = /^>\s*✅\s+No new issues found/;
+// Measured on 257 Pullfrog reviews: 160 opened so, the full stop included, and
+// one of them (#400) had a minor note below. "found, 3 threads open" is not clean.
+const CLEAN = /^>[^\S\n]*✅[^\S\n]+No new issues found\./;
+
+// A picture badge as its alt text, so a review that opens on one reads as its words.
+const unbadged = (body: string) =>
+  body.replaceAll(/<picture>[\s\S]*?<\/picture>/g, (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '');
 
 // A review's first line of text, its quote marker off, cut to one short line.
-// Measured on 49 Pullfrog reviews: "✅ No new issues found" opened all those
-// without findings, and every other opening came with findings.
 export function openingOf(body: string): string {
-  const line = body
+  const line = unbadged(body)
     .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, '')
     .split('\n')
     .map((l) => l.replace(/^>\s*/, '').trim())
@@ -538,7 +542,7 @@ function activityOf(pr: unknown, viewer: string | null): Activity[] | null {
     const isClean =
       bot &&
       (state === 'COMMENTED' || state === 'APPROVED' || state === 'DISMISSED') &&
-      CLEAN.test(body);
+      CLEAN.test(unbadged(body));
     const notes = isClean ? '' : openingOf(body);
     const commit = str(at(r, 'commit', 'oid'));
     found.push({

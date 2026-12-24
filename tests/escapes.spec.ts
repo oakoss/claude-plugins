@@ -117,6 +117,9 @@ describe('the traps the baseline found', () => {
         nodes: [
           review('> ✅ No new issues found.'),
           review(
+            '> <picture><img alt="✅" src="clean.png"></picture> No new issues found.\n\n<picture><img alt="Pullfrog"></picture>',
+          ),
+          review(
             '> ℹ️ No blocking issues.\n\n### Non-blocking\n\n- **A gap.** x\n- **Another.** y',
           ),
         ],
@@ -131,6 +134,19 @@ describe('the traps the baseline found', () => {
         answeredLater: false,
       },
     ]);
+  });
+  test('a badge is read as its emoji, so a warning one is a note that opens on words', () => {
+    const badge = '<picture><img alt="⚠️" src="warn.png"></picture>';
+    const warned = pr({ reviews: { nodes: [review(`> ${badge} No new issues found.`)] } });
+    expect(escapesOf(warned).notes.map((n) => n.opening)).toEqual(['⚠️ No new issues found.']);
+    const open = [
+      '> ✅ No new issues found, 3 threads open',
+      '> ✅\nNo new issues found.',
+      '> <picture><img data-alt="✅" alt="⚠️"></picture> No new issues found.',
+    ];
+    for (const body of open) {
+      expect(escapesOf(pr({ reviews: { nodes: [review(body)] } })).notes, body).toHaveLength(1);
+    }
   });
   test('a note with no bullets counts its own inline comments, or once as prose', () => {
     const prose = pr({ reviews: { nodes: [review('> ℹ️ One rough edge.')] } });
