@@ -5,6 +5,7 @@ import type { Equal } from '../base/equal';
 import type { Capture } from './containment';
 import type { CoverageRows } from './coverage-git';
 import type { RestoredReview } from './kept';
+import type { NewEntry } from './ledger/ledger';
 import { addTook, NO_SPEND, NOTHING_TOOK } from './spend';
 import { describeUncovered, uncoveredOf, type Review } from './witness';
 
@@ -86,6 +87,10 @@ export type ReviewState = {
   // sweep or the session ends, so a compaction can hand back what its
   // re-attached copy drops.
   reviewing: string | null;
+  // The user's /config value for sending a finished review's findings to tm.
+  sendsToTm: boolean;
+  // What ledger_record took since the last summary, which sends it to tm.
+  recorded: readonly NewEntry[];
   // Finished Codex logs codex_log read since the last summary: path to tokens.
   codexRead: Map<string, number>;
   // Each Codex leg's checkout as codex_command found it, by the id its log names.
@@ -121,6 +126,8 @@ export const reviewState: ReviewState = {
   reviewerChanges: [],
   nudge: true,
   reviewing: null,
+  sendsToTm: false,
+  recorded: [],
   codexRead: new Map(),
   codexStarts: new Map(),
   roundTrees: [],
@@ -138,6 +145,8 @@ type Unkept =
   | 'owed'
   | 'sweepServed'
   | 'nudge'
+  | 'sendsToTm'
+  | 'recorded'
   | 'codexRead'
   | 'codexStarts'
   | 'roundNote'
@@ -180,12 +189,13 @@ export function endChurn(): void {
   reviewState.summaryWarned = false;
 }
 
-// A cycle left without a summary takes its cost with it, or the next one's
-// would include it, and so do the legs it sent, which can still answer.
+// A cycle left without a summary takes what its summary would have told with
+// it, or the next one's would include it, and so do the legs it sent, which can still answer.
 function dropCost(): void {
   for (const leg of reviewState.legs.values()) leg.runFrom = null;
   reviewState.took = NOTHING_TOOK;
   reviewState.codexRead.clear();
+  reviewState.recorded = [];
 }
 
 // The cycle belongs to `session`: another session's cycle ends, round and

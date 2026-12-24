@@ -355,6 +355,17 @@ With the Review gate on, the dim hint line under the prompt ends with the review
 
 When a turn ends with changes no reviewer has seen, your next message carries a reminder the agent reads but you do not see, and nothing shows on your screen: run `/review-cycle:review` first, unless that message says not to review or answers a question it asked. The reminder is built when you send, from what is still unreviewed then, so a review you started meanwhile leaves nothing to remind. A slash command, a message typed while the agent is still working, or one another hook refuses leaves it for your next message; starting a review, typed or not, clears it, as do turning the nudge off and starting a new session. When git fails while checking a finished turn, your next message checks again; if git still cannot, the reminder says so and still asks for a review. A turn whose starting tree git could not read is not checked. It comes once per message of yours, and stays quiet when the turn's last message ends with a question mark, bold or italic included, since the agent is waiting on your answer. `review-cycle.nudge`, in `/config` (on by default), turns it off. Per project, `{ "options": { "nudge": false } }` under `pluginConfigs` in `.claude/settings.json` turns it off there, for a repository where reviews do not pay, such as a notes vault; your `.claude/settings.local.json` decides either way, over both. A settings file the gate cannot read, or a `nudge` that is not `true` or `false`, sets nothing, and the other settings decide. The commit gate is unaffected: a commit still needs a review.
 
+### Sending findings to tm
+
+`review-cycle.sendToTm`, in `/config` and off by default, sends each finished review's findings to [tm](https://github.com/oakoss/tm), so `tm findings` can later say what past reviews found in a file or on an Issue. It runs in a repository with a `.config/tm.toml`, when the summary is kept, through `tm import --findings`, so tm must be new enough to have that option.
+
+- **What is sent:** each finding's text, path, line, reviewers and answer. A fixed one is `fixed`; one deferred or left alone is `accepted`, with its reason; a rebutted one is `rebutted`; a question, or one held for you at the round limit, is `open`. No line of code is attached, but a finding is sent as the review worded it, any code it quotes included.
+- **On which Issue:** the one the summary's `Issue:` line names. When tm does not know it, they are sent on none.
+- **When tm fails:** the review is kept all the same, and a line after the summary says why. It is not sent again later.
+- **Left out:** a review run without the skill's summary, and a finding the summary does not write as `path:line — finding (source)` or whose path or length tm refuses, which that line counts.
+
+tm's log is permanent, so a finding about a secret names the place and not the secret. Nothing comes back from tm: the findings ledger stays what reviewers are told.
+
 ### Add the policies to your global CLAUDE.md
 
 The skills embed the fix-vs-defer and evidence policies, and review comments by your project's own rules (its `AGENTS.md` or `CLAUDE.md`, and its linter), with the comment policy in `reference/policies.md` covering what they leave unsaid, so the cycle itself works without setup. But if you want the same policies active outside the cycle (when Claude is implementing code or addressing a single PR comment), copy the snippets from `reference/policies.md` into `~/.claude/CLAUDE.md`.

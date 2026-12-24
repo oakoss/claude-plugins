@@ -114,7 +114,7 @@ function normalPath(p: string): string {
 
 // A path as git's changed-path list spells it, or why it is not one: Phase 3
 // selects entries by that list, so any other spelling is never read back.
-function pathOf(v: unknown): string | { error: string } {
+export function pathOf(v: unknown): string | { error: string } {
   if (typeof v !== 'string') return { error: 'path is required' };
   if (/\p{Cc}/u.test(v)) return { error: 'path holds a control character' };
   const p = normalPath(v);

@@ -9,7 +9,9 @@ import {
   type NextOf,
   type Output,
 } from '../../base/engine';
+import { reviewState } from '../state';
 import {
+  entryId,
   KINDS,
   MAX_CLASS,
   MAX_LEDGER_BYTES,
@@ -182,9 +184,14 @@ async function recordNow($: $, rec: Recording): Promise<Output<RecordHook>> {
     const root = await ensureRoot($);
     if (!root) return { result: 'review-cycle ledger: not in a git repository; nothing recorded.' };
     const blobs = (ps: string[]) => blobsAt(gitOf($), root.top, ps);
-    return {
-      result: await recordInto(storeOf($), blobs, root.common, rec, await $.clock.now()),
-    };
+    const result = await recordInto(storeOf($), blobs, root.common, rec, await $.clock.now());
+    // It answers with its counts only once the ledger was written.
+    if (result.startsWith('{')) {
+      const resolved = new Set(rec.resolve);
+      const left = reviewState.recorded.filter((e) => !resolved.has(entryId(e.path, e.finding)));
+      reviewState.recorded = [...left, ...rec.add];
+    }
+    return { result };
   } catch (error) {
     return {
       result: `review-cycle ledger: nothing recorded: ${error instanceof Error ? error.message : String(error)}`,

@@ -5,6 +5,7 @@
 import { expect, test } from 'vitest';
 
 import { cycleOf } from '../../hooks/review/cycles';
+import { findingsOf } from '../../hooks/review/findings';
 import { phase, skillText } from './agents';
 
 function section(n: number): string {
@@ -100,6 +101,13 @@ test('each fixed and deferred finding names its leg, side and iteration, for the
   );
 });
 
+// findings.ts reads the Issue line and the bullets' places; tm's log is permanent.
+test('the summary names its Issue, and a finding about a secret names only the place', () => {
+  const nine = section(9);
+  expect(nine).toMatch(/^Issue: <the tracker key this work is for> \| none$/m);
+  expect(nine).toContain('For a finding about a secret, name the place and never the secret');
+});
+
 // The template's own lines, filled in, are what the summary tool's parser reads.
 test('the summary template, filled in, reads back through cycleOf', () => {
   const block = /```text\n(Review cycle complete\.[\s\S]*?)```/.exec(section(9))?.[1];
@@ -115,6 +123,11 @@ test('the summary template, filled in, reads back through cycleOf', () => {
   expect([c.fixedCount, c.deferredCount]).toEqual([1, 1]);
   expect(c.fixed).toEqual([{ legs: ['codex'], side: 'below', iteration: 2 }]);
   expect(c.deferred).toEqual([{ legs: ['codex'], side: 'below', iteration: 2 }]);
+  const { found, unread } = findingsOf(filled.replaceAll('file:line', 'a.ts:3'), []);
+  expect(unread).toBe(0);
+  expect(found).toMatchObject([
+    { text: 'issue', path: 'a.ts', lines: { first: 3 }, reviewers: ['codex'], state: 'fixed' },
+  ]);
 });
 
 test('the summary is followed by a paste-ready block, never filed in a tracker', () => {
