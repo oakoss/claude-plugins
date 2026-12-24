@@ -29,9 +29,13 @@ export async function sendFindings(
         : ` ${unread} left out: not written as \`path:line — finding (source)\`, or with a path or length tm refuses.`;
     if (found.length === 0)
       return left === '' ? null : `review-cycle sent no findings to tm.${left}`;
+    // tm names the writer from its environment, and a hook's lacks what Claude's
+    // own commands carry: without it, tm's log has the user write the review.
+    const session = await within($, $.session.id(), 'reading the session').catch(() => null);
     const importing = async (issue: string | null) => {
       const r = await run($, ['tm', 'import', '--findings', '-'], {
         cwd: top,
+        ...(session !== null && { env: { CLAUDE_CODE_SESSION_ID: session } }),
         stdin: recordOf({ ...kept, issue }, found),
         timeoutMs: TM_WAIT_MS,
       });
