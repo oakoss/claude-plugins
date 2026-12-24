@@ -4,6 +4,17 @@ All notable changes to the `review-cycle` plugin will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.53.0 (2026-12-24)
+
+### Added
+
+- A finished review can send its findings to [tm](https://github.com/oakoss/tm), fixed ones included, so you can ask tm later what past reviews found in a file or on an Issue. Turn on "Send findings to tm" in `/config`; it is off by default, and only runs in a repository that uses tm. Findings are sent under Claude's name, as the review worded them, and a review stands whether or not tm takes its findings.
+
+- The review summary writes its own `Cost:` line: the minutes in which a reviewer was running, how many runs that took, their output tokens, and the tokens of the Codex reviews read. Claude used to time each round by hand. Waits between rounds are left out, and so is Codex's own time. When a reviewer was still running, or was stopped so its end went unseen, the line says so and reads `at least`.
+- A reviewer sent back for another round keeps the steps and tokens of its earlier rounds. Only its last round used to count.
+- The status tool's totals show light and full reviews apart, as `byTier`: how many ran, what they found, and the minutes they took.
+- The fallback comment policy bans comments that open like "This function handles...", not every one that opens with "This", such as "This order matters".
+
 ## 0.52.1 (2026-12-24)
 
 ### Fixed
