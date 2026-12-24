@@ -235,7 +235,8 @@ function sh(cmd, args, opts = {}) {
     // A child that exits without taking an input larger than the pipe buffer
     // fails the call, whatever it printed; a smaller unread input goes unseen.
     // `close` does not wait for stdin, whose EPIPE can come after it, so the
-    // sign is a write that never finished.
+    // sign is a write that never finished; with no input, that is only the empty
+    // end losing the race to `close`.
     let unread = null;
     p.stdin.on('error', (e) => {
       unread = e;
@@ -243,7 +244,7 @@ function sh(cmd, args, opts = {}) {
     p.on('error', fail);
     p.on('close', (code) => {
       const tail = err.trim().split('\n').slice(-3).join(' | ');
-      if (!p.stdin.writableFinished)
+      if (opts.input && !p.stdin.writableFinished)
         fail(
           Object.assign(
             new Error(
