@@ -30,6 +30,16 @@ describe('openingOf', () => {
     [`> ${BADGE('✅')} No new issues found.\n\n**Reviewed changes**`, '✅ No new issues found.'],
     [`> ${BADGE('ℹ️')} One finding below.`, 'ℹ️ One finding below.'],
     ['> <picture><img src="x.png"></picture> One finding below.', 'One finding below.'],
+    // As #609's review with notes opened.
+    [
+      `> <a href="https://pullfrog.com/docs/pr-reviews#severity">${BADGE('P2')}</a> No blocking issues`,
+      'P2 No blocking issues',
+    ],
+    [
+      `> <a href="h">Two findings</a> need a fix.\n\n<a href="f">${BADGE('Pullfrog')}</a>`,
+      '<a href="h">Two findings</a> need a fix.',
+    ],
+    [`> \`<a\` is not escaped.\n>${BADGE('✅')} No new issues found.`, '`<a` is not escaped.'],
   ])('%j opens with %j', (body, expected) => {
     expect(openingOf(body)).toBe(expected);
   });
@@ -515,6 +525,12 @@ describe('parsePull', () => {
         'pullfrog',
         'Bot',
         'APPROVED',
+        `> <a href="h" alt="✅">${BADGE('⚠️')}</a> No new issues found.`,
+      ],
+      [
+        'pullfrog',
+        'Bot',
+        'APPROVED',
         `> ${BADGE('⚠️')} No new issues found, 3 earlier threads open`,
       ],
     ];
@@ -544,6 +560,7 @@ describe('parsePull', () => {
       false,
       true,
       true,
+      false,
       false,
       false,
       false,

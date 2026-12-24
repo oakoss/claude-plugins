@@ -479,9 +479,11 @@ const STARTING = /^[^\n]{0,80}Leaping into action\.{3}\s*(?:<!-- PULLFROG_DIVIDE
 // one of them (#400) had a minor note below. "found, 3 threads open" is not clean.
 const CLEAN = /^>[^\S\n]*✅[^\S\n]+No new issues found\./;
 
-// A picture badge as its alt text, so a review that opens on one reads as its words.
+// A picture badge as its alt text, its link off, so a review that opens on one reads as its words.
 const unbadged = (body: string) =>
-  body.replaceAll(/<picture>[\s\S]*?<\/picture>/g, (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '');
+  body
+    .replaceAll(/<a href="[^"\n]*">(?=<picture>)|(?<=<\/picture>)<\/a>/g, '')
+    .replaceAll(/<picture>[\s\S]*?<\/picture>/g, (p) => /\salt="([^"]*)"/.exec(p)?.[1] ?? '');
 
 // A review's first line of text, its quote marker off, cut to one short line.
 export function openingOf(body: string): string {
