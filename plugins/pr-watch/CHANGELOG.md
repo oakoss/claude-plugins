@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 0.13.2 (2026-12-24)
+
+### Fixed
+
+- A Pullfrog review that found nothing is told as clean again. Pullfrog now opens its reviews with a picture badge in place of the plain emoji, so PR Watch said "approved with notes" for a review with none, and showed the badge's HTML in the message. A review with notes now opens on its badge's word, such as `P2`, not its HTML.
+
 ## 0.13.1 (2026-12-24)
 
 ### Fixed
