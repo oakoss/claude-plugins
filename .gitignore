@@ -25,6 +25,8 @@ pnpm-debug.log
 .claude/settings.local.json
 .codex/hooks.json
 mise.local.toml
+# pnpm also links package skills here when an agent such as Codex runs it.
+/.agents/skills/
 # Eval output that a rerun or the report builder regenerates.
 .claude/hillclimb/**/traces/
 .claude/hillclimb/**/ref/
