@@ -19,24 +19,26 @@ export function isReviewerType(type?: string): boolean {
 const unmarked = (line: string): string =>
   line.replace(/^[>\-*_\s]+/, '').replace(/^([a-z-]+)[*_]+:/, '$1:');
 
-// The two receipt lines, together, near the top of the report: a heading or a
-// sentence may come first, a receipt buried in the body does not count.
+const EXECUTION = 'execution:';
+const FAILED = 'attempted-but-failed:';
+
+// The two receipt lines, near the top of the report: a heading or a sentence
+// may come first, and only a list of what ran may stand between them. A
+// receipt buried in the body does not count.
 export function receiptLines(answer: string): { execution: string; failed: string } | null {
   const lines = answer
     .split('\n')
-    .map((l) => unmarked(l.trim()))
-    .filter(Boolean)
-    .slice(0, 6);
-  for (const [i, line] of lines.entries()) {
-    const next = lines[i + 1];
-    if (line.startsWith('execution:') && next?.startsWith('attempted-but-failed:')) {
-      return {
-        execution: line.slice('execution:'.length).trim(),
-        failed: next.slice('attempted-but-failed:'.length).trim(),
-      };
-    }
-  }
-  return null;
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const at = lines.slice(0, 5).findIndex((l) => unmarked(l).startsWith(EXECUTION));
+  if (at === -1) return null;
+  const isListed = (l: string) => /^[-*]\s/.test(l) && !unmarked(l).startsWith(FAILED);
+  const next = lines.slice(at + 1).find((l) => !isListed(l));
+  if (next === undefined || !unmarked(next).startsWith(FAILED)) return null;
+  return {
+    execution: unmarked(lines[at]!).slice(EXECUTION.length).trim(),
+    failed: unmarked(next).slice(FAILED.length).trim(),
+  };
 }
 
 export function hasReceipt(answer: string): boolean {

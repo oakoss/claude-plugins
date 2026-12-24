@@ -69,7 +69,7 @@ export async function registerActOn($: $): Promise<void> {
     await $.tool.register({
       name: 'act_on',
       description:
-        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, except that a number alone names the pull request of that number the question named, in any repository, when every mention of that number there is that one. A quote that names a target and no step ("446 first") takes the step only from a question that names that target. A merge or release quote (not a stack\'s) names no pull request the call leaves out ("merge 447 and approve 446" merges neither alone): quote only the words for the one you pass. "Lets merge", "merge it" or "merge it when it\'s green" takes the pull request your last reply named, when it named only one. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, a pull request grant takes the actions its question named, each spent once it runs, and every other step is spent once it ran. A message grants each action of the pr step once. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets and pull request actions it names. cancel: true with a quote of their words takes back every standing grant.',
+        'Grants a step the user asked for in their latest message: a push, force-push, remote branch delete, pull request, merge, stack merge or push, release, approval, or a reply to a pull request\'s review. Quote the words of theirs that ask for it, verbatim, and name the step, as a refusal gives it when it asks you to ask them. The quote must stand in their latest message and must not contain a stop word (wait, stop, don\'t, do not, not yet, hold, cancel, abort, or a "no" not followed by problem, worries, rush or doubt), nor have a negation directly before its step, in it or just ahead of it (don\'t or another n\'t, cannot, do not, not, never, no need to); a stop word elsewhere in the message is yours to read, so quote only when it is not about this step. A quote whose sentence ends in a question mark grants nothing ("should we merge 116?"): answer it, then ask. Only a question opening with can, could, will or would you, or please, or one that is the quote alone opening on its step ("merge 446?"), requests. A quote that names a step or a target is read on its own words; only a quote that names neither ("yes", "do it") takes them from the question it answered, and nothing from one offering a choice ("Merge #5 or #6?"), except that a number alone names the pull request of that number the question named, in any repository, when every mention of that number there is that one. A quote that names a target and no step ("446 first") takes the step only from a question that names that target. A merge or release quote (not a stack\'s) names no pull request the call leaves out ("merge 447 and approve 446" merges neither alone): quote only the words for the one you pass. "Lets merge", "merge it" or "merge it when it\'s green" takes the pull request your last reply named, when it named only one. A force, delete or release is named outright, and the pull request, branch or version always, except a push or pull request of the branch checked out when that is not a default branch. The grant stands across messages: a merge takes one or more pull requests, each spent once it merges, a pull request grant takes the actions its question named, each spent once it runs, and every other step is spent once it ran. A message grants each action of the pr step once. A stop word in a later message holds every standing grant; a new grant releases only the held ones of its step whose targets and pull request actions it names. cancel: true with a quote of their words takes back every standing grant.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -220,16 +220,24 @@ async function defaultOf($: $, remote: string): Promise<string | null> {
 // default branch known, or a branch git cannot read, none goes unnamed.
 async function branchesOf($: $, remote: string): Promise<Branches> {
   const defaults = ['main', 'master'];
+  const remotes = await run($, ['git', 'remote']).then(
+    (r) => (r.exitCode === 0 ? r.stdout.split('\n').filter((n) => n !== '') : null),
+    () => null,
+  );
   try {
     const head = await defaultOf($, remote);
-    if (head === null) return { current: null, defaults };
+    if (head === null) return { current: null, defaults, remotes };
     const r = await run($, ['git', 'symbolic-ref', '--quiet', '--short', 'HEAD']);
     const current = r.exitCode === 0 ? r.stdout.trim() || null : null;
-    return { current, defaults: [...defaults, head] };
+    return { current, defaults: [...defaults, head], remotes };
   } catch {
-    return { current: null, defaults };
+    return { current: null, defaults, remotes };
   }
 }
+
+// What a message's grant is kept under in `minted`; a pr step has one for each action.
+const mintedKey = (step: string, targets: readonly string[], d?: PrStep) =>
+  [step, targets.join('\t'), ...(d === undefined ? [] : [d])].join('\t');
 
 const NEWER =
   'review-cycle: nothing granted: a newer message from the user arrived while this was checked; read it first, and quote that message if it still asks for the step.';
@@ -270,12 +278,19 @@ export async function onActOn(
   const targets = targetsFor(c.offer);
   if (minted.message !== message) minted = { message, ids: new Map() };
   const grant = grantFor(c.offer);
-  const base = `${c.offer.step}\t${targets.join('\t')}`;
   // A message grants each action of the pr step once.
   const pr = c.offer.step === 'pr';
-  const keyOf = (d: PrStep | undefined) => (d === undefined ? base : `${base}\t${d}`);
+  const keyOf = (d: PrStep | undefined) => mintedKey(c.offer.step, targets, d);
+  // The pull request a push-pr opens is the message's one, whichever step asks first.
+  const opened = minted.ids.get(mintedKey('pr', [], 'open'));
+  const pushedPr = [...minted.ids].findLast(([k]) => k.startsWith('push-pr\t'))?.[1];
+  if (c.offer.step === 'push-pr' && opened !== undefined) {
+    return {
+      result: `review-cycle: nothing granted: ${opened} already granted this message's one pull request; for the push alone, use step push.`,
+    };
+  }
   const owners = (pr ? grant.prDoes : [undefined]).flatMap((d) => {
-    const id = minted.ids.get(keyOf(d));
+    const id = minted.ids.get(keyOf(d)) ?? (d === 'open' ? pushedPr : undefined);
     return id === undefined ? [] : [{ d, id }];
   });
   const spentOn = owners.find(({ d, id }) => {

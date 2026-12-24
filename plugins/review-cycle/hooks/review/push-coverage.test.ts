@@ -117,6 +117,18 @@ describe('a push publishes only what a reviewer saw', () => {
     const r = await bash($, 'git push origin fix/x');
     expect(denied(r, `fix/x: listing what changed since ${BASE} failed: fatal: bad`)).toBe(true);
   });
+  test('a push whose changes git lists only in part is refused, not read as covered', async ($, on) => {
+    const cut = { exitCode: 0, stdout: '', isStdoutTruncated: true };
+    const w = branch(on, {
+      extra: (a) =>
+        a.startsWith(`git diff-tree -r -z --no-renames --name-only ${BASE} `) ? cut : null,
+    });
+    commit(w);
+    await asked($, ASK.push);
+    const r = await bash($, 'git push origin fix/x');
+    expect(ran(r)).toBe(false);
+    expect(denied(r, 'it printed more than 4 MiB')).toBe(true);
+  });
   test('a push whose reviewed trees the runner gives up comparing is refused', async ($, on) => {
     const w = branch(on);
     await review($);
@@ -345,7 +357,7 @@ describe('where a review shows the branch from', () => {
     const w = branch(on);
     w.reject = (a) => a.startsWith('git diff-tree -r --no-renames --raw');
     const s = (await baseOf($)) as unknown as Record<string, unknown>;
-    expect(s.error).toMatch(/^git diff-tree failed: .*timed out/);
+    expect(s.snapshotError).toMatch(/^git diff-tree failed: .*timed out/);
   });
   test('a git step that fails without a word is named by its exit code', async ($, on) => {
     branch(on, { extra: (a) => (a === 'git symbolic-ref -q HEAD' ? { exitCode: 128 } : null) });
@@ -655,6 +667,20 @@ describe('gh stack link publishes only what a reviewer saw', () => {
       expect(denied(await bash($, 'gh stack link feat/a'), 'no reviewer saw')).toBe(false);
     },
   );
+  test('a branch git failed to read is refused, not taken for one that is not here', async ($, on) => {
+    const w = branch(on, {
+      extra: (a) =>
+        a.startsWith('git rev-parse --verify -q refs/heads/feat/a')
+          ? { exitCode: 128, stderr: 'fatal: bad object' }
+          : remotes(() => true)(a),
+      settings: 'never stop',
+    });
+    commit(w);
+    await asked($, ASK.push);
+    const r = await bash($, 'gh stack link feat/a');
+    expect(ran(r)).toBe(false);
+    expect(denied(r, 'bad object')).toBe(true);
+  });
   test('a name with no local branch is linked by its pull request, not pushed', async ($, on) => {
     const w = branch(on, { extra: remotes((b) => b !== 'teammate/x'), settings: 'never stop' });
     commit(w);

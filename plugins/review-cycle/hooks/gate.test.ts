@@ -2166,6 +2166,18 @@ describe('the stop-before setting', () => {
     expect(denied(r, '`git checkout` runs before it in the same command')).toBe(true);
     expect(w.calls.some((c) => c.argv.includes('--porcelain'))).toBe(false);
   });
+  for (const flag of ['--force', '--force-with-lease'])
+    test(
+      `with the Review gate off, a ${flag} push after such a step is told to run alone, not to ask`,
+      { options: { enabled: false, publish: 'on' } },
+      async ($, on) => {
+        fakeWorld(on, pushing({ settings: { local: stops('never stop') } }));
+        await say($, 'fix the parser');
+        const r = await bash($, `git checkout fix/y && git push ${flag} origin fix/y`);
+        expect(denied(r, 'No answer lets it run as written')).toBe(true);
+        expect(denied(r, 'act_on')).toBe(false);
+      },
+    );
   test('a quiet push is still judged', async ($, on) => {
     const main = ['=\trefs/heads/main:refs/heads/main\t[up to date]'];
     fakeWorld(
@@ -3027,6 +3039,27 @@ describe('the stop-before setting', () => {
     await bash($, 'git push origin spike/two');
     await settle();
     expect(kept?.value.pushed).toEqual([['/repo/.git\torigin/spike/two', MINE]]);
+  });
+  test('a branch list cut short refuses a stack push rather than read a layer as new', async ($, on) => {
+    const catalog = JSON.stringify({
+      schemaVersion: 1,
+      stacks: [{ trunk: { branch: 'main' }, branches: [{ branch: 'spike/two' }] }],
+    });
+    const cut = { stdout: `${'a'.repeat(40)}\trefs/heads/aaa\n`, isStdoutTruncated: true };
+    fakeWorld(on, {
+      settings: { local: stops('open PR') },
+      files: { '/repo/.git/gh-stack': catalog },
+      git: (a) => {
+        if (a === 'git symbolic-ref --quiet --short HEAD') return { stdout: 'spike/two\n' };
+        if (a.startsWith('git config --get ')) return { exitCode: 1 };
+        if (a === 'git remote') return { stdout: 'origin\n' };
+        if (a.startsWith('git remote get-url ')) return { stdout: 'git@github.com:o/r.git\n' };
+        if (a === 'git ls-remote --heads origin') return cut;
+        return github('spike/two')(a);
+      },
+    });
+    await say($, 'fix the parser');
+    expect(denied(await bash($, 'gh stack push'), 'more than 4 MiB')).toBe(true);
   });
   test('a kept push lets a stack push run after a reload', async ($, on) => {
     const MINE = 'a'.repeat(40);
