@@ -77,7 +77,7 @@ git log --format=%B origin/<default>..HEAD | grep -E '^(Closes|Fixes|Refs)\b' | 
 
 An item the branch finishes goes in the body's `Closes` lines: every `Closes` or `Fixes` item, and a `Refs` item only when this branch completes it, such as the bead the work was started for. Every other `Refs` item stays a `Refs` line, open. Beads ids (`abc-x1y2`), GitHub issues (`#42`), and other trackers' keys (`ENG-123`) all follow the same rule.
 
-Each tracker the repository shows acts only on its own items, and on the update path only on items the publish did not:
+Run each tracker's update only once step 6 has the pull request open, so a refused or failed `gh pr create` leaves no item closed. Each tracker the repository shows acts only on its own items, and on the update path only on items the publish did not:
 
 - **beads** (a `.beads/` directory), on beads ids: close each item, then push the task graph when a remote exists. When `bd dolt remote list` lists nothing, skip the push and say so in the report, since `bd dolt push` with no remote exits 0 having pushed nothing:
 

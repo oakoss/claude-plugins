@@ -153,6 +153,26 @@ describe('make-pr-easy-to-review: the tree guard', () => {
   });
 });
 
+describe('fix-ci: green waits for the runs', () => {
+  test('a job not listed yet keeps the checks from being green', () => {
+    expectAnchors(section(skillText('pr-kit', 'fix-ci'), 'The loop', 'fix-ci'), 'fix-ci green', [
+      [
+        'then every run on it, `gh run list --commit <headRefOid> --limit 200 --json databaseId,name,status,conclusion`, then the check set, in that order',
+        'runs before checks',
+      ],
+      [
+        'Call the checks green only when every run is `completed` and the set lists some, each `pass` or `skipping`.',
+        'what green means',
+      ],
+      [
+        "A run that is `waiting`, or concluded `action_required`, waits for someone's approval: hand back, naming it. One concluded `failure` or `startup_failure`, and not passed since, may have run no job, as from a broken workflow file, which the checks may not show: diagnose it as a failure.",
+        'runs that ran nothing',
+      ],
+      ['While any other is unfinished, `gh run watch <run-id>`, then read again.', 'waits'],
+    ]);
+  });
+});
+
 describe('fix-ci: the round cap', () => {
   const text = skillText('pr-kit', 'fix-ci');
 
@@ -229,12 +249,23 @@ describe('do-epic: a job runs to its report', () => {
   test('the plan sees every item and records itself before anything is built', () => {
     expectAnchors(section(text, '2. Plan', 'do-epic'), 'do-epic plan', [
       ['--status open,in_progress,blocked --limit 0 --json', 'no 50-bead cutoff'],
-      ['bd dep list <ids…> --type blocks --json', 'only blocking dependencies order'],
+      ['bd show <ids…> --json', 'where blockers are read'],
+      // Given several ids, `bd dep list` leaves out each blocker's status (measured on 1.4.2).
+      [
+        'the `dependencies` its `bd show` lists with `dependency_type` `blocks`, each with its `status`',
+        'only blocking dependencies order',
+      ],
       ['tm list parent:<epic> --json', 'tm children'],
       ['with `type` `blocks` and `direction` `inward`', 'tm blockers'],
       ['and so is a tm Issue in `triage`', 'triage waits'],
       ['A tm Issue in `in_review` has shipped: it is not built again', 'shipped Issues stay out'],
       ['an item it blocks is left out until its pull request merges', 'unmerged blockers hold'],
+      // Ship closes a bead when its pull request opens, and a dropped one closes with no commit.
+      [
+        'an item it blocks is left out while an open pull request closes that bead, and is in scope otherwise, whatever closed it',
+        'shipped beads hold, dropped ones do not',
+      ],
+      ['gh pr list --state open --limit 200 --json number,body', 'what open pull requests close'],
       [
         'Done when every item in scope is in exactly one branch, every branch is a lane or one layer of one stack, and the plan is recorded on the epic.',
         'completion',
@@ -812,7 +843,7 @@ describe('ship: what it may do unasked', () => {
         'finished items only',
       ],
       [
-        'Each tracker the repository shows acts only on its own items, and on the update path only on items the publish did not:',
+        "Run each tracker's update only once step 6 has the pull request open, so a refused or failed `gh pr create` leaves no item closed. Each tracker the repository shows acts only on its own items, and on the update path only on items the publish did not:",
         'own ids only',
       ],
       ['- **beads** (a `.beads/` directory), on beads ids:', 'beads on its ids'],
@@ -1180,10 +1211,22 @@ describe('merge: only what was asked, and a stack as one', () => {
       ['takes its own act_on', 'wider answers granted'],
       ['Not mergeable yet is no stop here: say what holds it, and wait.', 'waits on stops'],
       ['run `gh pr checks <number> --repo <owner/name> --watch` in the background', 'check wait'],
+      // On #604 the jobs behind `needs` were created only as the ones before them finished.
       [
-        'the checks are done when it lists some and none is `pending`, and when any is `fail` or `cancel`, name it and ask',
+        'read `headRefOid` again, then every run on it, `gh run list --repo <owner/name> --commit <headRefOid> --limit 200 --json databaseId,name,status,conclusion`, then `gh pr checks <number> --repo <owner/name> --json name,bucket`, in that order',
+        'runs before checks, so a job that starts between the reads is not missed',
+      ],
+      [
+        'The checks are done when every run is `completed` and the checks list some and none is `pending`, and when any is `fail` or `cancel`, name it and ask.',
         'checks done',
       ],
+      // A run held for approval, or that never started, reads `completed` with no job run.
+      [
+        "A run that is `waiting`, or concluded `action_required`, waits for someone's approval, and one concluded `failure` or `startup_failure`, and not passed since, may have run no job, as from a broken workflow file; the checks may show neither: name it and ask.",
+        'runs that ran nothing',
+      ],
+      ['While any other is unfinished, run `gh run watch <run-id>', 'jobs still to come'],
+      ['in the background, then read all three again.', 'read after the wait'],
       // Until a new pull request's checks start, GitHub can call it ready and gh finds none.
       ['`no checks reported` means they may not have started', 'no checks is not green'],
       [
@@ -1240,7 +1283,7 @@ describe('merge: only what was asked, and a stack as one', () => {
 
   test('a pull request merges only when it is ready, and a stack only when every layer is', () => {
     expect(lines).toContain(
-      'gh pr view <number> --json number,state,isDraft,mergeStateStatus,baseRefName,headRefName,url',
+      'gh pr view <number> --json number,state,isDraft,mergeStateStatus,baseRefName,headRefName,headRefOid,url',
     );
     expect(lines).toContain("gh api -X GET 'repos/{owner}/{repo}/stacks' -f pull_request=<number>");
     expectAnchors(text, 'merge ready', [

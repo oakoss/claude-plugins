@@ -1521,6 +1521,7 @@ describe('wakeOf', () => {
       // pr-watch tells ready once, so a check still running then ends unheard.
       'when they are waiting for checks, run gh pr checks <number> --repo <owner/name> --watch in the background',
       'again after a minute when it ends with no checks reported',
+      'when it ends, read every run on the head commit with gh run list --repo <owner/name> --commit <full sha> --limit 200 --json databaseId,name,status,conclusion, then the checks again, since a job that waits on another is not listed until it starts: name and ask about one that waits for approval (waiting, action_required) or may have run no job (failure, startup_failure, and not passed since), and while any other is unfinished, run gh run watch <run-id> --repo <owner/name> in the background, then read both again',
       'when that repeats, or a check failed, tell the user and ask',
       'a grant that still stands',
       'or in their latest message, merge it without asking again',
