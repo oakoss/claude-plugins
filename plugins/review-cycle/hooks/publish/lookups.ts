@@ -209,6 +209,8 @@ export function leaseIoOf($: $, root: Repo): LeaseIo {
         env: { GIT_TERMINAL_PROMPT: '0' },
         timeoutMs,
       });
+      // A branch missing from a list cut short would read as new.
+      if (r.isStdoutTruncated) return { code: -1, out: '', why: 'it printed more than 4 MiB' };
       return { code: r.exitCode, out: r.stdout, why: reasonOf(r) };
     } catch (error) {
       return { code: -1, out: '', why: messageOf(error) };
