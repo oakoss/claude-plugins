@@ -20,6 +20,10 @@ export type KeptLeg = {
   capped: boolean;
   counted: boolean;
   spawnedAt: number;
+  // Where the run it is on, or its next answer's, starts.
+  runFrom: number;
+  // It ended without answering, and its run was counted as untimed.
+  isLost: boolean;
   // What the leg's model calls cost, summed as they answer; absent on a leg
   // kept before it was recorded.
   spend?: KeptSpend;
@@ -33,6 +37,14 @@ export type KeptSpend = {
   cacheRead: number;
   output: number;
 };
+
+// What a cycle's legs took: when each run started and ended, the runs whose
+// end was not seen, and what every step cost.
+export type KeptTook = Readonly<{
+  runs: readonly (readonly [number, number])[];
+  untimed: number;
+  spend: KeptSpend;
+}>;
 
 // What a standing grant covers, as consent.ts's Grant.
 export type KeptGrant = Readonly<{
@@ -75,6 +87,7 @@ export type KeptReview = {
   roundTrees: string[];
   churnSession: string | null;
   held: boolean;
+  took: KeptTook;
 };
 
 // A grant act_on gave, as standing.ts's StandingGrant.

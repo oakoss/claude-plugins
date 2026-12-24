@@ -869,6 +869,114 @@ describe("a leg's spend", () => {
     ]);
   });
 
+  test('a leg sent back for another round keeps what it spent, and the summary its running time', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    on('turn.step', answered(USAGE));
+    const min = 60_000;
+    // The engine answers a resumed leg's spawn with the id it had.
+    const send = async (): Promise<string> => {
+      const r = await ($ as any).agent.spawn({
+        tool_use_id: 'same',
+        subagentType: 'review-cycle:code-reviewer',
+        prompt: 'review',
+        description: 'review',
+        background: true,
+      });
+      return r.agentId;
+    };
+    w.now = 0;
+    const id = await send();
+    await step($, id);
+    w.now = 2 * min;
+    await finishLeg($, id, false);
+    w.now = 60 * min;
+    expect(await send()).toBe(id);
+    await step($, id);
+    w.now = 63 * min;
+    await finishLeg($, id, false);
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain('Cost: 5 min with a reviewer running, 2 runs, 600 output tokens');
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.recent.at(-1).cost).toMatchObject({ minutes: 5, legs: 2, steps: 2 });
+    expect(status.cycles.byTier.light).toMatchObject({ cycles: 1, minutes: 5 });
+  });
+
+  test('each answer closes a run, an aborted one and a second one included', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    w.now = 0;
+    const [answers, aborts] = [await legUnderWay($), await legUnderWay($)];
+    const end = (agentId: string, isAborted = false) =>
+      ($ as any).turn.complete({
+        answer: RECEIPT,
+        durationMs: 1,
+        isAborted,
+        turnId: `turn-${agentId}`,
+        agentId,
+        reason: isAborted ? 'aborted' : 'answer',
+      });
+    w.now = 60_000;
+    await end(answers);
+    w.now = 300_000;
+    await end(aborts, true);
+    w.now = 420_000;
+    await end(answers);
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain('Cost: 7 min with a reviewer running, 3 runs, 0 output tokens');
+  });
+
+  test('a leg stopped and sent back before it was settled leaves its first run untimed', async ($, on) => {
+    fakeStore(on);
+    fakeWorld(on);
+    const send = () =>
+      ($ as any).agent.spawn({
+        tool_use_id: 'stopped',
+        subagentType: 'review-cycle:code-reviewer',
+        prompt: 'review',
+        description: 'review',
+        background: true,
+      });
+    await send();
+    const { agentId } = await send();
+    await finishLeg($, agentId, false);
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain(
+      'Cost: at least 0 min with a reviewer running, 1 run, 1 ended unseen',
+    );
+  });
+
+  test('a summary names a leg still running and one that ended unseen, and keeps the cycle as partial', async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on);
+    on('turn.step', answered(USAGE));
+    w.now = 0;
+    const done = await legUnderWay($);
+    const running = await legUnderWay($);
+    const killed = await legUnderWay($);
+    for (const id of [done, running, killed]) await step($, id);
+    w.agents = [
+      { id: running, status: 'running' },
+      { id: killed, status: 'killed' },
+    ];
+    w.now = 120_000;
+    await finishLeg($, done, false);
+    const r = (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: KEPT } as any)) as {
+      result: string;
+    };
+    expect(r.result).toContain(
+      'Cost: at least 2 min with a reviewer running, 1 run, 1 ended unseen, 1 still running, 900 output tokens',
+    );
+    const status = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
+    expect(status.cycles.cost).toMatchObject({ cycles: 1, partial: 1, minutes: 2 });
+  });
+
   test('a step whose counts are off the API shape counts nothing', async ($, on) => {
     fakeWorld(on);
     on('turn.step', answered({ ...USAGE, input_tokens: -5, output_tokens: 1.5 }));
@@ -975,7 +1083,6 @@ const KEPT = [
   '',
   'Tier: light',
   'Iterations: 2 (converged)',
-  'Cost: iteration 1: 1 min wall-clock, 1 leg',
   'Findings fixed inline: 0',
   'Findings deferred: 0',
 ].join('\n');
@@ -1171,7 +1278,7 @@ describe('the own-work note', () => {
     };
     expect(r.result).toContain('Churn: a.ts (3 of 3 fixing rounds)');
     expect(r.result).toContain('Growth: +3 -1');
-    expect(r.result).toContain('review-cycle wrote the Churn and Growth lines');
+    expect(r.result).toContain('and the Churn and Growth lines from the trees');
   });
   test('a round under a new session id, as after /clear, starts the churn afresh', async ($, on) => {
     fakeStore(on);

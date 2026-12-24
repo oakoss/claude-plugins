@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Store } from '../../hooks/base/store';
 import {
+  costLine,
   cycleOf,
   cyclesIn,
   isIncomplete,
@@ -13,7 +14,10 @@ import {
   recordCycle,
   rollupOf,
   type Cycle,
+  type IterationCost,
 } from '../../hooks/review/cycles';
+import { NO_SPEND, NOTHING_TOOK } from '../../hooks/review/spend';
+import type { KeptSpend, KeptTook } from '../../types';
 
 const BLOCK = `Review cycle complete.
 
@@ -194,127 +198,72 @@ describe('cycleOf', () => {
   });
 });
 
-const costOf = (line: string) => cycleOf(`Iterations: 1 (converged)\n${line}`, 'd', null).cost;
+const tookOf = (spend: KeptSpend, runs: KeptTook['runs'] = [], untimed = 0): KeptTook => ({
+  runs,
+  untimed,
+  spend,
+});
 
-const clause = (text: string) => costOf(`Cost: iteration 1: ${text}`)?.[0];
-
-const costed = (head: string, cost: string) =>
-  cycleOf(
-    `Tier: full\nIterations: 1 (converged)\nFindings fixed inline: 2\nFindings deferred: 1\nCost: ${cost}`,
-    '2026-11-12',
-    head,
-  );
+const tiered = (tier: string) =>
+  `Tier: ${tier}\nIterations: 1 (converged)\nFindings fixed inline: 1\n  - a (codex, above, iteration 1)\nFindings deferred: 1\n  - b (codex, below, iteration 1)`;
 
 const UNSPENT = { steps: null, input: null, cacheWrite: null, cacheRead: null, output: null };
 
-describe('the Cost line', () => {
-  const one = {
-    iteration: 1,
-    minutes: 12,
-    legs: 5,
-    subagentTokens: 253_086,
-    codexTokens: 1_812_691,
-    ...UNSPENT,
-    isPartial: false,
-  };
+// A cycle kept while the agent still wrote its own Cost line.
+const costed = (head: string, ...cost: Partial<IterationCost>[]): Cycle => ({
+  ...cycleOf(
+    'Tier: full\nIterations: 1 (converged)\nFindings fixed inline: 2\nFindings deferred: 1',
+    '2026-11-12',
+    head,
+  ),
+  ...(cost.length > 0 && {
+    cost: cost.map((c, i) => ({
+      iteration: i + 1,
+      minutes: null,
+      legs: null,
+      subagentTokens: null,
+      codexTokens: null,
+      isPartial: false,
+      ...c,
+    })),
+  }),
+});
 
-  test.each([
-    [
-      'the template’s commas',
-      'Cost: iteration 1: 12 min wall-clock, 5 legs, 253086 subagent tokens, 1812691 Codex tokens, iteration 2: 3 min wall-clock, 1 leg, 36458 subagent tokens',
-    ],
-    [
-      'a semicolon and thousands separators',
-      'Cost: iteration 1: 12 min wall-clock, 5 legs, 253,086 subagent tokens, 1,812,691 Codex tokens; iteration 2: 3 min wall-clock, 1 leg, 36,458 subagent tokens',
-    ],
-  ])('reads each iteration’s clause, joined by %s', (_, line) => {
-    expect(costOf(line)).toEqual([
-      one,
-      { ...one, iteration: 2, minutes: 3, legs: 1, subagentTokens: 36_458, codexTokens: null },
-    ]);
+test('a Cost line the agent wrote is not read', () => {
+  const block = `${BLOCK}\nCost: iteration 1: 3 min wall-clock, 2 legs`;
+  expect(cycleOf(block, 'd', null)).not.toHaveProperty('cost');
+});
+
+describe('costLine', () => {
+  const spend = { steps: 3, input: 6, cacheWrite: 40, cacheRead: 500, output: 1234 };
+  test('says what the gate measured', () => {
+    const { measured } = measuredOf(tookOf(spend, [[0, 90_000]]), [865_508], 0);
+    expect(costLine(measured)).toBe(
+      '1.5 min with a reviewer running, 1 run, 1,234 output tokens, 865,508 Codex tokens',
+    );
+    expect(costLine(measuredOf(tookOf(spend, [[0, 90_000]]), [], 0).measured)).not.toContain(
+      'Codex',
+    );
   });
-
-  test('reads a number a clause leaves out as null, and names a partial clause', () => {
-    expect(
-      costOf(
-        'Cost: iteration 1: 8.5 min wall-clock, 2 legs, 78474 subagent tokens, not reported: codex',
+  test('says what it could not time, and that the rest is too low', () => {
+    const { measured } = measuredOf(
+      tookOf(
+        spend,
+        [
+          [0, 60_000],
+          [60_000, 120_000],
+        ],
+        1,
       ),
-    ).toEqual([
-      {
-        iteration: 1,
-        minutes: 8.5,
-        legs: 2,
-        subagentTokens: 78_474,
-        codexTokens: null,
-        ...UNSPENT,
-        isPartial: true,
-      },
-    ]);
+      [],
+      2,
+    );
+    expect(costLine(measured)).toBe(
+      'at least 2 min with a reviewer running, 2 runs, 1 ended unseen, 2 still running, 1,234 output tokens',
+    );
   });
-
-  test("reads the legs' spend, as legSpend sums it", () => {
-    const [cost] =
-      costOf(
-        'Cost: iteration 1: 9 min wall-clock, 4 legs, 77,355 subagent tokens, 85 steps, 152 input, 214,834 cache-write, 4,135,370 cache-read, 45,148 output tokens',
-      ) ?? [];
-    expect(cost).toMatchObject({
-      subagentTokens: 77_355,
-      steps: 85,
-      input: 152,
-      cacheWrite: 214_834,
-      cacheRead: 4_135_370,
-      output: 45_148,
-    });
-  });
-
-  test('reads no spend from a number outside the run of five', () => {
-    const [cost] =
-      costOf(
-        'Cost: iteration 1: 2 legs, 900 subagent tokens, not reported: codex (stopped after 20 steps), review-2 output-checker',
-      ) ?? [];
-    expect(cost).toMatchObject(UNSPENT);
-  });
-
-  test.each([
-    ['Codex tokens unavailable (no session id)', true],
-    ['2 legs, not reported: codex', true],
-    ['2 legs, not reported: none', false],
-    ['2 legs, 10 subagent tokens', false],
-  ])('reads %j as missing usage: %s', (text, isPartial) => {
-    expect(clause(text)?.isPartial).toBe(isPartial);
-  });
-
-  test.each([
-    ['.5 min wall-clock', { minutes: null }],
-    ['1,234.5 min wall-clock', { minutes: 1234.5 }],
-    ['1.5 subagent tokens', { subagentTokens: null }],
-    ['1 leg, 500 Codex tokens', { subagentTokens: null, codexTokens: 500 }],
-    ['20 codex tokens', { codexTokens: 20 }],
-    [
-      '2 min wall-clock,2 legs,500 subagent tokens,800 Codex tokens',
-      { minutes: 2, legs: 2, subagentTokens: 500, codexTokens: 800 },
-    ],
-    ['1,234 subagent tokens', { subagentTokens: 1234 }],
-    [
-      '99999999999999999999 subagent tokens, 7 Codex tokens',
-      { subagentTokens: null, codexTokens: 7 },
-    ],
-  ])('reads %j whole or not at all', (text, read) => {
-    expect(clause(text)).toMatchObject(read);
-  });
-
-  test('skips a clause whose iteration number is too large to keep', () => {
-    expect(costOf('Cost: iteration 99999999999999999999: 2 min wall-clock')).toBeUndefined();
-  });
-
-  test.each([
-    ['no Cost line', 'Tier: full'],
-    ['not recorded', 'Cost: not recorded (the legs reported no usage)'],
-    ['no iteration clause', 'Cost: 12 min wall-clock, 5 legs'],
-    ['iteration 0', 'Cost: iteration 0: 12 min wall-clock'],
-  ])('keeps no cost for %s', (_, line) => {
-    expect(costOf(line)).toBeUndefined();
-    expect(cycleOf(`Iterations: 1 (converged)\n${line}`, 'd', null)).not.toHaveProperty('cost');
+  test('says no reviewer ran when none did', () => {
+    expect(costLine(measuredOf(NOTHING_TOOK, [], 0).measured)).toMatch(/^none measured \(/);
   });
 });
 
@@ -436,6 +385,23 @@ describe('rollupOf', () => {
     ]);
     expect([r.cycles, r.incomplete, r.fixedCount, r.later]).toEqual([2, 1, 3, 5]);
   });
+  test('splits its cycles by tier, an unread tier in neither', () => {
+    const { measured } = measuredOf(tookOf(NO_SPEND, [[0, 120_000]]), [], 0);
+    const r = rollupOf([
+      { ...cycleOf(tiered('light (prose)'), 'd', null), measured },
+      cycleOf(tiered('full'), 'd', null),
+      cycleOf(tiered('full'), 'd', null),
+      cycleOf(tiered('heavy'), 'd', null),
+    ]);
+    const one = { fixed: { ...ZERO, above: 1 }, deferred: { ...ZERO, below: 1 } };
+    expect(r.byTier.light).toEqual({ cycles: 1, minutes: 2, ...one });
+    expect(r.byTier.full).toEqual({
+      cycles: 2,
+      minutes: 0,
+      fixed: { ...ZERO, above: 2 },
+      deferred: { ...ZERO, below: 2 },
+    });
+  });
   test('has no mean with no counted iterations', () => {
     expect(rollupOf([]).meanIterations).toBeNull();
   });
@@ -444,13 +410,15 @@ describe('rollupOf', () => {
     const r = rollupOf([
       costed(
         'a1',
-        'iteration 1: 12 min wall-clock, 5 legs, 1000 subagent tokens, 9000 Codex tokens, iteration 2: 3.5 min wall-clock, 1 leg, 200 subagent tokens',
+        { minutes: 12, legs: 5, subagentTokens: 1000, codexTokens: 9000 },
+        { minutes: 3.5, legs: 1, subagentTokens: 200 },
       ),
       costed(
         'b2',
-        'iteration 1: 0.1 min wall-clock, 2 legs, 300 subagent tokens, iteration 2: 0.2 min wall-clock, 1 leg, not reported: codex',
+        { minutes: 0.1, legs: 2, subagentTokens: 300 },
+        { minutes: 0.2, legs: 1, isPartial: true },
       ),
-      costed('c3', 'not recorded (no usage reported)'),
+      costed('c3'),
     ]);
     expect(r.recent.map((c) => c.cost?.minutes)).toEqual([15.5, 0.3, undefined]);
     expect(r.recent.map((c) => c.cost?.isPartial)).toEqual([false, true, undefined]);
@@ -470,8 +438,8 @@ describe('rollupOf', () => {
   });
   test('lists the newest cycles with their commit, cost and findings, oldest first', () => {
     const r = rollupOf([
-      costed('a1', 'iteration 1: 12 min wall-clock, 5 legs, 1000 subagent tokens'),
-      costed('b2', 'not recorded (no usage reported)'),
+      costed('a1', { minutes: 12, legs: 5, subagentTokens: 1000 }),
+      costed('b2'),
     ]);
     const row = { date: '2026-11-12', tier: 'full', iterations: 1, fixed: 2, deferred: 1 };
     expect(r.recent).toEqual([
@@ -491,11 +459,11 @@ describe('rollupOf', () => {
     ]);
   });
   test('totals the largest token count it keeps without rounding it', () => {
-    const r = rollupOf([costed('a1', 'iteration 1: 9007199254740991 subagent tokens')]);
+    const r = rollupOf([costed('a1', { subagentTokens: 9_007_199_254_740_991 })]);
     expect(r.recent[0]?.cost?.subagentTokens).toBe(Number.MAX_SAFE_INTEGER);
   });
   test(`lists at most the newest ${RECENT}`, () => {
-    const many = Array.from({ length: RECENT + 2 }, (_, i) => costed(`h${i}`, 'not recorded'));
+    const many = Array.from({ length: RECENT + 2 }, (_, i) => costed(`h${i}`));
     const heads = rollupOf(many).recent.map((c) => c.head);
     expect([heads.length, heads[0], heads.at(-1)]).toEqual([RECENT, 'h2', `h${RECENT + 1}`]);
   });
@@ -518,6 +486,9 @@ function memoryStore(): Store {
 }
 
 const cycle = (n: number): Cycle => ({ ...cycleOf(BLOCK, 'd', null), iterations: n });
+const never = (): never => {
+  throw new Error('nothing measured');
+};
 const iterationsIn = async (s: Store) => {
   const kept = await readCycles(s, '/r/.git');
   return kept.map((c) => c.iterations);
@@ -525,34 +496,50 @@ const iterationsIn = async (s: Store) => {
 
 describe("the gate's own count", () => {
   const legSpend = { steps: 3, input: 6, cacheWrite: 40, cacheRead: 500, output: 70 };
-  test('sums the legs, a leg with no spend counting as one that spent nothing seen', () => {
-    expect(measuredOf([legSpend, legSpend, null], [100, 250])).toEqual({
-      measured: {
-        codexTokens: 350,
-        steps: 6,
-        input: 12,
-        cacheWrite: 80,
-        cacheRead: 1000,
-        output: 140,
-      },
+  test('is the total, with the Codex logs read', () => {
+    const took = tookOf(
+      legSpend,
+      [
+        [0, 60_000],
+        [30_000, 90_000],
+      ],
+      1,
+    );
+    expect(measuredOf(took, [100, 250], 2).measured).toEqual({
+      codexTokens: 350,
+      minutes: 1.5,
+      runs: 2,
+      untimed: 1,
+      running: 2,
+      ...legSpend,
     });
   });
+  test.each([
+    ['ended unseen', 1, 0],
+    ['still running', 0, 1],
+  ])('a cycle with a leg %s is partial', (_, untimed, running) => {
+    const { measured } = measuredOf(tookOf(legSpend, [[0, 60_000]], untimed), [], running);
+    const r = rollupOf([{ ...cycleOf(BLOCK, 'd', null), measured }]);
+    expect([r.cost.partial, r.recent[0]?.cost?.isPartial]).toEqual([1, true]);
+  });
   test('says nothing of Codex when no log was read, and nothing at all with neither', () => {
-    expect(measuredOf([legSpend], []).measured?.codexTokens).toBeNull();
-    expect(measuredOf([], [])).toEqual({});
+    expect(measuredOf(tookOf(legSpend), [], 0).measured?.codexTokens).toBeNull();
+    expect(measuredOf(NOTHING_TOOK, [], 0)).toEqual({});
   });
   test('counts a cycle whose summary states no cost', () => {
-    const { measured } = measuredOf([legSpend], []);
+    const { measured } = measuredOf(tookOf(legSpend, [[0, 60_000]]), [], 0);
     const r = rollupOf([{ ...cycleOf(BLOCK, 'd', null), cost: undefined, measured }]);
-    expect(r.cost).toMatchObject({ cycles: 1, steps: 3, minutes: 0 });
-    expect(r.recent[0]?.cost).toMatchObject({ steps: 3, minutes: null });
+    expect(r.cost).toMatchObject({ cycles: 1, steps: 3, minutes: 1, legs: 1 });
+    expect(r.recent[0]?.cost).toMatchObject({ steps: 3, minutes: 1 });
   });
-  test('stands for the spend and Codex tokens the summary states', () => {
-    const block = `${BLOCK}\nCost: iteration 1: 3 min wall-clock, 2 legs, 50 subagent tokens, 1 steps, 1 input, 1 cache-write, 1 cache-read, 1 output tokens`;
-    const stated = cycleOf(block, 'd', null);
-    const { measured } = measuredOf([legSpend], [900]);
-    const cost = rollupOf([{ ...stated, measured }]).recent[0]?.cost;
-    expect(cost).toMatchObject({ minutes: 3, legs: 2, steps: 3, cacheRead: 500, codexTokens: 900 });
+  test('stands for what an older summary stated, but a time it did not measure', () => {
+    const stated = costed('a1', { minutes: 3, legs: 2, codexTokens: 5 });
+    const { measured } = measuredOf(tookOf(legSpend, [[0, 60_000]]), [900], 0);
+    const now = rollupOf([{ ...stated, measured }]).recent[0]?.cost;
+    expect(now).toMatchObject({ minutes: 1, legs: 1, steps: 3, codexTokens: 900 });
+    const { minutes: _m, runs: _r, untimed: _u, running: _n, ...older } = measured ?? never();
+    const then = rollupOf([{ ...stated, measured: older }]).recent[0]?.cost;
+    expect(then).toMatchObject({ minutes: 3, legs: 2, steps: 3, codexTokens: 900 });
   });
 });
 
@@ -674,19 +661,28 @@ describe('the cycle store', () => {
   test("keeps the gate's own count beside the stated cost, and drops a malformed one", async () => {
     const s = memoryStore();
     const legSpend = { steps: 3, input: 6, cacheWrite: 40, cacheRead: 500, output: 70 };
-    const { measured } = measuredOf([legSpend, null], [900]);
+    const { measured } = measuredOf(tookOf(legSpend, [[0, 60_000]]), [900], 0);
     await recordCycle(s, '/r/.git', { ...cycle(1), cost: [spent], measured }, 1, 't');
-    const bad = { ...measured, steps: -1 } as Cycle['measured'];
-    await recordCycle(s, '/r/.git', { ...cycle(2), cost: [spent], measured: bad }, 2, 't');
+    for (const [i, part] of [
+      { steps: -1 },
+      { minutes: -1 },
+      { minutes: null },
+      { runs: 1.5 },
+      { untimed: -1 },
+      { running: 0.5 },
+    ].entries()) {
+      const bad = { ...measured, ...part } as Cycle['measured'];
+      await recordCycle(s, '/r/.git', { ...cycle(2), cost: [spent], measured: bad }, 2 + i, 't');
+    }
     const kept = await readCycles(s, '/r/.git');
     expect(kept.map((c) => c.measured)).toEqual([measured]);
   });
-  test('keeps a cycle whose Cost line states a number too large to keep', async () => {
+  test("reads the gate's own count kept before it measured time", async () => {
     const s = memoryStore();
-    const block = `${BLOCK}\nCost: iteration 1: 2 min wall-clock, 99999999999999999999 subagent tokens`;
-    await recordCycle(s, '/r/.git', cycleOf(block, 'd', null), 1, 't');
+    const measured = { codexTokens: null, ...NO_SPEND, steps: 3 };
+    await recordCycle(s, '/r/.git', { ...cycle(1), measured }, 1, 't');
     const kept = await readCycles(s, '/r/.git');
-    expect(kept.map((c) => c.cost?.[0]?.subagentTokens)).toEqual([null]);
+    expect(kept.map((c) => c.measured)).toEqual([measured]);
   });
   test.each([
     ['an unknown exit', { exit: 'gone' }],

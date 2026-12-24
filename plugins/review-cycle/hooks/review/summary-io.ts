@@ -2,16 +2,10 @@ import { ensureRoot, gitOf, STORE_TAG, storeOf, within, type $ } from '../base/e
 import { currentBranchOf, headOf, messageOf, treeOf, worktreeTree } from '../base/git';
 import { EMPTY_TREE } from '../base/repo-config';
 import { churnLines, readChurn } from './churn';
-import {
-  cycleOf,
-  isSummary,
-  measuredOf,
-  missingFields,
-  recordCycle,
-  withChurnLines,
-} from './cycles';
+import { takeCost } from './cost';
+import { costLine, cycleOf, isSummary, missingFields, recordCycle, withLines } from './cycles';
 import { keepReview } from './keep';
-import { churnUnread, endChurn, endCycle, reviewState } from './state';
+import { churnUnread, endChurn, endCycle, reviewState, settleEndedLegs } from './state';
 import { summaryText } from './summary';
 
 export async function registerSummary($: $): Promise<void> {
@@ -41,19 +35,24 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
   const lines = await within($, churnFor($), "reading the cycle's churn").catch((error: unknown) =>
     unknown(messageOf(error)),
   );
-  const text = withChurnLines(given, lines);
+  await within($, settle($), 'listing the agents').catch(() => null);
+  const taken = takeCost();
+  const cost = costLine(taken.measured);
+  const text = withLines(given, { cost, ...lines });
   const read = !lines.churn.startsWith('unknown (');
   const wrote =
     text === given
       ? []
       : [
           read
-            ? 'review-cycle wrote the Churn and Growth lines from the trees its review rounds were given.'
-            : 'review-cycle wrote the Churn and Growth lines as unknown: it could not read them from its review rounds.',
+            ? 'review-cycle wrote the Cost line from the reviewers it saw run, and the Churn and Growth lines from the trees its review rounds were given.'
+            : 'review-cycle wrote the Cost line from the reviewers it saw run, and the Churn and Growth lines as unknown: it could not read them from its review rounds.',
         ];
   const missing = missingFields(text, reviewState.held);
   if (missing.length > 0 && !reviewState.summaryWarned) {
     reviewState.summaryWarned = true;
+    taken.putBack();
+    void keepReview($);
     const ask = `review-cycle did not keep this cycle yet: it needs ${missing.join('; ')}. Pass the summary again with those filled in, or as it is to keep it without.`;
     return { result: [text, ...wrote, ask].join('\n\n') };
   }
@@ -62,13 +61,25 @@ export async function onSummary($: $, e: unknown): Promise<{ result: string }> {
   let note: string | null;
   const seen: Seen = { pruneError: null };
   try {
-    note = await within($, recordSummary($, text, seen), 'recording the review cycle');
+    note = await within(
+      $,
+      recordSummary($, text, seen, taken).catch((error: unknown) => {
+        taken.putBack();
+        void keepReview($);
+        throw error;
+      }),
+      'recording the review cycle',
+    );
   } catch (error) {
     const first =
       seen.pruneError === null ? '' : `; removing older cycles failed first: ${seen.pruneError}`;
     note = `review-cycle may not have kept this cycle for its rollup (${messageOf(error)}${first}).`;
   }
   return { result: [text, ...wrote, ...(note === null ? [] : [note])].join('\n\n') };
+}
+
+async function settle($: $): Promise<void> {
+  settleEndedLegs(await $.agent.list());
 }
 
 const NOT_A_SUMMARY =
@@ -97,9 +108,17 @@ let cyclesAt = 0;
 // What a recording that never answers had met, null once its own error says it.
 type Seen = { pruneError: string | null };
 
-async function recordSummary($: $, text: string, seen: Seen): Promise<string | null> {
+async function recordSummary(
+  $: $,
+  text: string,
+  seen: Seen,
+  { measured, putBack }: ReturnType<typeof takeCost>,
+): Promise<string | null> {
   const root = await ensureRoot($);
-  if (!root) return 'review-cycle did not keep this cycle for its rollup: not in a git repository.';
+  if (!root) {
+    putBack();
+    return 'review-cycle did not keep this cycle for its rollup: not in a git repository.';
+  }
   const now = await $.clock.now();
   const at = (cyclesAt = Math.max(now, cyclesAt + 1));
   // HEAD names the commit Phase 10 made, or the one before when it made none;
@@ -118,20 +137,10 @@ async function recordSummary($: $, text: string, seen: Seen): Promise<string | n
     tree,
     ...(branch === null ? {} : { branch }),
   };
-  // Taken with no await between, so a summary running beside this one cannot
-  // count the same legs, and put back if the cycle is not kept.
-  const finished = [...reviewState.legs].filter(([, l]) => l.counts && l.done);
-  const codex = [...reviewState.codexRead];
-  for (const [id] of finished) reviewState.legs.delete(id);
-  reviewState.codexRead.clear();
-  const measured = measuredOf(
-    finished.map(([, l]) => l.spend ?? null),
-    codex.map(([, n]) => n),
-  );
   const kept = await recordCycle(
     storeOf($),
     root.common,
-    { ...cycle, ...measured },
+    { ...cycle, ...(measured && { measured }) },
     at,
     STORE_TAG,
     (error) => {
@@ -139,8 +148,6 @@ async function recordSummary($: $, text: string, seen: Seen): Promise<string | n
     },
   ).catch((error: unknown) => {
     seen.pruneError = null;
-    for (const [id, leg] of finished) reviewState.legs.set(id, leg);
-    for (const [path, n] of codex) reviewState.codexRead.set(path, n);
     throw error;
   });
   endCycle();

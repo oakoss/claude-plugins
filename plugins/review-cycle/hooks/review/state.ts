@@ -1,10 +1,11 @@
 import type { Timer } from 'claude-code';
 
-import type { KeptReview, KeptSpend } from '../../types';
+import type { KeptReview, KeptSpend, KeptTook } from '../../types';
 import type { Equal } from '../base/equal';
 import type { Capture } from './containment';
 import type { CoverageRows } from './coverage-git';
 import type { RestoredReview } from './kept';
+import { addTook, NO_SPEND, NOTHING_TOOK } from './spend';
 import { describeUncovered, uncoveredOf, type Review } from './witness';
 
 // `spawnTree` is null when the tree could not be read as the leg started; such
@@ -21,6 +22,8 @@ export type Leg = {
   // Fires once the leg outlives its budget; cancelled when it finishes.
   timer: Timer | null;
   spawnedAt: number;
+  runFrom: number;
+  isLost: boolean;
   capped: boolean;
   // A report of it counted, so a later answer without a receipt drops nothing.
   counted: boolean;
@@ -94,6 +97,8 @@ export type ReviewState = {
   churnSession: string | null;
   // A round of this cycle held (ownWork.hold), so its summary needs a Premise.
   held: boolean;
+  // What the legs took since the last kept summary (cost.ts).
+  took: KeptTook;
   summaryWarned: boolean;
   // Read at a turn's end so a render never runs git; `stale` lets a turn that
   // changed no files skip the read (186 ms measured on 390 files).
@@ -121,6 +126,7 @@ export const reviewState: ReviewState = {
   roundTrees: [],
   churnSession: null,
   held: false,
+  took: NOTHING_TOOK,
   summaryWarned: false,
   hint: { unreviewed: 0, held: false, stale: true },
 };
@@ -208,6 +214,35 @@ export function drop(agentId: string, text: string): void {
   reviewState.dropped.push({ agentId, text, old: false });
 }
 
+// The cycle's cost is totalled in `took`, apart from the legs: one sent back,
+// stopped or still running changes nothing it took before.
+
+// The leg answered at `now`, null when the clock could not be read. One that
+// answers again with no spawn between was at work since its last answer.
+export function endRun(leg: Leg, now: number | null): void {
+  if (!leg.counts) return;
+  const end = now === null ? null : Math.max(now, leg.runFrom);
+  reviewState.took = addTook(reviewState.took, {
+    runs: end === null ? [] : [[leg.runFrom, end]],
+    // A leg given up on that answers after all is no longer untimed.
+    untimed: (end === null ? 1 : 0) - (leg.isLost ? 1 : 0),
+    spend: NO_SPEND,
+  });
+  leg.isLost = false;
+  leg.runFrom = end ?? leg.runFrom;
+}
+
+// The leg ended without answering, so when is unknown.
+export function loseRun(leg: Leg): void {
+  if (!leg.counts || leg.isLost) return;
+  leg.isLost = true;
+  reviewState.took = addTook(reviewState.took, { ...NOTHING_TOOK, untimed: 1 });
+}
+
+export function addStep(leg: Leg, spend: KeptSpend): void {
+  if (leg.counts) reviewState.took = addTook(reviewState.took, { ...NOTHING_TOOK, spend });
+}
+
 const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
 
 // A leg that ended without a turn.complete reads as running until this; a
@@ -216,7 +251,9 @@ const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed']);
 export function settleEndedLegs(agents: readonly { id: string; status: string }[]): void {
   const alive = new Set(agents.filter((a) => !ENDED.has(a.status)).map((a) => a.id));
   for (const [id, leg] of reviewState.legs) {
-    if (inFlight(leg) && !alive.has(id)) leg.done = true;
+    if (!inFlight(leg) || alive.has(id)) continue;
+    leg.done = true;
+    loseRun(leg);
   }
 }
 
@@ -227,6 +264,7 @@ export function settleEndedLegs(agents: readonly { id: string; status: string }[
 export function leaveWorktree(tree: string | null): void {
   for (const [id, leg] of reviewState.legs) {
     if (!inFlight(leg)) continue;
+    loseRun(leg);
     leg.counts = false;
     drop(id, `${leg.type}: the session moved to another worktree while it ran`);
   }

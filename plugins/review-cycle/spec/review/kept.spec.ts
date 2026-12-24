@@ -17,6 +17,8 @@ const leg = (done: boolean, capped = false) => ({
   capped,
   counted: false,
   spawnedAt: 1000,
+  runFrom: 1000,
+  isLost: false,
 });
 
 const SPEND = { steps: 2, input: 4, cacheWrite: 10, cacheRead: 80, output: 6 };
@@ -45,6 +47,7 @@ function source(): KeptReviewSource {
     roundTrees: ['t0', 't1'],
     churnSession: 's1',
     held: true,
+    took: { runs: [[1000, 61_000]], untimed: 1, spend: SPEND },
   };
 }
 

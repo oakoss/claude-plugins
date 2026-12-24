@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Git } from '../../hooks/base/git';
 import { churnLines, churnOf, parseShortstat, readChurn } from '../../hooks/review/churn';
-import { missingFields, withChurnLines } from '../../hooks/review/cycles';
+import { missingFields, withLines } from '../../hooks/review/cycles';
 
 describe('churnOf', () => {
   test('names the files every fixing round changed, once two rounds fixed', () => {
@@ -113,19 +113,19 @@ describe('readChurn', () => {
   });
 });
 
-describe('withChurnLines', () => {
-  const lines = { churn: 'a.ts (2 of 2 fixing rounds)', growth: '+5 -1' };
+describe('withLines', () => {
+  const lines = { cost: '3 min', churn: 'a.ts (2 of 2 fixing rounds)', growth: '+5 -1' };
 
   test("replaces the agent's own lines", () => {
-    const text = 'Tier: full\nChurn: none\nGrowth: +999 -0\nFindings fixed inline: 0';
-    expect(withChurnLines(text, lines)).toBe(
-      'Tier: full\nChurn: a.ts (2 of 2 fixing rounds)\nGrowth: +5 -1\nFindings fixed inline: 0',
+    const text = 'Tier: full\nCost: 9 min\nChurn: none\nGrowth: +999 -0\nFindings fixed inline: 0';
+    expect(withLines(text, lines)).toBe(
+      'Tier: full\nCost: 3 min\nChurn: a.ts (2 of 2 fixing rounds)\nGrowth: +5 -1\nFindings fixed inline: 0',
     );
   });
 
   test('adds them before the findings when the block has none', () => {
-    expect(withChurnLines('Tier: full\nFindings fixed inline: 0', lines)).toBe(
-      'Tier: full\nChurn: a.ts (2 of 2 fixing rounds)\nGrowth: +5 -1\nFindings fixed inline: 0',
+    expect(withLines('Tier: full\nFindings fixed inline: 0', lines)).toBe(
+      'Tier: full\nCost: 3 min\nChurn: a.ts (2 of 2 fixing rounds)\nGrowth: +5 -1\nFindings fixed inline: 0',
     );
   });
 });
@@ -134,20 +134,17 @@ describe('missingFields', () => {
   test('names each field the rollup reads that the block left out', () => {
     expect(missingFields('Iterations: 1 (converged)')).toEqual([
       '`Tier:` opening with light or full',
-      '`Cost:`',
       '`Findings fixed inline:` opening with a count',
       '`Findings deferred:` opening with a count',
     ]);
-    expect(
-      missingFields('Tier: full\nCost: 1 min\nFindings fixed inline: three\nFindings deferred: 0'),
-    ).toEqual(['`Findings fixed inline:` opening with a count']);
-    const full =
-      'Tier: light\nIterations: 1\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
+    expect(missingFields('Tier: full\nFindings fixed inline: three\nFindings deferred: 0')).toEqual(
+      ['`Findings fixed inline:` opening with a count'],
+    );
+    const full = 'Tier: light\nIterations: 1\nFindings fixed inline: 0\nFindings deferred: 0';
     expect(missingFields(full)).toEqual([]);
   });
 
-  const filled =
-    'Tier: full\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
+  const filled = 'Tier: full\nFindings fixed inline: 0\nFindings deferred: 0';
   const premise =
     '`Premise:` naming the assumption the held fixes shared and the run that tested it, or `none shared` and why';
 

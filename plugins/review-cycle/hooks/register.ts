@@ -47,7 +47,14 @@ import {
 import { onScratch, onSweep, registerScratch } from './review/scratch';
 import { onCompact, onReviewSkill, onSkill, onSubagentSkill } from './review/skills';
 import { isSpend, NO_SPEND, spentWith } from './review/spend';
-import { anyInFlight, claimChurn, leaveWorktree, reviewState, runningLeg } from './review/state';
+import {
+  addStep,
+  anyInFlight,
+  claimChurn,
+  leaveWorktree,
+  reviewState,
+  runningLeg,
+} from './review/state';
 import { recallMovedReviews } from './review/stored-reviews-io';
 import { SUMMARY_TOOL, summaryHeader } from './review/summary';
 import { onSummary, registerSummary } from './review/summary-io';
@@ -350,10 +357,12 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     const r = yield* next(e);
     const leg = e.agentId === undefined ? undefined : reviewState.legs.get(e.agentId);
+    const step = r.usage && spentWith(NO_SPEND, r.usage);
     const spent = leg && r.usage && spentWith(leg.spend ?? NO_SPEND, r.usage);
     // A count off the API's shape would make the kept record one isKept refuses.
-    if (leg && spent && isSpend(spent)) {
+    if (leg && step && spent && isSpend(step) && isSpend(spent)) {
       leg.spend = spent;
+      addStep(leg, step);
       void keep($);
     }
     return r;

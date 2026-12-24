@@ -1,5 +1,6 @@
 import { PUBLISH_SHAPE } from './publish/kept';
 import { GATE_SHAPE } from './review/kept';
+import { NOTHING_TOOK } from './review/spend';
 
 // A scripted git: trees are maps of path to content, the working tree is
 // `world.work`, and HEAD points at a commit whose tree is `world.commits[head]`.
@@ -632,6 +633,7 @@ export function keptRecord(over: Record<string, unknown>) {
     roundTrees: [],
     churnSession: null,
     held: false,
+    took: NOTHING_TOOK,
     ...over,
   };
 }
