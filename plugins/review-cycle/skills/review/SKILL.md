@@ -134,7 +134,7 @@ There is no marker to set: the gate watches the reviewers spawn and complete. Af
 
 **Before the first fan-out, call `mcp__review-cycle__scratch` once** and use the path it returns as `<SCRATCH>` in every reviewer prompt this cycle. A leg that stalls or is dropped cleans up nothing, so the cycle sweeps that directory itself in Phase 9. If the tool is missing or fails, send the prompts with a bare `mktemp -d` and say so in the summary.
 
-**Mark the iteration before spawning anything.** Call the `mcp__review-cycle__status` tool and record its `worktreeTree` (this iteration's `<spawnTree>`, which Phase 6 diffs against; keep every iteration's), the count of its `reviewerChanges`, and the time (`date +%s`, the start of the iteration's wall-clock) into the Phase 9 summary draft as you take them. Write any scratch file outside the repository; one inside it is a change no reviewer saw.
+**Mark the iteration before spawning anything.** Call the `mcp__review-cycle__status` tool and record its `worktreeTree` (this iteration's `<spawnTree>`, which Phase 6 diffs against; keep every iteration's) and the count of its `reviewerChanges` into the Phase 9 summary draft as you take them. Write any scratch file outside the repository; one inside it is a change no reviewer saw.
 
 `reviewerChanges` names each Claude reviewer command during which the gate saw the repository change (HEAD, the staged content, the working tree, or the local or worktree git config, where an identity would mis-author later commits), or could not check (a failed read); it resets at each commit, so read only the entries added since your count. For the Codex leg, which the gate cannot watch, `mcp__review-cycle__codex_log`'s `repository` names what changed since `codex_command` built its command. Neither sees the excluded paths (`.beads/**`, `.trekker/**`, editor directories, the project's `ignore` patterns), gitignored files, or `.git/` beyond HEAD, which is why reviewers work outside the repository; and the gate misses a change after a reviewer's background command returns.
 
@@ -261,7 +261,7 @@ Verify cheaply before deciding whether the fixes need another fan-out:
 
 **Count the findings this cycle's fixes caused, before Phase 5 applies any.** From iteration 2, as each round's legs report, pass every finding the iteration's legs reported to `mcp__review-cycle__status` as `findings` (`[]` when none), each with its path relative to `<PROJECT_ROOT>` and line, and `fixWrong: true` when it says a fix is wrong, with iteration 1's spawnTree as `since`, and `confirmation: true`, which never holds, for a confirmation pass or any pass after the loop (Phases 8, 10, 11). `ownWork` counts as the fixes' those citing a line they changed or saying one is wrong. Record `iteration N: <ownWork.counted>`. When `ownWork.hold` is true, the loop is generating its own work: hold every finding as at the ceiling, one showing a fix is wrong included, so Phase 10 makes the structural fix instead of more patches. When the tool is missing or `ownWork` holds an error, count the same way by hand against `git diff <iteration 1's spawnTree> <spawnTree>`, and treat a non-confirmation iteration where most came from the fixes as `ownWork.hold`.
 
-**Record each iteration's cost as its legs report.** Take the time again (`date +%s`); the difference from Phase 3's is the iteration's wall-clock. A subagent can notify more than once with its running usage (`subagent_tokens`, `duration_ms`), so keep only its latest; `subagent_tokens` is the size of its final context, not what it spent. What the legs spent the summary tool counts itself, from the gate's record of each finished reviewer leg and of each finished Codex log `mcp__review-cycle__codex_log` read, so read every Codex leg's log with that tool once it finishes. Capped legs report no notification usage; name them as not reported. The minutes and legs cover loop iterations only, not Phases 7 and 8.
+**Read every Codex leg's log with `mcp__review-cycle__codex_log` once it finishes**: the summary tool writes the `Cost:` line itself, from the reviewer legs the gate saw run and the Codex logs that tool read.
 
 Then decide. The loop converges on an iteration that applies **no** fixes: every fix is content no reviewer has seen, and the gate refuses its push until one does.
 
@@ -345,7 +345,6 @@ Churn: none | <files every fixing round changed (N of N fixing rounds)>
 Growth: none | <+A -D from this cycle's fixes>
 Convergence: iteration 1 only | <iteration N: X of Y from this cycle's fixes[ (confirmation pass)]>, ...
 Premise: <only after a held round: the assumption the held fixes shared — the run that tested it, and what it showed> | none shared (<why>)
-Cost: <iteration N: W min wall-clock, L legs, T subagent tokens[, not reported: <legs>]>, ... | not recorded (<reason>)
 Scratch swept: <N processes ended, directory removed> | <errors> | not swept (<reason>)
 Findings fixed inline: X
   - file:line — issue (source, above | below, iteration N)

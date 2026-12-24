@@ -654,6 +654,7 @@ const row = (tool: string, input: unknown) => ({
 });
 
 // The lines the summary tool fills when no review round ran in the test.
+const NO_COST = 'Cost: none measured (no reviewer ran since the last summary)';
 const NO_CHURN = [
   'Churn: unknown (no review round kept for this cycle)',
   'Growth: unknown (no review round kept for this cycle)',
@@ -705,7 +706,7 @@ describe('the summary tool', () => {
       'Tier: full',
       'Iterations: 2 (converged)',
       "Convergence: iteration 2: 1 of 2 from this cycle's fixes",
-      'Cost: iteration 1: 12 min wall-clock, 5 legs, 253086 subagent tokens, 1812691 Codex tokens, iteration 2: 3 min wall-clock, 1 leg, 36458 subagent tokens',
+      NO_COST,
       NO_CHURN,
       'Findings fixed inline: 2',
       '  - a.ts:1 — misses the empty case (code-reviewer, above)',
@@ -730,14 +731,14 @@ describe('the summary tool', () => {
       selfCaused: 1,
     });
     expect(status.cycles.byLeg['pr-test-analyzer'].fixed.below).toBe(1);
-    const spent = { minutes: 15, legs: 6, subagentTokens: 289_544, codexTokens: 1_812_691 };
+    const spent = { minutes: 0, legs: 0, subagentTokens: 0, codexTokens: 0 };
     const none = { steps: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
-    expect(status.cycles.cost).toEqual({ cycles: 1, partial: 0, ...spent, ...none });
+    expect(status.cycles.cost).toEqual({ cycles: 0, partial: 0, ...spent, ...none });
     expect(status.cycles.recent).toMatchObject([
-      { tier: 'full', iterations: 2, fixed: 2, deferred: 0, cost: { ...spent, isPartial: false } },
+      { tier: 'full', iterations: 2, fixed: 2, deferred: 0, cost: null },
     ]);
   });
-  const FULL = `${BLOCK}\nIterations: 1 (converged)\nConvergence: iteration 1 only\nCost: iteration 1: 1 min wall-clock, 1 leg\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
+  const FULL = `${BLOCK}\nIterations: 1 (converged)\nConvergence: iteration 1 only\n${NO_COST}\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
   test('keeps two cycles summarized at once as two', async ($, on) => {
     const store = fakeStore(on);
     fakeWorld(on);
@@ -753,11 +754,10 @@ describe('the summary tool', () => {
     const id = await legUnderWay($);
     await step($, id);
     await finishLeg($, id, false);
-    const costed = FULL.replace(/^Cost:.*$/m, 'Cost: iteration 1: 2 min wall-clock, 1 leg');
-    await summarize($, costed);
+    await summarize($, FULL);
     const first = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
     expect(first.cycles.recent.at(-1).cost).toMatchObject({
-      minutes: 2,
+      minutes: 0,
       legs: 1,
       steps: 1,
       input: 2,
@@ -765,9 +765,9 @@ describe('the summary tool', () => {
       codexTokens: null,
     });
     expect(first.legSpend).toEqual([]);
-    await summarize($, costed);
+    await summarize($, FULL);
     const second = statusOf(await $.tool.call({ tool: 'mcp__review-cycle__status', rollup: true }));
-    expect(second.cycles.recent.at(-1).cost).toMatchObject({ minutes: 2, steps: null });
+    expect(second.cycles.recent.at(-1).cost).toBeNull();
   });
   test("keeps a finished leg's spend for the next summary when the store refuses one", async ($, on) => {
     const opts: { refuse?: string } = { refuse: 'disk full' };
@@ -826,9 +826,13 @@ describe('the summary tool', () => {
       `${BLOCK}\n\nreview-cycle did not keep this cycle for its rollup: the block has no \`Iterations:\` line.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
-    const partial = `${BLOCK}\nIterations: 2 (converged)\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`;
+    const partial =
+      `${BLOCK}\nIterations: 2 (converged)\n${NO_COST}\n${NO_CHURN}\nFindings fixed inline: 0\nFindings deferred: 0`.replace(
+        /^Tier:.*\n/m,
+        '',
+      );
     expect(await summarize($, partial)).toBe(
-      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Cost:\`. Pass the summary again with those filled in, or as it is to keep it without.`,
+      `${partial}\n\nreview-cycle did not keep this cycle yet: it needs \`Tier:\` opening with light or full. Pass the summary again with those filled in, or as it is to keep it without.`,
     );
     expect(cycleKeys(store)).toHaveLength(0);
     expect(await summarize($, partial)).toBe(partial);
@@ -861,12 +865,14 @@ describe('the summary tool', () => {
           : null,
     });
     await ($ as any).session.start({ source: 'startup' });
-    const partial = `${BLOCK}\nIterations: 1 (converged)\nChurn: none\nGrowth: none\nFindings fixed inline: 0\nFindings deferred: 0`;
+    const partial = `Iterations: 1 (converged)\nChurn: none\nGrowth: none\nFindings fixed inline: 0\nFindings deferred: 0`;
     const first = await summarize($, partial);
-    expect(first).toContain('review-cycle wrote the Churn and Growth lines as unknown');
-    expect(first).toContain('it needs `Cost:`');
+    expect(first).toContain(
+      'review-cycle wrote the Cost line from the reviewers it saw run, and the Churn and Growth lines as unknown',
+    );
+    expect(first).toContain('it needs `Tier:`');
     expect(await summarize($, partial)).toContain('not in a git repository');
-    expect(await summarize($, partial)).toContain('it needs `Cost:`');
+    expect(await summarize($, partial)).toContain('it needs `Tier:`');
   });
   test("keeps a cycle with its commit's tree", async ($, on) => {
     const store = fakeStore(on);

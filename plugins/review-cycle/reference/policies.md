@@ -38,7 +38,7 @@ Avoid:
 - Cross-references that belong in the PR description ("added for X", "used by Y")
 - Comments narrating change history ("previously", "no longer", "as it did before the refactor") — state the current invariant; the story belongs in the commit message
 - Multi-line comments on trivial code
-- AI-flavored phrasings ("Here we...", "Let's...", "This...")
+- AI-flavored phrasings ("Here we...", "Let's...", "This function handles...")
 - Labels on test cases or inputs that already read clearly
 - Narrating the assertion or call on the next line
 - Summarizing a function short enough to read

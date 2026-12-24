@@ -74,7 +74,7 @@ const counted = async ($: any, since: unknown, findings: object[], confirmation?
 // Phase 9 sweeps before the summary, and the sweep ends the round.
 const PREMISE_ASK = 'it needs `Premise:` naming the assumption the held fixes shared';
 const CONVERGED =
-  'Tier: full\nIterations: 3 (converged)\nCost: iteration 1: 1 min\nFindings fixed inline: 0\nFindings deferred: 0';
+  'Tier: full\nIterations: 3 (converged)\nFindings fixed inline: 0\nFindings deferred: 0';
 const summarized = async ($: any) =>
   (
     (await $.tool.call({ tool: 'mcp__review-cycle__summary', text: CONVERGED })) as {

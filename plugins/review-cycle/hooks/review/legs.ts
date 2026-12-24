@@ -5,7 +5,17 @@ import { currentBranchOf, reviewablePaths, reviewBase, worktreeTree, type Repo }
 import { baseState } from '../base/state';
 import { nudgeReview } from './nudge-io';
 import { nextRound } from './rounds';
-import { addRoundTree, claimChurn, drop, LEG_BUDGET_MS, reviewState, type Leg } from './state';
+import {
+  endRun,
+  inFlight,
+  loseRun,
+  addRoundTree,
+  claimChurn,
+  drop,
+  LEG_BUDGET_MS,
+  reviewState,
+  type Leg,
+} from './state';
 import { storeReview } from './stored-reviews-io';
 import { hasReceipt, isReviewerType } from './witness';
 
@@ -67,6 +77,16 @@ export async function onAgentSpawn(
   if (isLeg && 'agentId' in r && r.agentId) {
     if (spawnTree === null) drop(r.agentId, `${e.subagentType}: ${why}`);
     const counts = !reviewState.turn.prWindow;
+    const [spawnedAt, session] = await Promise.all([
+      $.clock.now(),
+      $.session.id().catch(() => null),
+    ]);
+    // A /clear fires no session.start, so a round checks whose cycle it joins,
+    // before the leg is one of the cycle's.
+    if (counts) claimChurn(session);
+    // legSpend sums a leg over every round it was sent.
+    const earlier = reviewState.legs.get(r.agentId);
+    if (earlier && inFlight(earlier)) loseRun(earlier);
     const leg: Leg = {
       type: e.subagentType,
       counts,
@@ -78,13 +98,14 @@ export async function onAgentSpawn(
       timer: null,
       capped: false,
       counted: false,
-      spawnedAt: await $.clock.now(),
+      spawnedAt,
+      runFrom: spawnedAt,
+      isLost: false,
+      ...(earlier?.spend && { spend: earlier.spend }),
     };
     reviewState.legs.set(r.agentId, leg);
     const id = r.agentId;
     leg.timer = $.clock.after(LEG_BUDGET_MS, () => overBudget($, id, leg));
-    // A /clear fires no session.start, so a round checks whose cycle it joins.
-    if (counts) claimChurn(await $.session.id().catch(() => null));
     if (counts && spawnTree !== null && spawnTree !== reviewState.round?.tree) {
       const { round, note } = nextRound(reviewState.round, spawnTree);
       addRoundTree(spawnTree);
@@ -147,10 +168,14 @@ export async function onTurnComplete(
   } catch (error) {
     lookup = error instanceof Error ? error.message : String(error);
   }
+  // Read before the leg is looked up, so no summary lands between its end and
+  // its run.
+  const now = await $.clock.now().catch(() => null);
   const leg = reviewState.legs.get(e.agentId);
   if (leg) {
     leg.done = true;
     leg.timer?.cancel();
+    endRun(leg, now);
   }
   if (lookup !== null && leg?.counts && !leg.counted) {
     drop(e.agentId, `${leg.type}: the repository could not be found when it finished (${lookup})`);

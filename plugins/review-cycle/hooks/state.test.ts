@@ -91,12 +91,14 @@ describe('a reload of the module', () => {
     await review($);
     await asked($, ASK.push);
     await settle();
-    expect(kept?.shape).toBe('gate-23');
+    expect(kept?.shape).toBe('gate-24');
     expect(kept?.value.reviews).toHaveLength(1);
     expect(kept?.value.legs[0]?.[1]).toMatchObject({
       done: true,
       counted: true,
       spawnedAt: NOW,
+      runFrom: NOW,
+      isLost: false,
       spawnTop: '/repo',
     });
     expect(kept?.value.turn).toEqual({ tree: expect.any(String), nudged: false, prWindow: false });
@@ -705,6 +707,8 @@ function runningLeg(w: World, at: number) {
     capped: false,
     counted: false,
     spawnedAt: at,
+    runFrom: at,
+    isLost: false,
   };
 }
 

@@ -18,6 +18,8 @@ const leg = (part: Partial<Leg> = {}): Leg => ({
   done: false,
   timer: null,
   spawnedAt: 0,
+  runFrom: 0,
+  isLost: false,
   capped: false,
   counted: false,
   ...part,

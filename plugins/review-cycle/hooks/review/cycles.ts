@@ -4,10 +4,12 @@
 // side of Phase 6's bar, and how many later findings its own fixes caused.
 // Pure; `storeOf` in base/engine.ts binds the store.
 
+import type { KeptTook } from '../../types';
 import { messageOf } from '../base/git';
 import { entryName, readJournal, writeEntry } from '../base/journal';
 import type { Store } from '../base/store';
 import { hashOf } from './ledger/ledger';
+import { minutesOf } from './spend';
 
 export const LEGS = [
   'code-reviewer',
@@ -70,7 +72,8 @@ export type Cycle = Readonly<{
   // fixes caused; null when the Convergence line says neither.
   later: number | null;
   selfCaused: number | null;
-  // Absent when the summary has no Cost line or says it was not recorded.
+  // What the agent's own Cost line stated, on cycles kept before the summary
+  // tool wrote the line itself.
   cost?: readonly IterationCost[];
   // The gate's own count, every phase included: its reviewer legs, and the
   // Codex logs codex_log read.
@@ -78,7 +81,16 @@ export type Cycle = Readonly<{
 }>;
 
 export type Measured = Readonly<
-  { codexTokens: number | null } & Record<(typeof SPEND_KEYS)[number], number>
+  // `minutes` a reviewer leg was running, over `runs` that ended; `untimed`
+  // ended unseen and `running` had not ended, so either makes the rest too
+  // low. Absent on cycles kept before they were measured.
+  {
+    codexTokens: number | null;
+    minutes?: number;
+    runs?: number;
+    untimed?: number;
+    running?: number;
+  } & Record<(typeof SPEND_KEYS)[number], number>
 >;
 
 // A source as the summary names it, `review-cycle:` dropped, matched whole.
@@ -162,17 +174,41 @@ export function missingFields(text: string, held = false): string[] {
         ]
       : []),
     ...(c.tier === null ? ['`Tier:` opening with light or full'] : []),
-    ...(fieldOf(text, 'Cost') === undefined ? ['`Cost:`'] : []),
     ...(c.fixedCount === null ? ['`Findings fixed inline:` opening with a count'] : []),
     ...(c.deferredCount === null ? ['`Findings deferred:` opening with a count'] : []),
   ];
 }
 
-// Puts `lines` in place of the block's own `Churn:` and `Growth:` lines, or
-// before its findings when it has none.
-export function withChurnLines(text: string, lines: { churn: string; growth: string }): string {
+const grouped = (n: number) => n.toLocaleString('en-US');
+
+const isShort = (m: Measured) => (m.untimed ?? 0) + (m.running ?? 0) > 0;
+
+// The Cost line from what the gate measured.
+export function costLine(m: Measured | undefined): string {
+  if (m === undefined) return 'none measured (no reviewer ran since the last summary)';
+  const runs = m.runs ?? 0;
+  const missing = [
+    ...(m.untimed ? [`${m.untimed} ended unseen`] : []),
+    ...(m.running ? [`${m.running} still running`] : []),
+  ];
+  return [
+    `${isShort(m) ? 'at least ' : ''}${m.minutes ?? 0} min with a reviewer running`,
+    `${runs} ${runs === 1 ? 'run' : 'runs'}`,
+    ...missing,
+    `${grouped(m.output)} output tokens`,
+    ...(m.codexTokens === null ? [] : [`${grouped(m.codexTokens)} Codex tokens`]),
+  ].join(', ');
+}
+
+// Puts `lines` in place of the block's own lines of those names, or before its
+// findings when it has none.
+export function withLines(
+  text: string,
+  lines: { cost: string; churn: string; growth: string },
+): string {
   let out = text;
   for (const [name, value] of [
+    ['Cost', lines.cost],
     ['Churn', lines.churn],
     ['Growth', lines.growth],
   ] as const) {
@@ -192,60 +228,6 @@ function countOf(value: string | undefined): number | null {
   const n = /^\s*(\d+)/.exec(value)?.[1];
   if (n !== undefined) return Number(n);
   return /^\s*none\b/.test(value) ? 0 : null;
-}
-
-// A number too large for `isCycle` to read back is unstated, so the cycle
-// is still kept.
-const statedIn = (clause: string, re: RegExp): number | null => {
-  const n = Number(re.exec(clause)?.[1]?.replaceAll(',', ''));
-  return n <= Number.MAX_SAFE_INTEGER ? n : null;
-};
-
-// Opens a number whole, not at the tail of `.5`, `1.5` or `1,234`; a comma
-// after anything but a digit separates amounts.
-const WHOLE = String.raw`(?<![\d.])(?<!\d,)`;
-const AMOUNTS = {
-  minutes: new RegExp(String.raw`${WHOLE}(\d[\d,]*(?:\.\d+)?) min\b`),
-  legs: new RegExp(String.raw`${WHOLE}(\d+) legs?\b`),
-  subagentTokens: new RegExp(String.raw`${WHOLE}(\d[\d,]*) subagent tokens`),
-  codexTokens: new RegExp(String.raw`${WHOLE}(\d[\d,]*) Codex tokens`, 'i'),
-};
-// The legs' spend is read only as the template writes it, the five in one
-// run, so a number in a note (`not reported: codex (20 steps)`) is not one.
-const N = String.raw`(\d[\d,]*)`;
-const SPEND = new RegExp(
-  String.raw`${WHOLE}${N} steps?, ${N} input, ${N} cache-write, ${N} cache-read, ${N} output tokens`,
-);
-const counted = (n: string | undefined) => {
-  const v = Number(n?.replaceAll(',', ''));
-  return Number.isSafeInteger(v) ? v : null;
-};
-function spendIn(clause: string) {
-  const m = SPEND.exec(clause);
-  return Object.fromEntries(SPEND_KEYS.map((k, i) => [k, counted(m?.[i + 1])]));
-}
-// Usage a clause says it lacks: `not reported: <legs>`, or a count given as
-// unavailable.
-const LACKS = /not reported:\s*(?!none\b)\S|\bunavailable\b/;
-
-// The Cost line's `iteration N: …` clauses, however they are joined.
-function costOf(line: string | undefined): IterationCost[] | undefined {
-  if (line === undefined) return undefined;
-  const out: IterationCost[] = [];
-  for (const clause of line.split(/(?=\biteration \d+:)/)) {
-    const n = /^iteration (\d+):/.exec(clause)?.[1];
-    if (n === undefined || Number(n) < 1 || !Number.isSafeInteger(Number(n))) continue;
-    out.push({
-      iteration: Number(n),
-      minutes: statedIn(clause, AMOUNTS.minutes),
-      legs: statedIn(clause, AMOUNTS.legs),
-      subagentTokens: statedIn(clause, AMOUNTS.subagentTokens),
-      codexTokens: statedIn(clause, AMOUNTS.codexTokens),
-      ...spendIn(clause),
-      isPartial: LACKS.test(clause),
-    });
-  }
-  return out.length > 0 ? out : undefined;
 }
 
 // Reads a summary block as the review skill's Phase 9 template writes it; a
@@ -278,7 +260,6 @@ export function cycleOf(text: string, date: string, head: string | null): Cycle 
   const read = isRead ? counts.filter((c) => c !== null) : [];
   const later = isRead ? read.reduce((s, [, of]) => s + of, 0) : null;
   const selfCaused = isRead ? read.reduce((s, [caused]) => s + caused, 0) : null;
-  const cost = costOf(fieldOf(text, 'Cost'));
   return {
     date,
     head,
@@ -292,7 +273,6 @@ export function cycleOf(text: string, date: string, head: string | null): Cycle 
     deferred: bulletsUnder(text, 'Findings deferred'),
     later,
     selfCaused,
-    ...(cost && { cost }),
   };
 }
 
@@ -367,19 +347,22 @@ const isCycle = (x: unknown): x is Cycle => {
   );
 };
 
-type LegSpend = Readonly<Record<(typeof SPEND_KEYS)[number], number>>;
-
-// A leg with no spend recorded counts as a leg that spent nothing seen.
+// `running`: legs still at work, whose part so far has no end.
 export function measuredOf(
-  legs: readonly (LegSpend | null)[],
+  took: KeptTook,
   codex: readonly number[],
+  running: number,
 ): { measured?: Measured } {
-  if (legs.length === 0 && codex.length === 0) return {};
-  const sum = (k: (typeof SPEND_KEYS)[number]) => legs.reduce((s, l) => s + (l?.[k] ?? 0), 0);
+  const { runs, untimed, spend } = took;
+  if (runs.length + untimed + spend.steps + codex.length + running === 0) return {};
   return {
     measured: {
       codexTokens: codex.length === 0 ? null : codex.reduce((s, n) => s + n, 0),
-      ...(Object.fromEntries(SPEND_KEYS.map((k) => [k, sum(k)])) as LegSpend),
+      minutes: minutesOf(runs),
+      runs: runs.length,
+      untimed,
+      running,
+      ...spend,
     },
   };
 }
@@ -387,7 +370,12 @@ export function measuredOf(
 const isMeasured = (x: unknown): x is Measured => {
   if (typeof x !== 'object' || x === null) return false;
   const m = x as Measured;
-  return isCountOrNull(m.codexTokens) && SPEND_KEYS.every((k) => isCount(m[k]));
+  return (
+    (m.minutes === undefined || (m.minutes !== null && isAmount(m.minutes))) &&
+    [m.runs, m.untimed, m.running].every((n) => n === undefined || isCount(n)) &&
+    isCountOrNull(m.codexTokens) &&
+    SPEND_KEYS.every((k) => isCount(m[k]))
+  );
 };
 
 // The newest cycles kept across every repository: about 800 bytes each, so
@@ -460,10 +448,13 @@ export function isIncomplete(c: Cycle): boolean {
 
 type Sides = Record<Side, number>;
 const sides = (): Sides => ({ above: 0, below: 0, unknown: 0 });
+export type TierTotals = { cycles: number; fixed: Sides; deferred: Sides; minutes: number };
 type LegTotals = { fixed: Sides; droveRounds: Sides; deferred: Sides };
 
 export type Rollup = {
   cycles: number;
+  // The same cycles by tier, to compare what light and full reviews find.
+  byTier: Record<'light' | 'full', TierTotals>;
   // Cycles that left something unread (`isIncomplete`); a null count adds
   // nothing to its total.
   incomplete: number;
@@ -479,9 +470,8 @@ export type Rollup = {
   later: number;
   selfCaused: number;
   byLeg: Partial<Record<Leg, LegTotals>>;
-  // Over the cycles whose Cost line was read; `partial` counts those that say
-  // some usage is missing, so their token totals run low. `legs` counts leg
-  // runs, a leg once for each iteration it ran in.
+  // Over the cycles that have a cost, measured or, on older ones, stated;
+  // `partial` counts those known to be too low. `legs` counts runs that ended.
   cost: { cycles: number; partial: number } & Spent<number>;
   // The newest cycles, oldest first: the commit each reviewed, what it cost
   // and what it found.
@@ -503,6 +493,13 @@ export type Recent = Pick<Cycle, 'date' | 'head' | 'tier' | 'tierReason' | 'iter
 // Few, since the status tool is read several times a cycle.
 export const RECENT = 5;
 
+const tierTotals = (): TierTotals => ({
+  cycles: 0,
+  fixed: sides(),
+  deferred: sides(),
+  minutes: 0,
+});
+
 const tenths = (n: number) => Math.round(n * 10) / 10;
 
 function spentOf(
@@ -513,6 +510,9 @@ function spentOf(
   if (measured === undefined) return stated;
   return {
     ...stated,
+    minutes: measured.minutes ?? stated.minutes,
+    legs: measured.runs ?? stated.legs,
+    isPartial: stated.isPartial || isShort(measured),
     codexTokens: measured.codexTokens ?? stated.codexTokens,
     ...Object.fromEntries(SPEND_KEYS.map((k) => [k, measured[k]])),
   };
@@ -562,6 +562,7 @@ export function rollupOf(cycles: readonly Cycle[]): Rollup {
   const byLeg = new Map<Leg, LegTotals>();
   const r: Rollup = {
     cycles: cycles.length,
+    byTier: { light: tierTotals(), full: tierTotals() },
     incomplete: 0,
     meanIterations: null,
     exits: { converged: 0, ceiling: 0, 'own-work': 0, spec: 0, unknown: 0 },
@@ -600,6 +601,8 @@ export function rollupOf(cycles: readonly Cycle[]): Rollup {
   }
   for (const c of cycles) {
     r.exits[c.exit]++;
+    const tier = c.tier === null ? null : r.byTier[c.tier];
+    if (tier) tier.cycles++;
     if (isIncomplete(c)) r.incomplete++;
     r.fixedCount += c.fixedCount ?? 0;
     r.deferredCount += c.deferredCount ?? 0;
@@ -610,6 +613,7 @@ export function rollupOf(cycles: readonly Cycle[]): Rollup {
       r.cost.cycles++;
       if (spent.isPartial) r.cost.partial++;
       r.cost.minutes = tenths(r.cost.minutes + (spent.minutes ?? 0));
+      if (tier) tier.minutes = tenths(tier.minutes + (spent.minutes ?? 0));
       r.cost.legs += spent.legs ?? 0;
       r.cost.subagentTokens += spent.subagentTokens ?? 0;
       r.cost.codexTokens += spent.codexTokens ?? 0;
@@ -626,6 +630,7 @@ export function rollupOf(cycles: readonly Cycle[]): Rollup {
           c.iterations !== null &&
           f.iteration < c.iterations;
         r[key][f.side]++;
+        if (tier) tier[key][f.side]++;
         if (drove) r.droveRounds[f.side]++;
         for (const leg of f.legs) {
           let l = byLeg.get(leg);

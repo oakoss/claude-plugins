@@ -66,21 +66,13 @@ test("the review skill counts the findings this cycle's fixes caused", () => {
   );
 });
 
-test("the review skill records each round's cost as its legs report", () => {
-  const six = section(6);
-  expect(six).toContain("**Record each iteration's cost as its legs report.**");
-  expect(six).toContain("the difference from Phase 3's is the iteration's wall-clock");
-  expect(six).toContain('so keep only its latest');
-  expect(six).toContain('name them as not reported');
+test('the review skill leaves the cost to the summary tool, but for reading Codex logs', () => {
   // The summary tool counts spend from these reads (cycles.ts measuredOf), so
   // a Codex log left unread is a Codex leg left out of the cost.
-  expect(six).toContain("so read every Codex leg's log with that tool once it finishes");
-  expect(section(3)).toContain("the time (`date +%s`, the start of the iteration's wall-clock)");
-  expect(six).toContain('The minutes and legs cover loop iterations only, not Phases 7 and 8.');
-  expect(section(9)).toContain(
-    'Cost: <iteration N: W min wall-clock, L legs, T subagent tokens[, not reported: <legs>]>',
+  expect(section(6)).toContain(
+    "**Read every Codex leg's log with `mcp__review-cycle__codex_log` once it finishes**: the summary tool writes the `Cost:` line itself",
   );
-  expect(six).not.toContain('sum the iteration');
+  expect(section(9)).not.toMatch(/^Cost:/m);
 });
 
 test('the summary block goes to the summary tool, and the reply ends with the decision', () => {

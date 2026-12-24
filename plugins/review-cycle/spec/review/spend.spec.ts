@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { isSpend, NO_SPEND, spentWith } from '../../hooks/review/spend';
+import { isSpan, isSpend, minutesOf, NO_SPEND, spentWith } from '../../hooks/review/spend';
 
 const usage = (input: number, write: number, read: number, output: number) => ({
   input_tokens: input,
@@ -27,4 +27,28 @@ test('a spend is five whole counts, none negative', () => {
   const { steps: _, ...missing } = NO_SPEND;
   expect(isSpend(missing)).toBe(false);
   expect(isSpend(null)).toBe(false);
+});
+
+test('legs side by side count once, and a wait between rounds not at all', () => {
+  const min = 60_000;
+  expect(minutesOf([])).toBe(0);
+  expect(
+    minutesOf([
+      [0, 3 * min],
+      [min, 2 * min],
+      [2 * min, 5 * min],
+    ]),
+  ).toBe(5);
+  expect(
+    minutesOf([
+      [60 * min, 61 * min],
+      [0, 2 * min],
+    ]),
+  ).toBe(3);
+});
+
+test('a span is two times in order', () => {
+  expect(
+    [[1, 2], [1, 1], [2, 1], [1], [1, Infinity], ['1', 2], null].map((x) => isSpan(x)),
+  ).toEqual([true, true, false, false, false, false, false]);
 });

@@ -13,7 +13,7 @@ import { PUBLISH_SHAPE } from '../../hooks/publish/kept';
 import { GATE_SHAPE } from '../../hooks/review/kept';
 import { REPO_ROOT } from './agents';
 
-const PINNED = { review: 'gate-23', publish: 'publish-8', contract: 'dd093b920535aed6' };
+const PINNED = { review: 'gate-24', publish: 'publish-8', contract: 'e159dd74b266b079' };
 
 const read = (file: string) =>
   readFileSync(path.join(REPO_ROOT, 'plugins/review-cycle', file), 'utf8');

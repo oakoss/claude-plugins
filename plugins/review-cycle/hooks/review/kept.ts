@@ -1,9 +1,9 @@
 import type { KeptLeg, KeptReview } from '../../types';
-import { isSpend } from './spend';
+import { isSpend, isTook } from './spend';
 
 // The tag a KeptReview is kept under: bump it whenever KeptReview changes, so a
 // reload into new code starts fresh.
-export const GATE_SHAPE = 'gate-23';
+export const GATE_SHAPE = 'gate-24';
 
 // The review gate's state as keptOf reads it. Leg, turn and round fields are
 // copied by name; the rest pass through, held to KeptReview by state.ts's Equal checks.
@@ -34,6 +34,8 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
         capped: l.capped,
         counted: l.counted,
         spawnedAt: l.spawnedAt,
+        runFrom: l.runFrom,
+        isLost: l.isLost,
         spawnBranch: l.spawnBranch,
         spawnTop: l.spawnTop,
         spend: l.spend,
@@ -49,6 +51,7 @@ export function keptReviewOf(s: KeptReviewSource): KeptReview {
     roundTrees: s.roundTrees,
     churnSession: s.churnSession,
     held: s.held,
+    took: s.took,
   };
 }
 
@@ -74,6 +77,7 @@ export function restoredReviewOf(k: KeptReview): RestoredReview {
     roundTrees: k.roundTrees,
     churnSession: k.churnSession,
     held: k.held,
+    took: k.took,
   } satisfies Record<keyof RestoredReview, unknown>;
 }
 
@@ -109,8 +113,9 @@ function isLeg(entry: unknown): boolean {
       typeof leg.spawnBranch === 'string') &&
     (leg.spawnTop === undefined || typeof leg.spawnTop === 'string') &&
     Number.isFinite(leg.spawnedAt) &&
+    (leg.runFrom === null || Number.isFinite(leg.runFrom)) &&
     (leg.spend === undefined || isSpend(leg.spend)) &&
-    flags(leg, ['counts', 'done', 'capped', 'counted'])
+    flags(leg, ['counts', 'done', 'capped', 'counted', 'isLost'])
   );
 }
 
@@ -169,6 +174,7 @@ export function isKeptReview(k: unknown): k is KeptReview {
     (k.reviewing === null || typeof k.reviewing === 'string') &&
     isStrings(k.roundTrees) &&
     (k.churnSession === null || typeof k.churnSession === 'string') &&
+    isTook(k.took) &&
     typeof k.held === 'boolean'
   );
 }
