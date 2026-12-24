@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing';
 
-import { fakeStore, fakeWorld } from '../fixtures';
+import { fakeStore, fakeWorld, pending } from '../fixtures';
 import { entryId } from './ledger/ledger';
 
 const ON = { options: { sendToTm: true } };
@@ -71,6 +71,15 @@ describe('a finished review sent to tm', () => {
       expect([call?.argv, call?.init?.cwd]).toEqual([['tm', 'import', '--findings', '-'], '/repo']);
     },
   );
+
+  test('is written as this Claude session, not as the user', ON, async ($, on) => {
+    fakeStore(on);
+    on('session.id', () => ({ value: 'session-1' }));
+    const w = fakeWorld(on, { files: TM, git: answers() });
+    await summarize($);
+    const call = w.calls.find((c) => c.argv[0] === 'tm');
+    expect(call?.env?.CLAUDE_CODE_SESSION_ID).toBe('session-1');
+  });
 
   test('goes only when the user turned it on', async ($, on) => {
     fakeStore(on);
@@ -240,5 +249,23 @@ describe('a finished review sent to tm', () => {
     for (let i = 0; i < 50; i++) await Promise.resolve();
     for (const t of w.timers ?? []) if (t.ms === 5000) t.fire();
     expect(await answer).toContain('may not have sent its findings to tm: looking for');
+  });
+
+  test('a session id that never comes still sends', ON, async ($, on) => {
+    fakeStore(on);
+    const w = fakeWorld(on, { files: TM, git: answers() });
+    let ask: (() => void) | undefined;
+    const asked = new Promise<void>((resolve) => {
+      ask = resolve;
+    });
+    on('session.id', () => {
+      ask?.();
+      return pending();
+    });
+    const answer = summarize($);
+    await asked;
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    for (const t of w.timers ?? []) if (t.ms === 5000) t.fire();
+    expect(await answer).toContain('review-cycle sent 1 finding to tm on CPL-1.');
   });
 });
