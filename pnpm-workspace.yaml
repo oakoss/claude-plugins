@@ -21,7 +21,7 @@ overrides:
   # katex for micromark-extension-math, minimatch for @stryker-mutator/core, qs
   # for typed-rest-client. Remove one once its parent's own range reaches it.
   katex@>=0.11.0 <0.18.2: ^0.19.1
-  minimatch@>=7.0.0 <11.0.8: ^11.0.18
+  minimatch@>=7.0.0 <11.0.8: ^11.0.31
   qs@>=2.2.5 <6.16.1: ^6.17.2
 
 # Our own scope, exempted deliberately and permanently. The gate buys time for
